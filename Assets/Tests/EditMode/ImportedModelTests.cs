@@ -195,7 +195,10 @@ namespace BattleOfAges.Tests
             LOD[] lods = lod.GetLODs();
             Assert.AreEqual(2, lods.Length);
             Assert.AreEqual(3, lods[0].renderers.Length, "body, slide, hammer near");
-            Assert.AreEqual(MeshKit.PropMaterial(), lods[0].renderers[0].sharedMaterial);
+            Assert.AreEqual(MeshKit.ItemMaterial(), lods[0].renderers[0].sharedMaterial, "a weapon is drawn without the weather");
+            Assert.AreEqual(0f, MeshKit.ItemMaterial().GetFloat("_Weathering"));
+            m.Category = "Props";
+            Assert.AreEqual(MeshKit.PropMaterial(), m.Material, "a prop stands out in it");
         }
     }
 }

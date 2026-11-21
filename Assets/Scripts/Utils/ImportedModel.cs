@@ -49,6 +49,9 @@ namespace BattleOfAges.Utils
 
         public Part FindPart(string name) => Parts.Find(p => p.Name == name);
 
+        /// <summary>Held and worn things are drawn clean; props, buildings and creatures out in the weather (rust, moss, mud low down).</summary>
+        public Material Material => Category == "Weapons" || Category == "Armor" ? MeshKit.ItemMaterial() : MeshKit.PropMaterial();
+
         /// <summary>
         /// The model under parent: one object per part (named as in Blender, nested as there), sockets as empty transforms,
         /// "Far" with the merged mesh, and a LODGroup that switches to it below nearScreenHeight of the screen height.
@@ -59,7 +62,7 @@ namespace BattleOfAges.Utils
             root.transform.SetParent(parent, false);
             var frames = new Dictionary<string, Transform> { [""] = root.transform };
             var near = new List<Renderer>();
-            Material material = MeshKit.PropMaterial();
+            Material material = Material;
 
             for (int i = 0; i < Parts.Count; i++)
             {

@@ -215,6 +215,20 @@ namespace BattleOfAges.Utils
             return propMaterial;
         }
 
+        private static Material itemMaterial;
+
+        /// <summary>
+        /// PropMaterial without the weather: for things held or worn (weapons, armour shown apart from a body). The weather
+        /// rusts iron and muds everything below 0.45 m of the object's own height, so a sword came out tan all over.
+        /// </summary>
+        public static Material ItemMaterial()
+        {
+            if (itemMaterial != null) return itemMaterial;
+            itemMaterial = new Material(PropMaterial()) { name = "MAT_Item" };
+            itemMaterial.SetFloat("_Weathering", 0f);
+            return itemMaterial;
+        }
+
         public Mesh ToMesh(string name)
         {
             var mesh = new Mesh { name = name, indexFormat = V.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
