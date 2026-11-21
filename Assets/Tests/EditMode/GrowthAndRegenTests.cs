@@ -20,7 +20,7 @@ namespace BattleOfAges.Tests
         public void Growth_IsHalfAPersonPerHourPlusPerCapita()
         {
             Assert.AreEqual(0.5f, TownHall.GrowthPerHour(0), 1e-5f, "+1 person per 2 game hours.");
-            Assert.AreEqual(0.5f + 1.5f, TownHall.GrowthPerHour(200), 1e-5f, "+1 per 20 game minutes per 200 people.");
+            Assert.AreEqual(0.5f + 1.6f, TownHall.GrowthPerHour(200), 1e-5f, "+0.8 per 100 people per game hour.");
         }
 
         [Test]

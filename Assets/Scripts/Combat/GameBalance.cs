@@ -240,7 +240,7 @@ namespace BattleOfAges.Combat
 
         /// <summary>Births per settlement per game hour: base + per-capita share of the population.</summary>
         public static float GrowthBasePerHour = 0.5f;
-        public static float GrowthPerCapitaPerHour = 0.0075f;
+        public static float GrowthPerCapitaPerHour = 0.0080f;
 
         // ------------------------------------------------------------------ town hall (§10.4)
 
