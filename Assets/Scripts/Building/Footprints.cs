@@ -181,6 +181,33 @@ namespace BattleOfAges.Building
             return new Vector3(x - p.x, step.y, z - p.z);
         }
 
+                /// <summary>A building's walls as RTS.LocalPaths tests them: centre, half sizes, and its turn.</summary>
+        public struct Shape { public float X, Z, HalfX, HalfZ, Cos, Sin; }
+
+        private static readonly HashSet<(float, float)> gathered = new HashSet<(float, float)>();
+
+        /// <summary>The solid buildings reaching into this square, each once.</summary>
+        public static void Gather(float minX, float minZ, float maxX, float maxZ, List<Shape> into)
+        {
+            if (Time.unscaledTime >= nextRemake || nextRemake < 0f) Remake();
+            gathered.Clear();
+            for (int x = Cell(minX); x <= Cell(maxX); x++)
+                for (int z = Cell(minZ); z <= Cell(maxZ); z++)
+                {
+                    if (!cells.TryGetValue((x, z), out List<Rect> list)) continue;
+                    foreach (Rect r in list)
+                        if (gathered.Add((r.X, r.Z))) into.Add(new Shape { X = r.X, Z = r.Z, HalfX = r.HalfX, HalfZ = r.HalfZ, Cos = r.Cos, Sin = r.Sin });
+                }
+        }
+
+        /// <summary>A point within radius of this building's walls (Inside's own test).</summary>
+        public static bool In(Shape s, float x, float z, float radius)
+        {
+            float dx = x - s.X, dz = z - s.Z, lx = dx * s.Cos - dz * s.Sin, lz = dx * s.Sin + dz * s.Cos;
+            float qx = Mathf.Clamp(lx, -s.HalfX, s.HalfX), qz = Mathf.Clamp(lz, -s.HalfZ, s.HalfZ);
+            return (lx - qx) * (lx - qx) + (lz - qz) * (lz - qz) < radius * radius;
+        }
+
                 /// <summary>A building was placed, moved or gone: see it at once (tests; twice a second otherwise).</summary>
         public static void Refresh() => Remake();
     }

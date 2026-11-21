@@ -92,6 +92,22 @@ namespace BattleOfAges.World
                 }
         }
 
+        private static readonly HashSet<Object> gathered = new HashSet<Object>();
+
+        /// <summary>The props reaching into this square, each once, as (x, z, radius): for RTS.LocalPaths, which tests many points at a go.</summary>
+        public static void Gather(float minX, float minZ, float maxX, float maxZ, List<Vector3> into)
+        {
+            Resources.ResourceGrid.FlushPending();
+            LookAtBoulders();
+            gathered.Clear();
+            for (int x = Cell(minX); x <= Cell(maxX); x++)
+                for (int z = Cell(minZ); z <= Cell(maxZ); z++)
+                {
+                    if (!cells.TryGetValue((x, z), out List<Circle> list)) continue;
+                    foreach (Circle c in list) if (gathered.Add(c.Key)) into.Add(new Vector3(c.X, c.Z, c.Radius));
+                }
+        }
+
         /// <summary>Some prop covers this point of the ground (no grass grows here).</summary>
         public static bool Covered(float x, float z)
         {

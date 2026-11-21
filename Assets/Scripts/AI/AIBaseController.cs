@@ -121,7 +121,10 @@ namespace BattleOfAges.AI
         private bool needsRoute;
         private int routeRing = -1;
         /// <summary>The job may move it: nothing else is moving it (a climb), and a road round a town's ring is one the job knows.</summary>
-        internal bool CrowdFast => (!needsRoute || routeRing >= 0) && CrowdCanGlide;
+        internal bool CrowdFast => (!needsRoute || routeRing >= 0) && !localRoute.Active && CrowdCanGlide;
+        /// <summary>The way round buildings and rocks when the straight one is blocked (RTS.LocalPaths); while it is walked the job leaves the unit be.</summary>
+        private readonly LocalRoute localRoute = new LocalRoute();
+        public LocalRoute LocalRoute => localRoute;
         /// <summary>The ring its road goes round, as the crowd's job knows it (-1: none).</summary>
         internal int CrowdRouteRing => needsRoute ? routeRing : -1;
 
@@ -331,6 +334,7 @@ namespace BattleOfAges.AI
         public void StopMovement()
         {
             hasDestination = false;
+            localRoute.Clear();
             if (crowdIndex >= 0) CrowdSim.Push(this);
         }
 
@@ -350,12 +354,18 @@ namespace BattleOfAges.AI
 
             Vector3 currentPos = transform.position;
             Vector3 targetPos = KingdomTown.Route(currentPos, destination);
+            bool wasRouted = localRoute.Active;
+            if (targetPos.x == destination.x && targetPos.z == destination.z) targetPos = localRoute.Via(currentPos, destination, radius);
+            else localRoute.Clear();
+            if (localRoute.Active != wasRouted && crowdIndex >= 0) CrowdSim.Push(this); // the job glides it again, or leaves it be
             targetPos.y = currentPos.y;
 
             Vector3 moveDir = targetPos - currentPos;
             moveDir.y = 0f;
+            Vector3 toDestination = destination - currentPos;
+            toDestination.y = 0f;
 
-            if (moveDir.sqrMagnitude > stoppingDistance * stoppingDistance)
+            if (toDestination.sqrMagnitude > stoppingDistance * stoppingDistance && moveDir.sqrMagnitude > 1e-4f)
             {
                 float remainingDistance = moveDir.magnitude;
                 moveDir.Normalize();

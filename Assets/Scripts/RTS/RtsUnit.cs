@@ -48,6 +48,9 @@ namespace BattleOfAges.RTS
         private float routeTimer;
         private Vector3 routeVia, routeFor;
         private bool routeInGateway;
+        /// <summary>The way round buildings and rocks when the straight one is blocked (LocalPaths).</summary>
+        private readonly LocalRoute localRoute = new LocalRoute();
+        public LocalRoute LocalRoute => localRoute;
         private HealthComponent health;
         private CombatUnit combat;
         /// <summary>CharacterSpeed formula: Global x modifier x sqrt(strength) (workers without a CombatUnit move like a person).</summary>
@@ -492,6 +495,8 @@ namespace BattleOfAges.RTS
                     {
                         routeVia = Building.WallBarriers.Route(currentPos, targetPosition, out routeInGateway);
                         if (routeVia.x == targetPosition.x && routeVia.z == targetPosition.z) routeVia = AI.KingdomTown.Route(currentPos, targetPosition);
+                        if (routeVia.x == targetPosition.x && routeVia.z == targetPosition.z) routeVia = localRoute.Via(currentPos, targetPosition, radius);
+                        else localRoute.Clear();
                         routeFor = targetPosition;
                         routeTimer = 0.25f;
                     }
