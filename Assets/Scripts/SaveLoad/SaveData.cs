@@ -49,6 +49,10 @@ namespace BattleOfAges.SaveLoad
         public List<KingdomSave> Kingdoms = new List<KingdomSave>(); // the same in a save of version 1: read, no longer written
         public bool KingdomsFounded;  // false in saves from before the NPC kings: they are founded on load
         public int WallLevel;         // Fortifications (0 in old saves: level I)
+        /// <summary>The player side's target priorities (Combat.TargetPriorities, §11.5); empty: balanced.</summary>
+        public string TargetPriorities = "";
+        /// <summary>Who is at war with whom (AI.Diplomacy, §22.12); empty: a save from before diplomacy, everyone at war.</summary>
+        public string Diplomacy = "";
 
         public int OreTotal { get { int n = 0; foreach (TierCount t in Ore) n += t.Count; return n; } }
     }

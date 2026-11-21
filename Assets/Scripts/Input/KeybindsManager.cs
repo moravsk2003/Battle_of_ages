@@ -28,7 +28,11 @@ namespace BattleOfAges.InputSystem
         SelectFighters,
         CenterSelection,
         /// <summary>Held: walk while auto-run is on, run while it is off (MoveSettings.AutoRun).</summary>
-        RunWalk
+        RunWalk,
+        /// <summary>Held: in first person every unit in view gets its side's marker, rank and side written (UI.HudUnitMarkers).</summary>
+        ShowMarkers,
+        /// <summary>The diplomacy window (UI.DiplomacyUI, §22.12): stances, attitudes, declaring war or a weakening.</summary>
+        Diplomacy
     }
 
     /// <summary>
@@ -61,7 +65,9 @@ namespace BattleOfAges.InputSystem
             { KeyAction.StopUnits,       KeyCode.X },
             { KeyAction.SelectFighters,  KeyCode.G },
             { KeyAction.CenterSelection, KeyCode.L },
-            { KeyAction.RunWalk,         KeyCode.LeftShift }
+            { KeyAction.RunWalk,         KeyCode.LeftShift },
+            { KeyAction.ShowMarkers,     KeyCode.LeftAlt },
+            { KeyAction.Diplomacy,       KeyCode.J }
         };
 
         private static readonly Dictionary<KeyAction, string> actionNamesUk = new Dictionary<KeyAction, string>
@@ -87,7 +93,9 @@ namespace BattleOfAges.InputSystem
             { KeyAction.StopUnits,       "Обраним: стій (мапа)" },
             { KeyAction.SelectFighters,  "Обрати всіх бійців (мапа)" },
             { KeyAction.CenterSelection, "Камера до обраних (мапа)" },
-            { KeyAction.RunWalk,         "Ходьба / біг (утримувати)" }
+            { KeyAction.RunWalk,         "Ходьба / біг (утримувати)" },
+            { KeyAction.ShowMarkers,     "Свої й чужі: позначки всіх (утримувати)" },
+            { KeyAction.Diplomacy,       "Дипломатія" }
         };
 
         private static readonly Dictionary<KeyAction, string> actionNamesEn = new Dictionary<KeyAction, string>
@@ -113,7 +121,9 @@ namespace BattleOfAges.InputSystem
             { KeyAction.StopUnits,       "Stop Selected (Map)" },
             { KeyAction.SelectFighters,  "Select All Fighters (Map)" },
             { KeyAction.CenterSelection, "Center Camera on Selected" },
-            { KeyAction.RunWalk,         "Walk / Run (hold)" }
+            { KeyAction.RunWalk,         "Walk / Run (hold)" },
+            { KeyAction.ShowMarkers,     "Own and foreign: mark everyone (hold)" },
+            { KeyAction.Diplomacy,       "Diplomacy" }
         };
 
         private static readonly Dictionary<KeyAction, KeyCode> currentKeybinds = new Dictionary<KeyAction, KeyCode>();

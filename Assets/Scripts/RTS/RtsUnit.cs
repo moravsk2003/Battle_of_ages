@@ -184,6 +184,9 @@ namespace BattleOfAges.RTS
 
         private HealthComponent attackTarget;
         private CombatUnit combatUnit;
+        /// <summary>The target told to the grid as fought by this unit (TargetPriorities counts who fights whom).</summary>
+        private HealthComponent claimed;
+        private UnitProgress rankOf;
         private bool combatUnitChecked;
 
         /// <summary>
@@ -360,6 +363,14 @@ namespace BattleOfAges.RTS
             if ((step - next).sqrMagnitude < 1e-4f) wallLeg++;
         }
 
+        /// <summary>The cheapest enemy within radius by this side's priorities for the unit's rank and weapon (§11.5), or -1.</summary>
+        private int PickEnemy(float radius)
+        {
+            if (rankOf == null) rankOf = GetComponent<UnitProgress>();
+            PrioritySet set = TargetPriorities.SetFor(UnitSpatialGrid.TeamPlayer, rankOf, combatUnit);
+            return TargetPriorities.Pick(transform.position, radius, UnitSpatialGrid.TeamPlayer, set, combatUnit != null ? combatUnit.Strength : 1f, out _, gridId);
+        }
+
         /// <summary>At its post: fights whatever comes within reach (from the walls: further, harder), never steps down for it.</summary>
         private void DefendFromPost()
         {
@@ -371,7 +382,7 @@ namespace BattleOfAges.RTS
                 engageTimer -= Time.deltaTime;
                 if (engageTimer > 0f) return;
                 engageTimer = EngageInterval;
-                int enemy = UnitSpatialGrid.FindNearestEnemy(transform.position, range, UnitSpatialGrid.TeamPlayer);
+                int enemy = PickEnemy(range);
                 if (enemy < 0) return;
                 attackTarget = UnitSpatialGrid.Health(enemy);
                 if (attackTarget == null) return;
@@ -389,6 +400,7 @@ namespace BattleOfAges.RTS
             if (!combatUnitChecked) { combatUnit = GetComponent<CombatUnit>(); combatUnitChecked = true; }
             if (wallState == WallState.ToStairs && FlatDistance(transform.position, wallPath[0]) < 1.2f) { wallState = WallState.Climbing; wallLeg = 0; hasTarget = false; }
             if (wallState >= WallState.Climbing) { UpdateOnWall(); return; }
+            if (!ReferenceEquals(claimed, attackTarget)) { claimed = attackTarget; UnitSpatialGrid.Claim(gridId, TargetPriorities.GridIdOf(attackTarget)); }
 
             // Soldiers (and everyone during an alarm) engage raiders that come near on their own; a worker goes for an
             // enemy close to it (one kind of unit: people fight too), even on the way to work. Not the hero, not in a mine.
@@ -399,7 +411,7 @@ namespace BattleOfAges.RTS
                 if (engageTimer <= 0f)
                 {
                     engageTimer = EngageInterval;
-                    int enemy = UnitSpatialGrid.FindNearestEnemy(transform.position, soldier ? EngageRadius : GameBalance.WorkerEngageRadius, UnitSpatialGrid.TeamPlayer);
+                    int enemy = PickEnemy(soldier ? EngageRadius : GameBalance.WorkerEngageRadius);
                     if (enemy >= 0) { attackTarget = UnitSpatialGrid.Health(enemy); if (attackTarget != null) StartLeash(); }
                 }
             }

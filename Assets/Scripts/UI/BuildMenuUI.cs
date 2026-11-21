@@ -249,6 +249,8 @@ namespace BattleOfAges.UI
                               : def.Type == BuildingType.TownHall ? UiTheme.Icon.Crown
                               : def.Type == BuildingType.WorkerHouse ? UiTheme.Icon.House
                               : def.Type == BuildingType.Field ? UiTheme.Icon.Food
+                              : def.Type == BuildingType.MilitaryHq ? UiTheme.Icon.Army
+                              : def.Type == BuildingType.ReceptionHall ? UiTheme.Icon.Crown
                               : def.Type == BuildingType.Sawmill ? UiTheme.Icon.Wood : UiTheme.Icon.Worker;
             UiTheme.IconImage(iconRect, icon, new Vector2(0.5f, 0.5f), Vector2.zero, 42f);
 

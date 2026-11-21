@@ -189,6 +189,8 @@ namespace BattleOfAges.SaveLoad
                     d.Pickups.Add(new ArtifactSave { Type = (int)p.Type, Shard = p.IsShard, Position = p.transform.position, OwnedByPlayer = p.Owner != null });
                 d.WorldEpoch = CentralEmpire.WorldEpoch;
                 d.WallLevel = Fortifications.Level;
+                d.TargetPriorities = TargetPriorities.SaveJson();
+                d.Diplomacy = AI.Diplomacy.SaveJson();
                 d.KingdomsFounded = true;
                 if (AI.KingdomRealm.Active) d.KingdomStates.AddRange(AI.KingdomRealm.AllStates()); // a campaign: the far ones too
                 else foreach (AI.NpcKingdom k in AI.NpcKingdom.All) if (k != null) d.KingdomStates.Add(k.ToState());
@@ -336,6 +338,8 @@ namespace BattleOfAges.SaveLoad
             WorldPersistence.Suspended = true;
             WorldPersistence.Clear();
             Fortifications.Level = 1;
+            TargetPriorities.LoadJson("");
+            AI.Diplomacy.Reset(neutral: true); // a new game: everyone at peace with no treaties (§22.12)
             Time.timeScale = 1f;
             SceneManager.LoadScene(GameScene);
         }
@@ -360,7 +364,11 @@ namespace BattleOfAges.SaveLoad
             WorldPersistence.Suspended = false;
             sceneStartTime = Time.unscaledTime;
             if (pending != null) World.WorldSettings.Set(pending.WorldSeed, pending.WorldSize); // the saved world
-            else if (!newGamePending) World.WorldSettings.Set(0, 0f); // the scene opened directly (editor, tests): the fixed world
+            else if (!newGamePending)
+            {
+                World.WorldSettings.Set(0, 0f); // the scene opened directly (editor, tests): the fixed world
+                AI.Diplomacy.Reset(neutral: false); // and its old rules: everyone at war (§22.12 is a new game's)
+            }
             var roots = new List<Transform>();
             foreach (GameObject g in scene.GetRootGameObjects()) roots.Add(g.transform); // (the runner lives in DontDestroyOnLoad)
             World.WorldSettings.Reground(roots); // the scene's own trees, rocks and people onto this world's ground
@@ -555,6 +563,8 @@ namespace BattleOfAges.SaveLoad
                 player.GetComponent<HeroArtifacts>()?.Restore(d.Player.Artifacts, d.Player.Shards, d.Player.StartArtifactChosen);
                 CentralEmpire.WorldEpoch = d.WorldEpoch;
                 Fortifications.Level = d.WallLevel;
+                TargetPriorities.LoadJson(d.TargetPriorities);
+                AI.Diplomacy.LoadJson(d.Diplomacy);
                 foreach (Caravan c in new List<Caravan>(Caravan.All)) if (c != null) { c.gameObject.SetActive(false); UnityEngine.Object.Destroy(c.gameObject); }
                 foreach (CaravanSave c in d.Caravans) Caravan.Create(c.Position, null, TownHall.Nearest(c.To), (CaravanGood)c.Good, c.Amount);
                 foreach (ArtifactPickup p in new List<ArtifactPickup>(ArtifactPickup.Active)) UnityEngine.Object.Destroy(p.gameObject);

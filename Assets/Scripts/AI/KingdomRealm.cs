@@ -251,6 +251,16 @@ namespace BattleOfAges.AI
                 HealthComponent h = RTS.UnitSpatialGrid.Health(guardBuffer[i]);
                 if (h != null && h.IsAlive) guards.Add(h);
             }
+            // At peace with the player (Diplomacy, §22.12) its people are no enemies yet, but they guard it all the same
+            if (!RTS.UnitSpatialGrid.Hostile(s.Team, RTS.UnitSpatialGrid.TeamPlayer))
+            {
+                n = RTS.UnitSpatialGrid.Query(at, GameBalance.KingdomGuardRadius, RTS.UnitSpatialGrid.TeamPlayer, guardBuffer);
+                for (int i = 0; i < n; i++)
+                {
+                    HealthComponent h = RTS.UnitSpatialGrid.Health(guardBuffer[i]);
+                    if (h != null && h.IsAlive && !guards.Contains(h)) guards.Add(h);
+                }
+            }
             GameObject player = Managers.GameContext.Player;
             HealthComponent hero = player != null ? player.GetComponent<HealthComponent>() : null;
             if (hero != null && hero.IsAlive && !guards.Contains(hero) && Flat(hero.transform.position, at) <= GameBalance.KingdomGuardRadius) guards.Add(hero);

@@ -385,5 +385,71 @@ namespace BattleOfAges.Combat
         /// SiteMaxRise across its 7 m hall; a raider camp looks within its chunk across 14 m, and is not made if none is level.
         /// </summary>
         public static float KingdomSiteSearchRadius = 150f, KingdomSiteMaxRise = 1.2f, CampSiteSearchRadius = 24f, CampSiteMaxRise = 1.6f;
+
+        // ------------------------------------------------------------------ choosing a target (§11.5)
+        /// <summary>
+        /// A target's price, in metres (TargetPriorities.Cost): each one already fighting it counts as CrowdMetres of a
+        /// balanced set's walk (not for a hero: him they go for together); a step of a target kind's priority (-2..+2) is
+        /// KindMetres; strength 1 (all the way to "go for the strong") is StrengthMetres for a target twice as strong.
+        /// A unit fighting one keeps it unless another is this many metres cheaper.
+        /// </summary>
+        public static float TargetCrowdMetres = 3f, TargetKindMetres = 5f, TargetStrengthMetres = 6f, TargetSwitchMargin = 4f;
+        /// <summary>The military headquarters: one a kingdom, from this town-hall level; its cost.</summary>
+        public static int HqHallLevel = 2, HqWood = 40, HqOre = 15;
+        /// <summary>The reception hall (§22.12): one a kingdom, from this town-hall level; its cost (dearer than the headquarters).</summary>
+        public static int ReceptionHallLevel = 2, ReceptionHallWood = 90, ReceptionHallOre = 30;
+        /// <summary>An envoy's pace across the world (metres a game hour) and the least hours a mission takes.</summary>
+        public static float EnvoyMetresPerHour = 100f, EnvoyMinHours = 2f;
+        /// <summary>Treaties (§22.12): a pact's days; what a pact, embassies and an alliance ask of the attitude (an alliance: above AllianceNeed).</summary>
+        public static float DiploPactHours = 240f, DiploPactBonus = 5f, DiploEmbassyBonus = 1f, DiploAllianceNeed = 30f;
+        /// <summary>Embassies: their good grows by PerDay up to GrowthCap more.</summary>
+        public static float DiploEmbassyPerDay = 1f, DiploEmbassyGrowthCap = 10f;
+        /// <summary>An envoy waits this long in the player's hall; leaving unheard costs SnubOpinion; a killed one: everyone's KilledOpinion.</summary>
+        public static float DiploEnvoyWaitHours = 48f, DiploSnubOpinion = 5f, DiploEnvoyKilledOpinion = 40f, DiploTreatyEndOpinion = 10f;
+        /// <summary>A king sends the player an offer with this chance an hour when it would sign it itself by more than the margin.</summary>
+        public static float DiploAiOfferChancePerHour = 0.04f, DiploAiOfferMargin = 5f;
+        /// <summary>A peace's payment (the player's one offer of it) and what it is worth: a point of acceptance for so much wood or ore.</summary>
+        public static int DiploPaymentWood = 50, DiploPaymentOre = 10;
+        public static float DiploWoodPerPoint = 5f, DiploOrePerPoint = 1f;
+        /// <summary>An envoy walks at this pace (m/s) from the road into the hall.</summary>
+        public static float EnvoyWalkSpeed = 1.6f;
+        /// <summary>An embassy (§22.12): what it costs its builder, how long it goes up, and an envoy's way through a standing one (game hours).</summary>
+        public static int EmbassyWood = 60, EmbassyOre = 15;
+        public static float EmbassyBuildHours = 24f, DiploEmbassyEnvoyHours = 1f;
+
+        // ------------------------------------------------------------------ diplomacy (docs/GAME_DESIGN.md §22.12, 0.4.0)
+
+        /// <summary>Everyone's opinion of a declarer without a ground (war, weakening; doubled in a truce or a pact), fading over DebuffHours (10 days).</summary>
+        public static float DiploWarWithoutGround = 20f, DiploWeakeningWithoutGround = 10f, DiploDebuffHours = 240f;
+        /// <summary>How long grounds hold: attacked (3 days), an unprovoked war or a broken treaty (5 days); the victim's opinion of a breaker.</summary>
+        public static float DiploAttackedHours = 72f, DiploBrokenTreatyHours = 120f, DiploBrokenTreatyOpinion = 30f;
+        /// <summary>The truce after a peace (§22.5), game hours.</summary>
+        public static float DiploTruceHours = 120f;
+        /// <summary>A kill on a side sours it on the killer's: this much each, up to the cap, fading over the hours.</summary>
+        public static float DiploRaidOpinionPerKill = 1f, DiploRaidOpinionCap = 30f, DiploRaidOpinionHours = 120f;
+        /// <summary>A weakening that killed over this share of its victim's workers gives the victim a ground for war.</summary>
+        public static float DiploWeakenedShare = 0.25f;
+        /// <summary>Attitude: a shared border (homes nearer than BorderMetres: up to −BorderOpinion), fear (+) of a side FearRatio times as strong, contempt (−) of one as weak.</summary>
+        public static float DiploBorderMetres = 1500f, DiploBorderOpinion = 15f, DiploFearRatio = 2f, DiploFearOpinion = 15f, DiploContemptOpinion = 10f;
+        /// <summary>Attitude: the stance and the treaties.</summary>
+        public static float DiploWarOpinion = 30f, DiploAllianceOpinion = 25f, DiploPactOpinion = 10f, DiploEmbassyOpinion = 5f, DiploCommonEnemyOpinion = 10f;
+        /// <summary>Peace: weariness per day of a war (up to the cap) and the distrust every offer meets.</summary>
+        public static float DiploWearinessPerDay = 8f, DiploWearinessCap = 30f, DiploPeaceRisk = 10f;
+        /// <summary>
+        /// Kings: war on a side they have a ground against when their whole army is WarRatioWithGround its strength, without one
+        /// at WarRatio; a weakening on a neighbour they think worse of than WeakenBelow; called off after WeakeningRaids raids;
+        /// two kings make peace no sooner than MinWarHours into a war.
+        /// </summary>
+        public static float DiploAiWarRatioWithGround = 1.2f, DiploAiWarRatio = 3f, DiploAiWeakenBelow = 0f, DiploAiMinWarHours = 48f;
+        public static int DiploWeakeningRaids = 4;
+        /// <summary>A weakening's raid: this share of the army (at least WeakeningMinParty), back after losing RetreatLosses of it or killing KillGoal times its number.</summary>
+        public static float DiploWeakeningShare = 0.2f, DiploWeakeningRetreatLosses = 0.4f, DiploWeakeningKillGoal = 1f;
+        public static int DiploWeakeningMinParty = 3;
+        /// <summary>Far away a weakening meets only those at work: this share of the victim's people.</summary>
+        public static float DiploWeakeningGuardShare = 0.3f;
+        /// <summary>The player's army as diplomacy weighs it: units within this of the hall.</summary>
+        public static float DiploPlayerArmyRadius = 120f;
+        /// <summary>Weakening raiders may burn work buildings (fields, mines, sawmills) this far from the town hall, not nearer.</summary>
+        public static float DiploOutlyingMetres = 35f;
     }
 }

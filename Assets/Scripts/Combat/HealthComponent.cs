@@ -107,6 +107,7 @@ namespace BattleOfAges.Combat
             if (currentHealth <= 0)
             {
                 UI.GameSound.Died(this);
+                AI.Diplomacy.OnKilled(this); // a weakening's tally, the victim's opinion of the killer (§22.12)
                 OnDeath?.Invoke();
             }
             else if (Managers.GameContext.Player == gameObject)

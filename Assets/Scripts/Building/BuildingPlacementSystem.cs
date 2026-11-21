@@ -364,7 +364,8 @@ namespace BattleOfAges.Building
             return true;
         }
 
-        private static bool IsTerrainCollider(Collider col)
+        /// <summary>The ground itself (terrain, a biome chunk, the steppe), not something standing on it.</summary>
+        public static bool IsTerrainCollider(Collider col)
         {
             if (col == null) return false;
             if (col is TerrainCollider) return true;
@@ -492,6 +493,8 @@ namespace BattleOfAges.Building
             if (type == BuildingType.TownHall && TownHall.Current != null && !World.WorldSettings.Bounded) { reason = "Ратуша вже є: її можна покращити"; return false; }
             if (type == BuildingType.TownHall && TownHall.Current != null && TownHall.Current.Level < Combat.GameBalance.FoundingHallLevel) { reason = $"Нове поселення — від ратуші {ItemTypeNames.Roman(Combat.GameBalance.FoundingHallLevel)}"; return false; }
             if (type == BuildingType.TownHall && ConstructionSite.IsBuilding(type)) { reason = "Ратуша вже будується"; return false; }
+            if (type == BuildingType.MilitaryHq && !MilitaryHqNode.MayPlace(out reason)) return false;
+            if (type == BuildingType.ReceptionHall && !ReceptionHallNode.MayPlace(out reason)) return false;
             if (type == BuildingType.WorkerHouse && !TownHall.HasRoom(BuildingData.GetDefinition(type).NpcSpawnCount))
             {
                 reason = TownHall.Current == null
@@ -518,6 +521,8 @@ namespace BattleOfAges.Building
                 case BuildingType.Field: return Utils.ZoneBuildingBuilder.CreateField();
                 case BuildingType.Sawmill: return Utils.ZoneBuildingBuilder.CreateSawmill();
                 case BuildingType.Market: return Utils.ZoneBuildingBuilder.CreateMarket();
+                case BuildingType.MilitaryHq: return Utils.ZoneBuildingBuilder.CreateHeadquarters();
+                case BuildingType.ReceptionHall: return Utils.ZoneBuildingBuilder.CreateReceptionHall();
                 default: return null;
             }
         }

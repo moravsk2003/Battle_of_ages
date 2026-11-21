@@ -9,7 +9,8 @@ namespace BattleOfAges.Utils
         private static readonly Color Soil = new Color(0.36f, 0.25f, 0.15f), Crop = new Color(0.78f, 0.68f, 0.25f), Oak = new Color(0.42f, 0.28f, 0.16f),
                                       Plank = new Color(0.62f, 0.46f, 0.28f), Thatch = new Color(0.66f, 0.55f, 0.3f), LogEnd = new Color(0.78f, 0.62f, 0.4f),
                                       Awning = new Color(0.72f, 0.2f, 0.16f), AwningB = new Color(0.88f, 0.78f, 0.55f);
-        private static Mesh field, sawmill, market;
+        private static readonly Color Stone = new Color(0.52f, 0.5f, 0.47f), Banner = new Color(0.62f, 0.12f, 0.12f), Iron = new Color(0.3f, 0.3f, 0.32f);
+        private static Mesh field, sawmill, market, headquarters, receptionHall, embassy;
 
         private static GameObject Root(string name, BuildingType type, Mesh mesh, Vector3 colliderSize)
         {
@@ -51,6 +52,49 @@ namespace BattleOfAges.Utils
             if (market == null) market = MarketMesh();
             GameObject go = Root(name, BuildingType.Market, market, new Vector3(9f, 3f, 9f));
             go.AddComponent<MarketNode>();
+            return go;
+        }
+
+        /// <summary>The military headquarters (§11.5): a stone-footed timber hall with a war banner and a rack of spears.</summary>
+        public static GameObject CreateHeadquarters(string name = "MilitaryHq")
+        {
+            if (headquarters == null) headquarters = HeadquartersMesh();
+            GameObject go = Root(name, BuildingType.MilitaryHq, headquarters, new Vector3(7f, 4.5f, 6f));
+            go.AddComponent<MilitaryHqNode>();
+            return go;
+        }
+
+        /// <summary>The reception hall's size (§22.12): wide, long and high, the door in the middle of the front (−Z).</summary>
+        public const float HallWidth = 16f, HallLength = 24f, HallHeight = 7f, HallWall = 0.6f, HallDoorWidth = 3.2f, HallDoorHeight = 4.2f;
+
+        /// <summary>
+        /// The reception hall (§22.12): stone walls round an empty hall the hero walks into through the front door, high windows,
+        /// a timber roof, banners by the door. Walls, roof and floor are solid each on its own; the box round it all only takes
+        /// the mouse (for selecting it), so the inside stays open.
+        /// </summary>
+        public static GameObject CreateReceptionHall(string name = "ReceptionHall")
+        {
+            if (receptionHall == null) receptionHall = ReceptionHallMesh();
+            GameObject go = Root(name, BuildingType.ReceptionHall, receptionHall, new Vector3(HallWidth, HallHeight, HallLength));
+            go.GetComponent<BoxCollider>().isTrigger = true; // the mouse only: inside it is open
+            float hw = HallWidth * 0.5f, hl = HallLength * 0.5f, t = HallWall, side = (HallWidth - HallDoorWidth) * 0.5f;
+            void Solid(string part, Vector3 centre, Vector3 size)
+            {
+                var c = new GameObject(part);
+                c.transform.SetParent(go.transform, false);
+                BoxCollider b = c.AddComponent<BoxCollider>();
+                b.center = centre;
+                b.size = size;
+            }
+            Solid("BackWall", new Vector3(0f, HallHeight * 0.5f, hl - t * 0.5f), new Vector3(HallWidth, HallHeight, t));
+            Solid("LeftWall", new Vector3(-hw + t * 0.5f, HallHeight * 0.5f, 0f), new Vector3(t, HallHeight, HallLength));
+            Solid("RightWall", new Vector3(hw - t * 0.5f, HallHeight * 0.5f, 0f), new Vector3(t, HallHeight, HallLength));
+            Solid("FrontLeft", new Vector3(-hw + side * 0.5f, HallHeight * 0.5f, -hl + t * 0.5f), new Vector3(side, HallHeight, t));
+            Solid("FrontRight", new Vector3(hw - side * 0.5f, HallHeight * 0.5f, -hl + t * 0.5f), new Vector3(side, HallHeight, t));
+            Solid("Lintel", new Vector3(0f, (HallHeight + HallDoorHeight) * 0.5f, -hl + t * 0.5f), new Vector3(HallDoorWidth, HallHeight - HallDoorHeight, t));
+            Solid("Roof", new Vector3(0f, HallHeight + 0.2f, 0f), new Vector3(HallWidth, 0.4f, HallLength));
+            Solid("Floor", new Vector3(0f, 0.15f, 0f), new Vector3(HallWidth - 2f * t, 0.3f, HallLength - 2f * t));
+            go.AddComponent<ReceptionHallNode>();
             return go;
         }
 
@@ -217,6 +261,114 @@ namespace BattleOfAges.Utils
                 B(kit, s + new Vector3(0.6f, 1.12f, 0.1f), new Vector3(0.6f, 0.26f, 0.4f), LogEnd);
             }
             return kit.ToMesh("Market");
+        }
+
+        private static Mesh HeadquartersMesh()
+        {
+            var kit = new MeshKit();
+            B(kit, new Vector3(0f, 0.3f, 0f), new Vector3(7f, 0.6f, 6f), Stone); // the stone footing
+            B(kit, new Vector3(0f, 1.6f, 0f), new Vector3(6.4f, 2f, 5.4f), Plank); // the timber walls
+            foreach (float x in new[] { -3.15f, 3.15f })
+                foreach (float z in new[] { -2.65f, 2.65f })
+                    B(kit, new Vector3(x, 1.6f, z), new Vector3(0.3f, 2.1f, 0.3f), Oak); // the corner posts
+            B(kit, new Vector3(0f, 1.2f, -2.72f), new Vector3(1.3f, 1.8f, 0.08f), Oak * 0.7f); // the door
+            for (int i = 0; i < 4; i++) // the roof, stepped up to its ridge
+                B(kit, new Vector3(0f, 2.75f + i * 0.35f, 0f), new Vector3(6.9f - i * 0.2f, 0.35f, 5.9f - i * 1.4f), Thatch * (1f - i * 0.05f));
+            B(kit, new Vector3(2.6f, 3.6f, -1.8f), new Vector3(0.12f, 6.6f, 0.12f), Oak); // the banner's pole
+            B(kit, new Vector3(2.6f, 6.1f, -1.25f), new Vector3(0.06f, 1.4f, 1f), Banner); // the war banner
+            B(kit, new Vector3(-2.2f, 0.95f, -3.2f), new Vector3(2.2f, 0.12f, 0.2f), Oak); // the spear rack
+            for (int i = 0; i < 5; i++)
+                B(kit, new Vector3(-3.1f + i * 0.45f, 1.5f, -3.25f), new Vector3(0.06f, 2.4f, 0.06f), i % 2 == 0 ? Iron : Oak);
+            return kit.ToMesh("MilitaryHq");
+        }
+
+        /// <summary>
+        /// An embassy (§22.12, AI.EmbassyBuilding): a small stone house of 6 × 5 m, plastered, a timber door to the front (+Z,
+        /// towards the host's hall), a tiled roof and a flagpole; the owner's colours go on as their own pieces.
+        /// </summary>
+        public static Mesh EmbassyMesh()
+        {
+            if (embassy != null) return embassy;
+            var kit = new MeshKit();
+            Color plaster = new Color(0.82f, 0.78f, 0.68f), tiles = new Color(0.36f, 0.3f, 0.42f);
+            B(kit, new Vector3(0f, 0.2f, 0f), new Vector3(6.4f, 0.4f, 5.4f), Stone); // the footing
+            B(kit, new Vector3(0f, 2.1f, 0f), new Vector3(6f, 3.4f, 5f), plaster); // the walls
+            foreach (float x in new[] { -2.9f, 2.9f })
+                foreach (float z in new[] { -2.4f, 2.4f })
+                    B(kit, new Vector3(x, 2.1f, z), new Vector3(0.35f, 3.5f, 0.35f), Stone); // the quoins
+            Color door = Oak * 0.75f;
+            door.a = 1f;
+            B(kit, new Vector3(0f, 1.3f, 2.52f), new Vector3(1.3f, 2.2f, 0.08f), door); // the door
+            B(kit, new Vector3(0f, 2.55f, 2.56f), new Vector3(1.7f, 0.25f, 0.12f), Stone); // its lintel
+            foreach (float x in new[] { -1.9f, 1.9f })
+                B(kit, new Vector3(x, 2.2f, 2.52f), new Vector3(0.9f, 0.9f, 0.06f), new Color(0.2f, 0.22f, 0.26f)); // windows
+            for (int i = 0; i < 4; i++) // the roof, stepped up to its ridge
+            {
+                Color c = tiles * (1f - i * 0.05f);
+                c.a = 1f;
+                B(kit, new Vector3(0f, 3.95f + i * 0.3f, 0f), new Vector3(6.6f, 0.3f, 5.6f - i * 1.35f), c);
+            }
+            B(kit, new Vector3(0f, 5.2f, 0f), new Vector3(0.1f, 3.6f, 0.1f), Oak); // the flagpole
+            embassy = kit.ToMesh("Embassy");
+            return embassy;
+        }
+
+        private static Mesh ReceptionHallMesh()
+        {
+            var kit = new MeshKit();
+            float hw = HallWidth * 0.5f, hl = HallLength * 0.5f, t = HallWall, h = HallHeight, side = (HallWidth - HallDoorWidth) * 0.5f;
+            Color dark = Stone * 0.8f;
+            dark.a = 1f;
+            B(kit, new Vector3(0f, 0.15f, 0f), new Vector3(HallWidth + 0.6f, 0.3f, HallLength + 0.6f), dark); // the plinth
+            B(kit, new Vector3(0f, 0.31f, 0f), new Vector3(HallWidth - 2f * t, 0.02f, HallLength - 2f * t), Plank); // the floor
+            B(kit, new Vector3(0f, 0.33f, 0f), new Vector3(3f, 0.02f, HallLength - 4f), Banner); // a long red carpet to the far end
+            // The long walls, solid below and above the high windows, piers between them
+            const float sill = 4.2f, head = 5.8f;
+            foreach (float x in new[] { -hw + t * 0.5f, hw - t * 0.5f })
+            {
+                B(kit, new Vector3(x, sill * 0.5f, 0f), new Vector3(t, sill, HallLength), Stone);
+                B(kit, new Vector3(x, (head + h) * 0.5f, 0f), new Vector3(t, h - head, HallLength), Stone);
+                for (int i = 0; i <= 6; i++) // five windows a side
+                {
+                    float z = -hl + 1f + i * (HallLength - 2f) / 6f;
+                    B(kit, new Vector3(x, (sill + head) * 0.5f, z), new Vector3(t, head - sill, i == 0 || i == 6 ? 2f : 1.2f), Stone);
+                }
+                B(kit, new Vector3(x, sill, 0f), new Vector3(t + 0.2f, 0.15f, HallLength), dark); // the sill course
+            }
+            // The back wall and the front with its door
+            B(kit, new Vector3(0f, h * 0.5f, hl - t * 0.5f), new Vector3(HallWidth, h, t), Stone);
+            B(kit, new Vector3(-hw + side * 0.5f, h * 0.5f, -hl + t * 0.5f), new Vector3(side, h, t), Stone);
+            B(kit, new Vector3(hw - side * 0.5f, h * 0.5f, -hl + t * 0.5f), new Vector3(side, h, t), Stone);
+            B(kit, new Vector3(0f, (h + HallDoorHeight) * 0.5f, -hl + t * 0.5f), new Vector3(HallDoorWidth, h - HallDoorHeight, t), Stone);
+            B(kit, new Vector3(0f, HallDoorHeight + 0.2f, -hl - 0.05f), new Vector3(HallDoorWidth + 0.8f, 0.4f, t + 0.3f), Oak); // the door's lintel beam
+            foreach (float x in new[] { -HallDoorWidth * 0.5f - 0.2f, HallDoorWidth * 0.5f + 0.2f })
+                B(kit, new Vector3(x, HallDoorHeight * 0.5f, -hl - 0.05f), new Vector3(0.4f, HallDoorHeight, t + 0.3f), Oak); // its posts
+            // Buttresses at the corners
+            foreach (float x in new[] { -hw, hw })
+                foreach (float z in new[] { -hl, hl })
+                    B(kit, new Vector3(x, h * 0.55f, z), new Vector3(1.2f, h * 1.1f, 1.2f), dark);
+            // Pillars down the hall, beams across it; the roof in slabs stepped up to the ridge
+            for (int i = 1; i < 6; i++)
+            {
+                float z = -hl + i * HallLength / 6f;
+                foreach (float x in new[] { -hw + 2.4f, hw - 2.4f }) B(kit, new Vector3(x, h * 0.5f, z), new Vector3(0.6f, h, 0.6f), Oak);
+                B(kit, new Vector3(0f, h - 0.3f, z), new Vector3(HallWidth - 2f * t, 0.4f, 0.4f), Oak);
+            }
+            Color tiles = new Color(0.42f, 0.22f, 0.16f);
+            for (int i = 0; i < 6; i++)
+            {
+                Color c = tiles * (1f - i * 0.04f);
+                c.a = 1f;
+                B(kit, new Vector3(0f, h + 0.2f + i * 0.45f, 0f), new Vector3(HallWidth + 1f - i * 2.6f, 0.45f, HallLength + 1f), c);
+            }
+            // Banners by the door; the throne's dais at the far end (empty: the hall's builder comes later)
+            foreach (float x in new[] { -HallDoorWidth * 0.5f - 1.6f, HallDoorWidth * 0.5f + 1.6f })
+            {
+                B(kit, new Vector3(x, 3.4f, -hl - 0.4f), new Vector3(1.3f, 3.2f, 0.06f), Banner);
+                B(kit, new Vector3(x, 5.05f, -hl - 0.4f), new Vector3(1.6f, 0.12f, 0.12f), Iron);
+            }
+            B(kit, new Vector3(0f, 0.5f, hl - 2.5f), new Vector3(6f, 0.4f, 3f), dark);
+            return kit.ToMesh("ReceptionHall");
         }
     }
 }

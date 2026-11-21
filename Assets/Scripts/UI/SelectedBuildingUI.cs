@@ -141,6 +141,8 @@ namespace BattleOfAges.UI
             }
             if (shown.GetComponent<WorkbenchNode>() != null) { label = Loc.Pick("Відкрити", "Open"); return true; }
             if (shown.TryGetComponent(out MarketNode market) && market.enabled) { label = Loc.Pick("Торгівля", "Trade"); return true; }
+            if (shown.GetComponent<MilitaryHqNode>() != null) { label = Loc.Pick("Пріоритети цілей", "Target priorities"); return true; }
+            if (shown.GetComponent<ReceptionHallNode>() != null) { label = Loc.Pick("Дипломатія", "Diplomacy"); return true; }
             if (shown.GetComponent<WallSegment>() != null && Fortifications.Level < Fortifications.MaxLevel)
             {
                 Fortifications.UpgradeCost(Fortifications.Level + 1, out int wood, out int ore, out int tier);
@@ -160,6 +162,8 @@ namespace BattleOfAges.UI
             if (hall != null) CommandBus.Submit(new UpgradeHallCommand { Hall = WorldEntity.IdOf(hall).Value });
             else if (shown.TryGetComponent(out WorkbenchNode bench)) WorkbenchUI.EnsureInstance().OpenUI(bench);
             else if (shown.GetComponent<MarketNode>() != null) TradeUI.Open();
+            else if (shown.GetComponent<MilitaryHqNode>() != null) PriorityEditorUI.Open();
+            else if (shown.GetComponent<ReceptionHallNode>() != null) DiplomacyUI.Open();
             else if (shown.GetComponent<WallSegment>() != null) CommandBus.Submit(new UpgradeWallsCommand());
             refresh = 0f;
         }

@@ -538,6 +538,7 @@ namespace BattleOfAges.Net
             if (data[0] == HitsMessage) { ReceiveHits(data, length); return; }
             if (data[0] == GuestSaveMessage) { ReceiveGuestSave(peer, data, length); return; }
             if (data[0] == KillMessage) { RouteKill(data, length); return; }
+            if (data[0] == DiplomacyMessage || data[0] == DiplomacyOrderMessage) { ReceiveDiplomacy(peer, data[0], Encoding.UTF8.GetString(data, 1, length - 1)); return; }
             if (data[0] >= HelloMessage && data[0] <= LobbyChoiceMessage) { ReceiveWorld(peer, data, length); return; }
             if (data[0] >= PauseMessage && data[0] <= LobbyReturnMessage) { ReceivePause(peer, data[0], Encoding.UTF8.GetString(data, 1, length - 1)); return; }
             if (data[0] == BuildingMessage)
@@ -663,6 +664,7 @@ namespace BattleOfAges.Net
                 BroadcastText(ClockMessage, JsonUtility.ToJson(new NetClock { Hours = WorldClock.GameHours }));
                 if (guestOf.Count > 0) TellWorldMap();
             }
+            if (link.IsHost && basePlaced) TellDiplomacy(now); // the kings' diplomacy is the host's (NetDiplomacy)
             if (!link.IsHost && basePlaced && now >= nextGuestSave)
             {
                 nextGuestSave = now + GuestSaveInterval(SendOwnSave());

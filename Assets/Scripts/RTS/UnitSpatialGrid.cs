@@ -17,13 +17,15 @@ namespace BattleOfAges.RTS
 
         /// <summary>
         /// Do these sides fight? Wildlife (neutral) fights nobody; camps (TeamHostile) and NPC kingdoms leave each other
-        /// alone and both fight the player; NPC kingdoms fight each other.
+        /// alone and camps fight the player; the player and NPC kingdoms fight whom they are at war with or weakening
+        /// (AI.Diplomacy, §22.12: everyone, in a save from before diplomacy).
         /// </summary>
         public static bool Hostile(int a, int b)
         {
             if (a == b || a < 0 || b < 0 || a == TeamNeutral || b == TeamNeutral) return false;
             if ((a == TeamHostile && b >= TeamKingdomFirst) || (b == TeamHostile && a >= TeamKingdomFirst)) return false;
-            return true;
+            if (a == TeamHostile || b == TeamHostile) return true;
+            return AI.Diplomacy.Fighting(a, b);
         }
 
         private const float CellSize = 4f;
@@ -39,6 +41,9 @@ namespace BattleOfAges.RTS
         private static int[] next = new int[256];
         private static bool[] fed = new bool[256];
         private static byte[] alive = new byte[256];
+        // Who fights whom (Combat.TargetPriorities): each agent's claimed target, and how many claim each one (this frame)
+        private static int[] claims = new int[256];
+        private static int[] attackers = new int[256];
 
         // The crowd's jobs (AI.CrowdSim) read the grid as it was built this frame and write their units' new places into it
         internal const float CellMetres = CellSize;
@@ -79,6 +84,7 @@ namespace BattleOfAges.RTS
             radii[id] = radius;
             positions[id] = owner.transform.position;
             fed[id] = false;
+            claims[id] = -1;
             builtFrame = -1;
             return id;
         }
@@ -86,7 +92,7 @@ namespace BattleOfAges.RTS
         public static void Unregister(int id)
         {
             if (id < 0 || id >= capacity || transforms[id] == null) return;
-            transforms[id] = null; owners[id] = null; healths[id] = null; fed[id] = false; alive[id] = 0;
+            transforms[id] = null; owners[id] = null; healths[id] = null; fed[id] = false; alive[id] = 0; claims[id] = -1;
             if (freeCount == freeList.Length) System.Array.Resize(ref freeList, freeList.Length * 2);
             freeList[freeCount++] = id;
             builtFrame = -1;
@@ -97,6 +103,28 @@ namespace BattleOfAges.RTS
         public static int Team(int id) => teams[id];
         public static Component Owner(int id) => owners[id];
         public static HealthComponent Health(int id) => healths[id];
+
+        /// <summary>
+        /// This agent fights that one now (-1: nobody). Counted in Attackers at once (so several picking in one frame
+        /// spread), and again from the claims at each build of the grid.
+        /// </summary>
+        public static void Claim(int id, int target)
+        {
+            if (id < 0 || id >= capacity) return;
+            if (target < 0 || target >= capacity) target = -1;
+            int old = claims[id];
+            if (old == target) return;
+            if (old >= 0 && attackers[old] > 0) attackers[old]--;
+            if (target >= 0) attackers[target]++;
+            claims[id] = target;
+        }
+
+        /// <summary>How many living agents fight this one (as of this frame's build of the grid).</summary>
+        public static int Attackers(int id)
+        {
+            EnsureBuilt();
+            return id >= 0 && id < capacity ? attackers[id] : 0;
+        }
 
         public static bool IsAlive(int id)
         {
@@ -271,6 +299,12 @@ namespace BattleOfAges.RTS
                 next[id] = cellHead[h];
                 cellHead[h] = id;
             }
+            System.Array.Clear(attackers, 0, capacity);
+            for (int id = 0; id < capacity; id++)
+            {
+                int t = claims[id];
+                if (t >= 0 && alive[id] != 0 && alive[t] != 0) attackers[t]++;
+            }
         }
 
         private static int Cell(float v) => Mathf.FloorToInt(v / CellSize);
@@ -288,6 +322,8 @@ namespace BattleOfAges.RTS
             System.Array.Resize(ref next, n);
             System.Array.Resize(ref fed, n);
             System.Array.Resize(ref alive, n);
+            System.Array.Resize(ref claims, n);
+            System.Array.Resize(ref attackers, n);
         }
 
         /// <summary>Forget everything (scene reload): registered transforms of the old scene are gone.</summary>

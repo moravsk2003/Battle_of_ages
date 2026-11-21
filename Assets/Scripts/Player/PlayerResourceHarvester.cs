@@ -39,6 +39,7 @@ namespace BattleOfAges.Player
         private OrePebbleNode activePebbleTarget;
         private StorageChestNode activeChestTarget;
         private WorkbenchNode activeWorkbenchTarget;
+        private AI.EnvoyUnit activeEnvoyTarget;
         private float searchTimer;
         private Vector3 lastSearchPos = new Vector3(1e9f, 1e9f, 1e9f);
         private Quaternion lastSearchRot = Quaternion.identity;
@@ -117,7 +118,15 @@ namespace BattleOfAges.Player
             }
             previousTreeTarget = activeTreeTarget;
 
-            if (activeWorkbenchTarget != null)
+            if (activeEnvoyTarget != null && activeEnvoyTarget.Waiting)
+            {
+                // An envoy in the reception hall (§22.12): E - hear its offer
+                string keyE = KeybindsManager.GetKeyDisplayString(KeybindsManager.GetKey(KeyAction.InteractGather));
+                string from = AI.Diplomacy.NameOf(activeEnvoyTarget.Record.From);
+                ShowPromptCached(UI.Loc.Pick($"[Натисніть {keyE}] Говорити з послом «{from}»", $"[Press {keyE}] Speak to the envoy of “{from}”"));
+                if (IsKeyEDown()) EnvoyOfferUI.Open(activeEnvoyTarget.EnvoyId);
+            }
+            else if (activeWorkbenchTarget != null)
             {
                 UpdateWorkbenchPromptUI();
                 HandleWorkbenchInput();
@@ -152,6 +161,7 @@ namespace BattleOfAges.Player
             activePebbleTarget = null;
             activeChestTarget = null;
             activeWorkbenchTarget = null;
+            activeEnvoyTarget = null;
 
             // 1. What the camera aims at (a fat ray), nearest pebble and nearest tree separately
             if (playerCamera != null && playerCamera.enabled)
@@ -184,6 +194,9 @@ namespace BattleOfAges.Player
         private bool Consider(Collider col, float distance, ref float bestPebble, ref float bestTree, bool pebblesFirst)
         {
             if (col is TerrainCollider || col is MeshCollider || col is CharacterController) return false;
+
+            AI.EnvoyUnit envoy = col.GetComponentInParent<AI.EnvoyUnit>();
+            if (envoy != null && envoy.Waiting) { activeEnvoyTarget = envoy; return true; }
 
             WorkbenchNode wb = col.GetComponentInParent<WorkbenchNode>();
             if (wb != null) { activeWorkbenchTarget = wb; return true; }

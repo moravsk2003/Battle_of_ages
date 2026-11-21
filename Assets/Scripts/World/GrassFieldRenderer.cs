@@ -267,6 +267,7 @@ namespace BattleOfAges.World
             y = InfiniteWorldManager.GetSampledTerrainHeight(x, z);
             if (y > ProceduralBiomeChunk.SnowLineHeight - 6f) return 0f;
             if (Building.FieldNode.IsFieldAt(x, z)) return 0f; // ploughed
+            if (Building.ReceptionHallNode.IsHallAt(x, z)) return 0f; // a hall's floor
 
             float hx = InfiniteWorldManager.GetSampledTerrainHeight(x + 1f, z);
             float hz = InfiniteWorldManager.GetSampledTerrainHeight(x, z + 1f);

@@ -16,7 +16,11 @@ namespace BattleOfAges.Building
         // A campaign's zones (M5; added last so saved numbers hold)
         Field,
         Sawmill,
-        Market
+        Market,
+        /// <summary>The military headquarters (§11.5): the target priorities' editor.</summary>
+        MilitaryHq,
+        /// <summary>The reception hall (§22.12): peace and treaties are signed here.</summary>
+        ReceptionHall
     }
 
     /// <summary>
@@ -139,7 +143,9 @@ namespace BattleOfAges.Building
             },
             new BuildingDefinition { Type = BuildingType.Field, DisplayName = "Поле", Description = "Селяни на ньому дають їжу", WoodCost = 4, OreCost = 0, OreTierRequired = 0, NpcSpawnCount = 0, Size = new Vector3(13f, 0.6f, 13f), MaxHealth = 100 },
             new BuildingDefinition { Type = BuildingType.Sawmill, DisplayName = "Лісопилка", Description = "Пилярі дають дерево, більше в густому лісі", WoodCost = 12, OreCost = 1, OreTierRequired = 0, NpcSpawnCount = 0, Size = new Vector3(7f, 3.4f, 6f), MaxHealth = 400 },
-            new BuildingDefinition { Type = BuildingType.Market, DisplayName = "Ринок", Description = "Обмін дерева, їжі й звичайної руди (0); каравани між поселеннями", WoodCost = 24, OreCost = 4, OreTierRequired = 0, NpcSpawnCount = 0, Size = new Vector3(9f, 3f, 9f), MaxHealth = 500 }
+            new BuildingDefinition { Type = BuildingType.Market, DisplayName = "Ринок", Description = "Обмін дерева, їжі й звичайної руди (0); каравани між поселеннями", WoodCost = 24, OreCost = 4, OreTierRequired = 0, NpcSpawnCount = 0, Size = new Vector3(9f, 3f, 9f), MaxHealth = 500 },
+            new BuildingDefinition { Type = BuildingType.MilitaryHq, DisplayName = "Військовий штаб", Description = "Пріоритети цілей для кожного роду військ; один на королівство, від ратуші II", WoodCost = GameBalance.HqWood, OreCost = GameBalance.HqOre, OreTierRequired = 0, NpcSpawnCount = 0, Size = new Vector3(7f, 4.5f, 6f), MaxHealth = 900 },
+            new BuildingDefinition { Type = BuildingType.ReceptionHall, DisplayName = "Прийомний зал", Description = "Мир, угоди й посли — лише тут; один на королівство, від ратуші II", WoodCost = GameBalance.ReceptionHallWood, OreCost = GameBalance.ReceptionHallOre, OreTierRequired = 0, NpcSpawnCount = 0, Size = new Vector3(16f, 7f, 24f), MaxHealth = 1600 }
         };
 
         private static BuildingDefinition Localize(BuildingDefinition def)
@@ -190,6 +196,14 @@ namespace BattleOfAges.Building
                 case BuildingType.Market:
                     def.DisplayName = "Market";
                     def.Description = "Trade wood, food, and common ore (0); caravans between settlements";
+                    break;
+                case BuildingType.MilitaryHq:
+                    def.DisplayName = "Military Headquarters";
+                    def.Description = "Target priorities for each kind of troops; one per kingdom, from Town Hall II";
+                    break;
+                case BuildingType.ReceptionHall:
+                    def.DisplayName = "Reception Hall";
+                    def.Description = "Peace, treaties and envoys: only here; one per kingdom, from Town Hall II";
                     break;
             }
             return def;

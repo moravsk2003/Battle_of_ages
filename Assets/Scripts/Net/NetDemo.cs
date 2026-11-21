@@ -147,6 +147,34 @@ namespace BattleOfAges.Net
             return $"gpu {(character != null ? character.IsFar.ToString() : "none")}, animator {(animator != null && animator.enabled)}, skin {(skin != null ? skin.sharedMesh != null ? skin.sharedMesh.name + " " + skin.enabled : "no mesh" : "none")}, head {head:0.00} hips {hips:0.00} m above its feet";
         }
 
+        /// <summary>The i-th king by its side's number (host and guest count them alike).</summary>
+        private static int KingByOrder(int i)
+        {
+            var teams = new System.Collections.Generic.List<int>();
+            foreach (Diplomacy.Side side in Diplomacy.Sides()) if (side.Team >= UnitSpatialGrid.TeamKingdomFirst && side.Team < RemoteUnits.RemotePlayerTeam) teams.Add(side.Team);
+            teams.Sort();
+            return teams.Count > i ? teams[i] : -1;
+        }
+
+        /// <summary>The kings at war with the players, by their sides' numbers.</summary>
+        private static string AtWar()
+        {
+            var teams = new System.Collections.Generic.List<int>();
+            foreach (Diplomacy.Side side in Diplomacy.Sides())
+                if (side.Team != UnitSpatialGrid.TeamPlayer && Diplomacy.StanceOf(UnitSpatialGrid.TeamPlayer, side.Team) == Stance.War) teams.Add(side.Team);
+            teams.Sort();
+            return string.Join(",", teams);
+        }
+
+        /// <summary>How many kings this machine's own units would fight (the grid's rule, as diplomacy has it here).</summary>
+        private static int KingsHostile()
+        {
+            int n = 0;
+            foreach (Diplomacy.Side side in Diplomacy.Sides())
+                if (side.Team != UnitSpatialGrid.TeamPlayer && UnitSpatialGrid.Hostile(UnitSpatialGrid.TeamPlayer, side.Team)) n++;
+            return n;
+        }
+
         /// <summary>Two players in the same world, as the menu starts them: what each sees of the other goes in the log.</summary>
         private IEnumerator RunSession(string[] args, bool host, string address)
         {
@@ -190,6 +218,7 @@ namespace BattleOfAges.Net
             Vector3 duelCentre = Vector3.zero;
             float frameLast = Time.realtimeSinceStartup, frameSum = 0f, frameWorst = 0f;
             int frameCount = 0;
+            int diploStage = 0; // "-netdemostep diplomacy"
             while (Time.realtimeSinceStartup < end)
             {
                 yield return null;
@@ -296,7 +325,27 @@ namespace BattleOfAges.Net
                         if (shot.Length > 0) ScreenCapture.CaptureScreenshot(shot);
                     }
                 }
-                if (!host && step != "fight" && now != null && now.Welcome != null && Time.realtimeSinceStartup > 14f && !stepDone)
+                // "-netdemostep diplomacy" (§22.12): the host declares war on one king; the guest orders war on another, which its host
+                // carries out; both write what they see (the players are one side to the kings)
+                if (step == "diplomacy" && now != null && diploStage == 0)
+                {
+                    float t = Time.realtimeSinceStartup;
+                    if (host && now.Players.Count > 1 && t > 20f)
+                    {
+                        diploStage = 1;
+                        int k = KingByOrder(0);
+                        Diplomacy.Declare(UnitSpatialGrid.TeamPlayer, k, Stance.War);
+                        report.AppendLine($"t {t:0}: the host declares war on {Diplomacy.NameOf(k)} ({k})");
+                    }
+                    if (!host && now.Welcome != null && now.DiplomacyTold > 0 && t > 28f)
+                    {
+                        diploStage = 1;
+                        int k = KingByOrder(1);
+                        CommandBus.Submit(new DiplomacyCommand { Action = DiplomacyCommand.War, Team = k });
+                        report.AppendLine($"t {t:0}: the guest orders war on {Diplomacy.NameOf(k)} ({k})");
+                    }
+                }
+                if (!host && step != "fight" && step != "diplomacy" && now != null && now.Welcome != null && Time.realtimeSinceStartup > 14f && !stepDone)
                 {
                     stepDone = true;
                     came = true;
@@ -367,6 +416,8 @@ namespace BattleOfAges.Net
                 frameSum = 0f;
                 frameCount = 0;
                 frameWorst = 0f;
+                if (step == "diplomacy")
+                    report.AppendLine($"t {Time.realtimeSinceStartup:0}: diplomacy: active {Diplomacy.Active}, told {(s != null ? s.DiplomacyTold : -1)}, kings known {Diplomacy.Sides().Count - 1}, at war with [{AtWar()}], kings' units hostile to me {KingsHostile()}");
                 if (step == "lobby")
                     report.AppendLine($"t {Time.realtimeSinceStartup:0}: lobby: session {(s != null)}, hosting a lobby {NetSession.HostingLobby}, seated {(s != null && s.Seated)}, in a game {(s != null && s.Welcome != null)}, seats {(s != null && s.Lobby != null ? s.Lobby.Seats.Count : 0)}, from a save {(s != null && s.Lobby != null && s.Lobby.FromSave)}");
                 report.AppendLine($"t {Time.realtimeSinceStartup:0}: player {NetSession.PlayerId}, number {(s != null ? s.Number : -1)}, in the game [{(s != null ? string.Join(",", s.Players) : "")}], on the world map {WorldMapData.Now().Count} kingdoms {(s != null ? s.PlayersOnMap().Count : 0)} players, seed {World.WorldSettings.Seed}, size {World.WorldSettings.Size}, kingdoms real {NpcKingdom.All.Count} far {KingdomRealm.Far.Count} bots {Bots()}, " +

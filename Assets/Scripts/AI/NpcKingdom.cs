@@ -426,7 +426,8 @@ namespace BattleOfAges.AI
             void Consider(HealthComponent h) { if (h != null && h.IsAlive) targets.Add(h); }
             foreach (NpcKingdom k in all)
             {
-                if (k == null || k == this || k.IsDefeated || !UnitSpatialGrid.Hostile(k.Team, Team)) continue;
+                if (k == null || k == this || k.IsDefeated || k.Team == Team) continue;
+                if (!Diplomacy.Active && !UnitSpatialGrid.Hostile(k.Team, Team)) continue; // (with diplomacy: ConsiderRaid weighs the stance)
                 if (k.Economy.HallLevel > 0) Consider(k.Hall);
                 else if (k.King != null && k.King.Health.IsAlive) Consider(k.King.Health);
                 else if (k.Population > 0) Consider(k.subjects[0].Health);
@@ -463,7 +464,7 @@ namespace BattleOfAges.AI
         }
 
         /// <summary>What guards this place against this kingdom: its enemies' units (and the player's hero) near it.</summary>
-        public List<HealthComponent> GuardsOf(Vector3 place)
+        public List<HealthComponent> GuardsOf(Vector3 place, int side = -1)
         {
             var guards = new List<HealthComponent>();
             int n = UnitSpatialGrid.QueryEnemies(place, GameBalance.KingdomGuardRadius, Team, buffer);
@@ -471,6 +472,16 @@ namespace BattleOfAges.AI
             {
                 HealthComponent h = UnitSpatialGrid.Health(buffer[i]);
                 if (h != null && h.IsAlive && !guards.Contains(h)) guards.Add(h);
+            }
+            // A side still at peace with us is not "an enemy" in the grid yet: its own people guard it all the same
+            if (side >= 0 && side != Team && !UnitSpatialGrid.Hostile(side, Team))
+            {
+                n = UnitSpatialGrid.Query(place, GameBalance.KingdomGuardRadius, side, buffer);
+                for (int i = 0; i < n; i++)
+                {
+                    HealthComponent h = UnitSpatialGrid.Health(buffer[i]);
+                    if (h != null && h.IsAlive && !guards.Contains(h) && !(UnitSpatialGrid.Owner(buffer[i]) is NpcKingdom)) guards.Add(h);
+                }
             }
             HealthComponent p = AgainstPlayer ? PlayerHero() : null;
             if (p != null && !guards.Contains(p) && (p.transform.position - place).sqrMagnitude <= GameBalance.KingdomGuardRadius * GameBalance.KingdomGuardRadius)
@@ -486,20 +497,92 @@ namespace BattleOfAges.AI
         {
             List<HostileMobAI> party = RaidParty();
             if (party.Count == 0) return false;
-            float ours = PowerOf(party.ConvertAll(m => m.Health));
+            float whole = Diplomacy.Active ? WholePower() : 0f;
             foreach (HealthComponent t in target != null ? new List<HealthComponent> { target } : RaidTargets())
             {
-                if (ours < GameBalance.KingdomRaidPowerRatio * PowerOf(GuardsOf(t.transform.position))) continue;
-                StartRaid(party, t);
+                // What it goes at them with (§22.12): the war or weakening they are in, or what it would declare; none: it leaves them be
+                int side = SideOf(t);
+                float theirs = Diplomacy.Active && Diplomacy.TrySide(side, out Diplomacy.Side them) ? them.Power : 0f;
+                Stance? stance = Diplomacy.AiStance(Team, side, whole, theirs, IsEmpire);
+                if (stance == null) continue;
+                bool weakening = stance == Stance.Weakening;
+                List<HostileMobAI> go = weakening ? WeakeningParty(party) : party;
+                HealthComponent at = weakening ? WorkerOf(side, t.transform.position) ?? t : t;
+                if (go.Count == 0) continue;
+                float ours = PowerOf(go.ConvertAll(m => m.Health));
+                if (ours < GameBalance.KingdomRaidPowerRatio * PowerOf(GuardsOf(at.transform.position, side))) continue;
+                Diplomacy.AiGoFor(Team, side, stance.Value, WorkersOf(side, t.transform.position));
+                StartRaid(go, at, weakening);
                 return true;
             }
             return false;
         }
 
-        public void StartRaid(List<HostileMobAI> party, HealthComponent target)
+        /// <summary>Its whole strength: everyone and the king (diplomacy weighs a war by it).</summary>
+        private float WholePower()
+        {
+            var units = subjects.ConvertAll(m => m.Health);
+            if (King != null) units.Add(King.Health);
+            return PowerOf(units);
+        }
+
+        /// <summary>Whose a raid's target is: a kingdom's side, else the player's (its hall, hero; a guest's body: its own side).</summary>
+        private static int SideOf(HealthComponent t)
+        {
+            if (t == null) return -1;
+            NpcKingdom owner = OwnerOf(t);
+            if (owner != null) return owner.Team;
+            return t.GetComponent<Net.RemoteBody>() != null ? Diplomacy.TeamOf(t) : UnitSpatialGrid.TeamPlayer;
+        }
+
+        /// <summary>A weakening's party (§22.12): the strongest DiploWeakeningShare of the army (not the king, who stays home).</summary>
+        private List<HostileMobAI> WeakeningParty(List<HostileMobAI> party)
+        {
+            int n = Mathf.Max(GameBalance.DiploWeakeningMinParty, Mathf.RoundToInt(subjects.Count * GameBalance.DiploWeakeningShare));
+            var go = party.FindAll(m => m != King);
+            return go.Count > n ? go.GetRange(0, n) : go;
+        }
+
+        /// <summary>A worker of that side about its home (a weakening goes for the economy): the nearest one to us; else anyone of it.</summary>
+        private HealthComponent WorkerOf(int side, Vector3 home)
+        {
+            int n = UnitSpatialGrid.Query(home, GameBalance.KingdomRaidSearchRadius, side, buffer);
+            HealthComponent best = null, anyone = null;
+            float bestD = float.MaxValue, anyD = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                HealthComponent h = UnitSpatialGrid.Health(buffer[i]);
+                if (h == null || !h.IsAlive || UnitSpatialGrid.Owner(buffer[i]) is NpcKingdom) continue;
+                float d = (h.transform.position - Home).sqrMagnitude;
+                UnitProgress p = h.GetComponent<UnitProgress>();
+                if ((p == null || p.Rank == UnitRank.Person) && d < bestD) { best = h; bestD = d; }
+                if (d < anyD) { anyone = h; anyD = d; }
+            }
+            return best != null ? best : anyone;
+        }
+
+        /// <summary>How many workers that side has about its home (a weakening's tally counts against them).</summary>
+        private static int WorkersOf(int side, Vector3 home)
+        {
+            int n = UnitSpatialGrid.Query(home, GameBalance.KingdomRaidSearchRadius, side, buffer), workers = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Component o = UnitSpatialGrid.Owner(buffer[i]);
+                if (o == null || o is NpcKingdom) continue;
+                UnitProgress p = o.GetComponent<UnitProgress>();
+                if (p == null || p.Rank == UnitRank.Person) workers++;
+            }
+            return Mathf.Max(workers, 1);
+        }
+
+        public void StartRaid(List<HostileMobAI> party, HealthComponent target, bool weakening = false)
         {
             raiders.Clear();
             raiders.AddRange(party);
+            raidWeakening = weakening;
+            foreach (HostileMobAI m in raiders) m.Harrier = weakening;
+            raidVictim = weakening ? SideOf(target) : -1;
+            if (weakening) { Diplomacy.CountRaid(Team, raidVictim); raidKillsAtStart = KillsOfWeakening(raidVictim); }
             raidSize = party.Count;
             raidTarget = target;
             raidAtPlayer = target.GetComponent<TownHall>() != null || target.gameObject == Managers.GameContext.Player;
@@ -508,7 +591,18 @@ namespace BattleOfAges.AI
             if (guest != null && Net.NetSession.IsHost) { raidPlayer = Net.NetSession.Current.NumberOfPeer(guest.Owner); raidAtPlayer = raidPlayer > 0; }
             foreach (HostileMobAI m in raiders) m.OrderAttack(target);
             RaidStarted?.Invoke(this, target);
-            StrategyHud.Notify($"{KingdomName} іде в набіг{Whom(target)}: {raidSize} бійців!");
+            StrategyHud.Notify(weakening ? $"{KingdomName} шле загін ослаблення{Whom(target)}: {raidSize} бійців" : $"{KingdomName} іде в набіг{Whom(target)}: {raidSize} бійців!");
+        }
+
+        /// <summary>A weakening's raid (§22.12): its people hunt workers and leave the town be.</summary>
+        private bool raidWeakening;
+        private int raidKillsAtStart, raidVictim = -1;
+        public bool RaidIsWeakening => raidWeakening;
+
+        private int KillsOfWeakening(int victim)
+        {
+            DiplomacyRelation r = Diplomacy.Relation(Team, victim);
+            return r != null ? r.VictimLost : 0;
         }
 
         /// <summary>A raid that turned real finds its target among those in the scene (it goes home if there is none), and everyone sets on it.</summary>
@@ -521,6 +615,12 @@ namespace BattleOfAges.AI
                 TownHall hall = TownHall.Current;
                 HealthComponent h = hall != null ? hall.GetComponent<HealthComponent>() : null;
                 target = h != null && h.IsAlive ? h : PlayerHero();
+                if (raidWeakening && target != null)
+                {
+                    target = WorkerOf(UnitSpatialGrid.TeamPlayer, target.transform.position) ?? target;
+                    raidVictim = UnitSpatialGrid.TeamPlayer;
+                    raidKillsAtStart = KillsOfWeakening(raidVictim);
+                }
             }
             else
                 foreach (NpcKingdom k in all)
@@ -554,7 +654,10 @@ namespace BattleOfAges.AI
         {
             if (arrivingArmy.Count > 0) return; // still coming into the scene
             if (raidTarget == null && (raidAtPlayer || !raidPending.IsNone)) ResolveRaidTarget();
-            if (raidSize > 0 && raiders.Count <= raidSize * (1f - GameBalance.KingdomRaidRetreatLosses)) { EndRaid(retreat: true); return; }
+            float losses = raidWeakening ? GameBalance.DiploWeakeningRetreatLosses : GameBalance.KingdomRaidRetreatLosses;
+            if (raidSize > 0 && raiders.Count <= raidSize * (1f - losses)) { EndRaid(retreat: true); return; }
+            // A weakening comes back when it has killed its number of them (§22.12): it was to hurt them, not to stay
+            if (raidWeakening && raidVictim >= 0 && KillsOfWeakening(raidVictim) - raidKillsAtStart >= Mathf.Max(1f, raidSize * GameBalance.DiploWeakeningKillGoal)) { EndRaid(retreat: false); return; }
             // On the march the raid keeps together at the pace of its slowest one; near the enemy everyone runs
             bool marching = true;
             float slowest = float.MaxValue;
@@ -575,8 +678,8 @@ namespace BattleOfAges.AI
                 m.EngageNear(GameBalance.RaidEngageRadius);
                 HealthComponent t = m.CurrentCombatTarget;
                 if (t != null && t.IsAlive) { anyFighting = true; continue; }
-                HealthComponent next = NearestEnemy(m.transform.position, GameBalance.KingdomRaidSearchRadius);
-                if (next == null && raidTarget != null && raidTarget.IsAlive) next = raidTarget;
+                HealthComponent next = raidWeakening ? m.FindNearestTarget() : NearestEnemy(m.transform.position, GameBalance.KingdomRaidSearchRadius);
+                if (next == null && raidTarget != null && raidTarget.IsAlive && UnitSpatialGrid.Hostile(Team, SideOf(raidTarget))) next = raidTarget;
                 if (next != null) { m.OrderAttack(next); anyFighting = true; }
             }
             if (!anyFighting) EndRaid(retreat: false);
@@ -601,6 +704,7 @@ namespace BattleOfAges.AI
             {
                 if (m == null || !m.Health.IsAlive) continue;
                 m.SetTarget(null);
+                m.Harrier = false;
                 m.SpeedCap = float.MaxValue;
                 m.ChangeState(AIStateType.Retreat); // walks home and gets its breath back
             }
@@ -611,6 +715,8 @@ namespace BattleOfAges.AI
             raidTarget = null;
             raidPending = default;
             raidAtPlayer = false;
+            raidWeakening = false;
+            raidVictim = -1;
         }
 
         /// <summary>The nearest enemy unit, enemy hall (and against the player: the player's hero and buildings) within this radius.</summary>
@@ -618,7 +724,7 @@ namespace BattleOfAges.AI
         {
             HealthComponent unit = NearestEnemyUnit(from, radius);
             if (unit != null) return unit;
-            if (!AgainstPlayer) return null;
+            if (!UnitSpatialGrid.Hostile(Team, UnitSpatialGrid.TeamPlayer)) return null;
             HealthComponent best = null;
             float bestD = radius * radius;
             foreach (BuildingNode b in BuildingNode.Active)
@@ -646,7 +752,7 @@ namespace BattleOfAges.AI
         {
             int id = UnitSpatialGrid.FindNearestEnemy(from, radius, Team);
             if (id >= 0 && UnitSpatialGrid.Health(id) != null && UnitSpatialGrid.Health(id).IsAlive) return UnitSpatialGrid.Health(id);
-            HealthComponent p = AgainstPlayer ? PlayerHero() : null;
+            HealthComponent p = UnitSpatialGrid.Hostile(Team, UnitSpatialGrid.TeamPlayer) ? PlayerHero() : null;
             return p != null && (p.transform.position - from).sqrMagnitude <= radius * radius ? p : null;
         }
 
@@ -799,7 +905,7 @@ namespace BattleOfAges.AI
         /// <summary>The raid under way as data: who, where they have got to, at whom.</summary>
         private SaveLoad.ArmyState RaidAsArmy()
         {
-            var army = new SaveLoad.ArmyState { StartCount = raidSize, WithHero = King != null && raiders.Contains(King), TargetKingdomId = RaidTargetId, TargetsPlayer = raidAtPlayer, TargetPlayer = raidAtPlayer ? raidPlayer : 0 };
+            var army = new SaveLoad.ArmyState { StartCount = raidSize, WithHero = King != null && raiders.Contains(King), TargetKingdomId = RaidTargetId, TargetsPlayer = raidAtPlayer, TargetPlayer = raidAtPlayer ? raidPlayer : 0, Weakening = raidWeakening };
             Vector3 sum = Vector3.zero;
             int n = 0;
             foreach (HostileMobAI m in raiders)
@@ -885,6 +991,7 @@ namespace BattleOfAges.AI
             raidPlayer = raidAtPlayer ? army.TargetPlayer : 0;
             raidPending = army.Returning ? default : army.TargetKingdomId;
             raidSize = army.StartCount > 0 ? army.StartCount : army.Units.Count;
+            raidWeakening = army.Weakening && !army.Returning;
             foreach (SaveLoad.UnitState u in army.Units)
             {
                 Vector2 r = Random.insideUnitCircle * Mathf.Min(3f + Mathf.Sqrt(army.Units.Count), 18f);
@@ -913,7 +1020,7 @@ namespace BattleOfAges.AI
                 HostileMobAI m = AddSubject((UnitRank)u.Rank, u.Position);
                 Restore(m, u);
                 if (armyReturning) m.ChangeState(AIStateType.Retreat); // on its way home, from where it had got to
-                else raiders.Add(m);
+                else { raiders.Add(m); m.Harrier = raidWeakening; }
             }
             return Arriving > 0;
         }

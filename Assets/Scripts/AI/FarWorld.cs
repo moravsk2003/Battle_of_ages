@@ -119,40 +119,82 @@ namespace BattleOfAges.AI
             everyone.Sort((a, b) => b.Rank.CompareTo(a.Rank)); // the weakest stay
             List<UnitState> party = everyone.GetRange(0, everyone.Count - stay);
             float ours = Power(s, party, true);
+            // A weakening's party (§22.12): the strongest share of the army, without the king
+            int few = Mathf.Max(GameBalance.DiploWeakeningMinParty, Mathf.RoundToInt(s.Subjects.Count * GameBalance.DiploWeakeningShare));
+            List<UnitState> harriers = party.GetRange(0, Mathf.Min(few, party.Count));
+            float oursFew = Power(s, harriers, false);
+            float whole = Diplomacy.Active ? Power(s, s.Subjects, s.HasKing) : 0f;
 
             KingdomState target = null;
+            Stance targetStance = Stance.War;
             float nearest = float.MaxValue;
             foreach (KingdomState t in world)
             {
                 if (t == s || t.Defeated || TakenByAnother(t, s, world)) continue;
                 float d = FlatDistance(t.Home, s.Home);
-                if (d >= nearest || ours < GameBalance.KingdomRaidPowerRatio * Power(t, t.Subjects, t.HasKing)) continue;
+                if (d >= nearest) continue;
+                // What it goes at them with: the war or weakening they are in, or what it would declare (none: it leaves them be)
+                Stance? stance = Diplomacy.AiStance(s.Team, t.Team, whole, Diplomacy.Active ? Power(t, t.Subjects, t.HasKing) : 0f, s.Empire);
+                if (stance == null) continue;
+                bool weakening = stance == Stance.Weakening;
+                if (weakening ? oursFew < GameBalance.KingdomRaidPowerRatio * Power(t, AtWork(t), false)
+                              : ours < GameBalance.KingdomRaidPowerRatio * Power(t, t.Subjects, t.HasKing)) continue;
                 nearest = d;
                 target = t;
+                targetStance = stance.Value;
             }
             // The player as if nearer, as a real king weighs it (GameBalance.KingdomPlayerTargetFactor)
             // (and every guest in a game with others: the nearest one it can beat, by the same measure)
             PlayerTarget? chosen = null;
+            Stance chosenStance = Stance.War;
             void Weigh(PlayerTarget p)
             {
                 float d = FlatDistance(p.Position, s.Home) * GameBalance.KingdomPlayerTargetFactor;
-                if (d >= nearest || ours < GameBalance.KingdomRaidPowerRatio * p.Guards || TakenByAnother(p.Number, s, world)) return;
+                if (d >= nearest || TakenByAnother(p.Number, s, world)) return;
+                int side = p.Number == 0 ? RTS.UnitSpatialGrid.TeamPlayer : Net.RemoteUnits.RemotePlayerTeam + p.Number;
+                Stance? stance = Diplomacy.AiStance(s.Team, side, whole, p.Guards, s.Empire);
+                if (stance == null) return;
+                bool weakening = stance == Stance.Weakening;
+                if ((weakening ? oursFew : ours) < GameBalance.KingdomRaidPowerRatio * p.Guards * (weakening ? GameBalance.DiploWeakeningGuardShare : 1f)) return;
                 nearest = d;
                 chosen = p;
+                chosenStance = stance.Value;
             }
             if (player.HasValue) Weigh(player.Value);
             if (guests != null) foreach (PlayerTarget g in guests) Weigh(g);
             if (chosen.HasValue)
             {
-                ArmyState raid = StartRaid(s, party, null);
+                bool weakening = chosenStance == Stance.Weakening;
+                if (chosen.Value.Number == 0) Diplomacy.AiGoFor(s.Team, RTS.UnitSpatialGrid.TeamPlayer, chosenStance, PlayerWorkers());
+                ArmyState raid = StartRaid(s, weakening ? harriers : party, null, weakening);
                 raid.TargetsPlayer = true;
                 raid.TargetPlayer = chosen.Value.Number;
                 return true;
             }
             if (target == null) return false;
-            StartRaid(s, party, target);
+            bool weak = targetStance == Stance.Weakening;
+            Diplomacy.AiGoFor(s.Team, target.Team, targetStance, Mathf.Max(1, target.Subjects.Count));
+            StartRaid(s, weak ? harriers : party, target, weak);
             return true;
         }
+
+        /// <summary>
+        /// Who a weakening meets far away (§22.12): those at work - its people (rank Person), up to DiploWeakeningGuardShare of
+        /// everyone; a kingdom of soldiers only meets that share of its weakest.
+        /// </summary>
+        private static List<UnitState> AtWork(KingdomState t)
+        {
+            int n = Mathf.Clamp(Mathf.RoundToInt(t.Subjects.Count * GameBalance.DiploWeakeningGuardShare), 0, t.Subjects.Count);
+            var work = t.Subjects.FindAll(u => u.Rank == (int)UnitRank.Person);
+            if (work.Count >= n) return work.GetRange(0, n);
+            var rest = t.Subjects.FindAll(u => u.Rank != (int)UnitRank.Person);
+            rest.Sort((x, y) => x.Rank.CompareTo(y.Rank));
+            work.AddRange(rest.GetRange(0, Mathf.Min(rest.Count, n - work.Count)));
+            return work;
+        }
+
+        /// <summary>The player's workers (a weakening's tally against the player).</summary>
+        private static int PlayerWorkers() => Mathf.Max(1, RTS.WorkerRegistry.ActiveWorkers.Count);
 
         /// <summary>A guest someone else is already marching on (the host keeps its own rule: as before, kings may all come for it).</summary>
         private static bool TakenByAnother(int playerNumber, KingdomState self, IReadOnlyList<KingdomState> world)
@@ -176,9 +218,10 @@ namespace BattleOfAges.AI
             return false;
         }
 
-        public static ArmyState StartRaid(KingdomState s, List<UnitState> party, KingdomState target)
+        public static ArmyState StartRaid(KingdomState s, List<UnitState> party, KingdomState target, bool weakening = false)
         {
-            var army = new ArmyState { Position = s.Home, TargetKingdomId = target != null ? target.Id : default, WithHero = s.HasKing, StartCount = party.Count };
+            var army = new ArmyState { Position = s.Home, TargetKingdomId = target != null ? target.Id : default, WithHero = s.HasKing && !weakening, StartCount = party.Count, Weakening = weakening };
+            if (weakening && target != null) Diplomacy.CountRaid(s.Team, target.Team);
             foreach (UnitState u in party) s.Subjects.Remove(u);
             army.Units.AddRange(party);
             s.Armies.Add(army);
@@ -259,6 +302,7 @@ namespace BattleOfAges.AI
 
         private static void Battle(KingdomState s, ArmyState army, KingdomState target, float hours, System.Random rng)
         {
+            if (army.Weakening) { Harry(s, army, target, rng); return; }
             bool attackerHero = army.WithHero && s.HasKing, defenderHero = target.HasKing;
             List<UnitGroup> a = Groups(s, army.Units, attackerHero), b = Groups(target, target.Subjects, defenderHero);
             bool defended = b.Count > 0;
@@ -290,6 +334,30 @@ namespace BattleOfAges.AI
 
             if (target.Defeated || (army.StartCount > 0 && army.Units.Count <= army.StartCount * (1f - GameBalance.KingdomRaidRetreatLosses))) army.Returning = true;
             if (army.Units.Count == 0 && !army.WithHero) { s.Armies.Remove(army); s.LastRaidEnd = s.Age; }
+        }
+
+        /// <summary>
+        /// A weakening's raid far away (§22.12): it meets only those at work, kills what it can of them, never touches the hall
+        /// or the king, and goes home after the one fight. Peace made meanwhile: it just turns back.
+        /// </summary>
+        private static void Harry(KingdomState s, ArmyState army, KingdomState target, System.Random rng)
+        {
+            army.Returning = true;
+            if (!RTS.UnitSpatialGrid.Hostile(s.Team, target.Team)) return;
+            List<UnitState> atWork = AtWork(target);
+            List<UnitGroup> a = Groups(s, army.Units, false), b = Groups(target, atWork, false);
+            if (a.Count == 0) return;
+            if (b.Count == 0) return;
+            var terms = new AbstractBattle.Terms { RetreatA = GameBalance.DiploWeakeningRetreatLosses, RetreatB = 1f };
+            AbstractBattle.Outcome o = AbstractBattle.Resolve(a, b, terms);
+            Kill(army.Units, o.LossA, rng);
+            var dead = new List<UnitState>(atWork);
+            Kill(atWork, o.LossB, rng);
+            foreach (UnitState u in atWork) dead.Remove(u);
+            int persons = 0;
+            foreach (UnitState u in dead) { target.Subjects.Remove(u); if (u.Rank == (int)UnitRank.Person) persons++; }
+            Diplomacy.CountKills(s.Team, target.Team, persons);
+            if (army.Units.Count == 0) { s.Armies.Remove(army); s.LastRaidEnd = s.Age; }
         }
 
         /// <summary>

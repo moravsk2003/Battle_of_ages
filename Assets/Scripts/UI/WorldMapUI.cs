@@ -265,6 +265,8 @@ namespace BattleOfAges.UI
             RectTransform head = UiTheme.Rect(panel, "Title", new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(600f, 48f));
             UiTheme.Label(head, "Text", "Мапа світу", 30, TextAnchor.MiddleCenter, UiTheme.Gold, FontStyle.Bold);
             UiTheme.TextButton(panel, "Close", "×", new Vector2(1f, 1f), new Vector2(-14f, -12f), new Vector2(46f, 44f), Close, 28);
+            // The messenger from the map (§22.12): war and weakening are declared from here, peace in the hall
+            UiTheme.TextButton(panel, "Diplomacy", "Дипломатія (J)", new Vector2(0f, 1f), new Vector2(120f, -34f), new Vector2(200f, 44f), () => { Close(); DiplomacyUI.Open(); }, 17);
 
             RectTransform view = UiTheme.Rect(panel, "Map", new Vector2(0f, 0f), new Vector2(22f, 22f), new Vector2(MapPx, MapPx));
             view.gameObject.AddComponent<RectMask2D>();

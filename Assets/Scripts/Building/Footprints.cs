@@ -20,7 +20,7 @@ namespace BattleOfAges.Building
         private static void ResetStatics() { cells.Clear(); nextRemake = -1f; }
 
         private static bool Solid(BuildingType t) =>
-            t == BuildingType.TownHall || t == BuildingType.WorkerHouse || t == BuildingType.Sawmill || t == BuildingType.Market || t == BuildingType.Mine;
+            t == BuildingType.TownHall || t == BuildingType.WorkerHouse || t == BuildingType.Sawmill || t == BuildingType.Market || t == BuildingType.Mine || t == BuildingType.MilitaryHq || t == BuildingType.ReceptionHall;
 
         private static int Cell(float v) => Mathf.FloorToInt(v / CellSize);
 

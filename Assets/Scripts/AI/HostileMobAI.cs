@@ -109,7 +109,13 @@ namespace BattleOfAges.AI
             set { if (team == value) return; team = value; RefreshGridTeam(); }
         }
         protected override int GridTeam => team;
-        private bool AgainstPlayer => team != UnitSpatialGrid.TeamPlayer; // camps and NPC kingdoms
+        /// <summary>Camps, and NPC kingdoms at war with the player or weakening it (AI.Diplomacy).</summary>
+        private bool AgainstPlayer => UnitSpatialGrid.Hostile(team, UnitSpatialGrid.TeamPlayer);
+        /// <summary>
+        /// On a weakening's raid (§22.12): goes for workers first and leaves the town alone - only work buildings (fields,
+        /// mines, sawmills) out beyond the town hall may burn.
+        /// </summary>
+        public bool Harrier { get; set; }
 
         /// <summary>The NPC kingdom this unit lives in (null: a mob of a camp or a deserter).</summary>
         public NpcKingdom Kingdom { get; set; }
@@ -159,9 +165,42 @@ namespace BattleOfAges.AI
             ChangeState(AIStateType.Wander);
         }
 
+        /// <summary>Fights this one now: the grid learns who fights whom (TargetPriorities spreads the crowd by it).</summary>
+        private void Aim(HealthComponent target)
+        {
+            if (ReferenceEquals(currentCombatTarget, target)) return;
+            currentCombatTarget = target;
+            UnitSpatialGrid.Claim(GridId, TargetPriorities.GridIdOf(target));
+        }
+
+        private UnitProgress rankOf;
+        private bool rankLooked;
+
+        /// <summary>This mob's priorities (its side's table for its rank and weapon; balanced for camps and most kingdoms).</summary>
+        private PrioritySet Priorities
+        {
+            get
+            {
+                if (!rankLooked) { rankOf = GetComponent<UnitProgress>(); rankLooked = true; }
+                return Harrier ? TargetPriorities.HuntWorkers : TargetPriorities.SetFor(team, rankOf, Combat);
+            }
+        }
+
+        private float Strength => Combat != null ? Combat.Strength : 1f;
+
+        /// <summary>The cheapest enemy unit within radius (§11.5) and its price; the hero is weighed by the caller.</summary>
+        private HealthComponent PickUnit(float radius, out float cost)
+        {
+            int keep = currentCombatTarget != null && currentCombatTarget.IsAlive ? TargetPriorities.GridIdOf(currentCombatTarget) : -1;
+            int id = TargetPriorities.Pick(transform.position, radius, team, Priorities, Strength, out cost, GridId, keep, Harrier);
+            HealthComponent h = id >= 0 ? UnitSpatialGrid.Health(id) : null;
+            if (h == null || !h.IsAlive) { cost = float.MaxValue; return null; }
+            return h;
+        }
+
         public void SetTarget(HealthComponent target)
         {
-            currentCombatTarget = target;
+            Aim(target);
             if (target != null)
             {
                 AlertNearbyAllies(target);
@@ -178,7 +217,7 @@ namespace BattleOfAges.AI
         public void OrderAttack(HealthComponent target)
         {
             if (target == null || !target.IsAlive || !Health.IsAlive) return;
-            currentCombatTarget = target;
+            Aim(target);
             isOnAssaultOrder = true;
             ChangeState(AIStateType.Chase);
         }
@@ -191,18 +230,12 @@ namespace BattleOfAges.AI
         {
             HealthComponent now = currentCombatTarget;
             if (now != null && now.IsAlive && now.BodyRadius <= 0f && now.DistanceFrom(transform.position) <= radius) return false;
-            HealthComponent best = null;
-            float bestDistance = radius;
-            int unit = UnitSpatialGrid.FindNearestEnemy(transform.position, radius, team);
-            if (unit >= 0)
-            {
-                HealthComponent h = UnitSpatialGrid.Health(unit);
-                if (h != null && h.IsAlive) { best = h; bestDistance = Vector3.Distance(transform.position, h.transform.position); }
-            }
+            HealthComponent best = PickUnit(radius, out float bestCost);
             if (AgainstPlayer)
             {
                 HealthComponent hero = GetPlayerHealth();
-                if (hero != null && hero.IsAlive && Vector3.Distance(transform.position, hero.transform.position) <= bestDistance) best = hero;
+                if (hero != null && hero.IsAlive && Vector3.Distance(transform.position, hero.transform.position) <= radius
+                    && TargetPriorities.CostOf(Priorities, transform.position, Strength, hero) <= bestCost) best = hero;
             }
             if (best == null || best == now) return false;
             OrderAttack(best);
@@ -218,7 +251,9 @@ namespace BattleOfAges.AI
                 if (allyMob == null || allyMob == this || allyMob.CurrentCombatTarget != null) continue;
                 if (!allyMob.Health.IsAlive || allyMob.CurrentStateType == AIStateType.Retreat) continue;
 
-                allyMob.currentCombatTarget = target;
+                // Each picks its own among the enemies near (a free one first), not all the same one
+                HealthComponent own = allyMob.PickUnit(allyMob.aggroRadius, out _);
+                allyMob.Aim(own != null ? own : target);
                 allyMob.ChangeState(AIStateType.Chase);
             }
         }
@@ -409,28 +444,15 @@ namespace BattleOfAges.AI
         public HealthComponent FindNearestTarget()
         {
             // 1. High Priority: Vulnerable Player Villagers / Gatherers / soldiers (spatial grid: constant cost per query)
-            int nearest = UnitSpatialGrid.FindNearestEnemy(transform.position, aggroRadius, team);
-            if (nearest >= 0)
-            {
-                HealthComponent unitHp = UnitSpatialGrid.Health(nearest);
-                if (unitHp != null && unitHp.IsAlive)
-                {
-                    return unitHp;
-                }
-            }
+            // 1-2. The cheapest of the enemy units and the player's character (§11.5: their walk, the crowd, their kind)
+            HealthComponent unitHp = PickUnit(aggroRadius, out float unitCost);
+            HealthComponent playerHp = AgainstPlayer ? GetPlayerHealth() : null;
+            if (playerHp != null && playerHp.IsAlive && Vector3.Distance(transform.position, playerHp.transform.position) <= aggroRadius
+                && (unitHp == null || TargetPriorities.CostOf(Priorities, transform.position, Strength, playerHp) < unitCost))
+                return playerHp;
+            if (unitHp != null) return unitHp;
 
             if (!AgainstPlayer) return null; // on the player's side: only enemy units
-
-            // 2. Medium Priority: Player Character
-            HealthComponent playerHp = GetPlayerHealth();
-            if (playerHp != null && playerHp.IsAlive)
-            {
-                float dist = Vector3.Distance(transform.position, playerHp.transform.position);
-                if (dist <= aggroRadius)
-                {
-                    return playerHp;
-                }
-            }
 
             // 3. Low Priority: Player Walls / Fortifications blocking path
             float wallRange = aggroRadius * 0.75f;
@@ -440,6 +462,7 @@ namespace BattleOfAges.AI
                 Building.BuildingNode bNode = buildings[i];
                 if (bNode == null || (bNode.transform.position - transform.position).sqrMagnitude > wallRange * wallRange) continue;
                 if (Combat != null && !Combat.CanHarmWalls && bNode.GetComponent<Building.WallSegment>() != null) continue; // a wall is too much for it
+                if (Harrier && !Outlying(bNode)) continue; // a weakening leaves the town be
                 HealthComponent bHp = bNode.GetComponent<HealthComponent>();
                 if (bHp != null && bHp.IsAlive)
                 {
@@ -448,6 +471,16 @@ namespace BattleOfAges.AI
             }
 
             return null;
+        }
+
+        /// <summary>A work building out beyond the town (a weakening's raiders may burn it, §22.12).</summary>
+        public static bool Outlying(Building.BuildingNode b)
+        {
+            if (b == null) return false;
+            Building.BuildingType t = b.Type;
+            if (t != Building.BuildingType.Field && t != Building.BuildingType.Mine && t != Building.BuildingType.Sawmill) return false;
+            Building.TownHall hall = Building.TownHall.Nearest(b.transform.position);
+            return hall == null || (hall.transform.position - b.transform.position).sqrMagnitude > GameBalance.DiploOutlyingMetres * GameBalance.DiploOutlyingMetres;
         }
 
         /// <summary>Cached lookup of the player's health (avoids GameObject.Find on every AI tick).</summary>

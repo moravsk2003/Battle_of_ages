@@ -28,6 +28,7 @@ namespace BattleOfAges.PlayModeTests
         [TearDown]
         public void Teardown()
         {
+            BattleOfAges.AI.Diplomacy.Reset(neutral: false); // a new game's peace (§22.12) stays with it, not with the tests after
             Time.timeScale = 1f;
             SaveSystem.FolderOverride = null;
             NpcKingdom.RemoveAll();

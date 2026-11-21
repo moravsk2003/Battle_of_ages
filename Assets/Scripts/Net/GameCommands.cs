@@ -108,7 +108,7 @@ namespace BattleOfAges.Net
             typeof(UnitOrderCommand), typeof(SetDirectiveCommand), typeof(PaintZoneCommand), typeof(PlaceBuildingCommand),
             typeof(UpgradeHallCommand), typeof(UpgradeWallsCommand), typeof(ToggleAlarmCommand), typeof(TradeCommand),
             typeof(CraftCommand), typeof(SmeltCommand), typeof(BenchWorkerCommand), typeof(EquipCommand),
-            typeof(LaborCommand), typeof(DemolishCommand), typeof(HeroCommand)
+            typeof(LaborCommand), typeof(DemolishCommand), typeof(HeroCommand), typeof(PrioritiesCommand), typeof(DiplomacyCommand)
         };
 
         public static string Encode(GameCommand c) => Array.IndexOf(Types, c.GetType()) + "|" + JsonUtility.ToJson(c);
@@ -437,6 +437,48 @@ namespace BattleOfAges.Net
         {
             TownHall hall = WorldEntity.Find<TownHall>(Hall);
             if (hall != null && hall.TryUpgrade()) Sound(GameSound.Kind.Fanfare);
+        }
+    }
+
+    /// <summary>The player side's target priorities, the whole table (the headquarters' editor, §11.5).</summary>
+    [Serializable]
+    public sealed class PrioritiesCommand : GameCommand
+    {
+        public string Table = "";
+
+        public override void Execute() => TargetPriorities.LoadJson(Table);
+    }
+
+    /// <summary>The player's side declares war or a weakening on a kingdom, or calls its weakening off (AI.Diplomacy, §22.12).</summary>
+    [Serializable]
+    public sealed class DiplomacyCommand : GameCommand
+    {
+        public const int War = 0, Weakening = 1, EndWeakening = 2, PeaceEnvoy = 3, Offer = 4, Answer = 5, EndTreaty = 6, BuildEmbassy = 7, KillEnvoy = 8;
+        public int Action;
+        public int Team;
+        /// <summary>Offer, EndTreaty: the AI.OfferKind; Offer with a payment: its wood and ore; Answer: the envoy's number and yes / no.</summary>
+        public int Kind, Wood, Ore, Envoy;
+        public bool Accept;
+
+        public override void Execute()
+        {
+            // A guest's order is its host's to carry out: the kings and their diplomacy live there (NetDiplomacy)
+            if (NetSession.IsGuest && ByLocalPlayer && NetSession.Current.SendDiplomacyOrder(this)) return;
+            int me = RTS.UnitSpatialGrid.TeamPlayer;
+            // (a guest's stock is on its own machine: a payment or an embassy is the host's to give for now)
+            if (!ByLocalPlayer && (Action == BuildEmbassy || (Action == Offer && (AI.OfferKind)Kind == AI.OfferKind.PeaceWithPayment))) return;
+            if (Action == KillEnvoy) { AI.Diplomacy.EnvoyKilled(Envoy); return; }
+            if (Action == EndWeakening) { AI.Diplomacy.EndWeakening(me, Team); return; }
+            if (Action == PeaceEnvoy || Action == Offer)
+            {
+                var kind = Action == PeaceEnvoy ? AI.OfferKind.Peace : (AI.OfferKind)Kind;
+                if (!AI.Diplomacy.SendEnvoy(me, Team, kind, Wood, Ore, out string why) && ByLocalPlayer) StrategyHud.Notify(why);
+                return;
+            }
+            if (Action == Answer) { if (AI.Diplomacy.Answer(Envoy, Accept)) Sound(GameSound.Kind.Fanfare); return; }
+            if (Action == EndTreaty) { AI.Diplomacy.EndTreaty(me, Team, (AI.OfferKind)Kind); return; }
+            if (Action == BuildEmbassy) { if (!AI.Diplomacy.BuildEmbassy(me, Team, out string why) && ByLocalPlayer) StrategyHud.Notify(why); return; }
+            if (AI.Diplomacy.Declare(me, Team, Action == War ? AI.Stance.War : AI.Stance.Weakening, AI.Diplomacy.WorkersOf(Team))) Sound(GameSound.Kind.Fanfare);
         }
     }
 

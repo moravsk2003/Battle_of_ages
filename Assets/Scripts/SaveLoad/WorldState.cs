@@ -77,6 +77,8 @@ namespace BattleOfAges.SaveLoad
         public bool WithHero, Returning, AtTarget;
         /// <summary>It goes for the player's settlement, not another kingdom (it turns real on coming near: KingdomRealm).</summary>
         public bool TargetsPlayer;
+        /// <summary>A weakening's raid (AI.Diplomacy, §22.12): it hunts workers, does not break the hall, and comes back after one fight.</summary>
+        public bool Weakening;
         /// <summary>Which player it goes for: 0 the host's (this machine's), else a guest's number (GuestRecord.Number).</summary>
         public int TargetPlayer;
     }

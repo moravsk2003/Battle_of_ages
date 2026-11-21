@@ -253,6 +253,7 @@ namespace BattleOfAges.UI
             { "Готово\n<size=12>Esc</size>", "Done\n<size=12>Esc</size>" },
             { "Мапа", "Map" },
             { "Мапа світу", "World Map" },
+            { "Дипломатія (J)", "Diplomacy (J)" },
             { "Ринок", "Market" },
             { "Вивести", "Release" },
             { "Верстак", "Workbench" },
