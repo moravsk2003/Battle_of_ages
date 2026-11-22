@@ -12,8 +12,10 @@ namespace BattleOfAges.World
     {
         /// <summary>A new campaign's side in metres (the setup screen and tests choose; §5.1).</summary>
         public const float DefaultSize = 8000f; // (16 km left the nearest king 3.4 km off, a raid 12 minutes on the march)
-        /// <summary>The mountain wall: it rises over this band inside the edge, to EdgeRise metres.</summary>
-        public const float EdgeBand = 400f, EdgeRise = 150f;
+        /// <summary>The mountain wall rises to EdgeRise metres over a band inside the edge: MaxEdgeBand wide, a tenth of the side
+        /// in a world under 4 km (400 m a side would leave a 2 km world only 1.2 km to walk in).</summary>
+        public const float MaxEdgeBand = 400f, EdgeRise = 150f;
+        public static float EdgeBand => Bounded ? Mathf.Min(MaxEdgeBand, Size * 0.1f) : MaxEdgeBand;
 
         public static int Seed { get; private set; }
         /// <summary>The world's side in metres, the mountain wall included; 0 = endless.</summary>

@@ -52,6 +52,57 @@ namespace BattleOfAges.Tests
             Assert.IsTrue(WorldSettings.Inside(new Vector3(1e6f, 0f, 0f)), "an endless world has no edge");
         }
 
+        /// <summary>The author asked for 2 and 3 km worlds (2026-11-22): the wall a tenth of the side, a camp for every hero
+        /// the setup lets one choose there (thirty in 2 km, fifty-one in 3 km), whatever the seed.</summary>
+        [TestCase(2000f)]
+        [TestCase(3000f)]
+        public void ASmallWorld_HasAThinnerWall_AndACampForEveryHero(float size)
+        {
+            Assert.Contains(size, SaveLoad.CampaignSetup.Sizes, "the setup offers it");
+            int others = SaveLoad.CampaignSetup.MaxHeroes(size) - 1;
+            foreach (int seed in new[] { 2024, 7, 31337, 555, 90210 })
+            {
+                WorldSettings.Set(seed, size);
+                Assert.AreEqual(size * 0.1f, WorldSettings.EdgeBand, 1e-3f);
+                Assert.AreEqual(size * 0.4f, WorldSettings.PlayableHalf, 1e-3f, "four fifths of the side to walk in");
+                Assert.Greater(WorldSettings.EdgeHeight(size * 0.5f, 0f), WorldSettings.EdgeRise * 0.7f, "still a wall at the edge");
+                List<Vector3> sites = StartSites.Choose(others);
+                float minApart = float.MaxValue;
+                for (int i = 0; i < sites.Count; i++)
+                {
+                    Assert.IsTrue(WorldSettings.Inside(sites[i], 20f), "every camp inside the wall");
+                    for (int j = 0; j < i; j++) minApart = Mathf.Min(minApart, Vector3.Distance(sites[i], sites[j]));
+                }
+                TestContext.WriteLine($"{size / 1000f:0} km, seed {seed}: {sites.Count} of {others} sites, at least {minApart:0} m apart");
+                Assert.AreEqual(others, sites.Count, $"a camp for every hero (seed {seed})");
+            }
+        }
+
+        [Test]
+        public void TheHeroCount_StaysWithinWhatASmallWorldHolds()
+        {
+            var counts = SaveLoad.CampaignSetup.HeroCounts;
+            int at16 = System.Array.IndexOf(counts, 16), at51 = counts.Length - 1;
+            Assert.AreEqual(counts.Length - 1, SaveLoad.CampaignSetup.StepHeroes(at51 - 1, 1, 3000f), "3 km: up to 51");
+            int top = SaveLoad.CampaignSetup.FitHeroes(at51, 2000f);
+            Assert.AreEqual(30, counts[top], "2 km: 51 comes down to 30");
+            Assert.AreEqual(0, SaveLoad.CampaignSetup.StepHeroes(top, 1, 2000f), "past 30 round to the start");
+            Assert.AreEqual(top, SaveLoad.CampaignSetup.StepHeroes(0, -1, 2000f), "back from the start to 30");
+            Assert.AreEqual(at16, SaveLoad.CampaignSetup.FitHeroes(at16, 2000f), "16 stays");
+        }
+
+        [Test]
+        public void ABigWorld_KeepsItsWall()
+        {
+            foreach (float size in SaveLoad.CampaignSetup.Sizes)
+            {
+                if (size < 4000f) continue;
+                WorldSettings.Set(7, size);
+                Assert.AreEqual(WorldSettings.MaxEdgeBand, WorldSettings.EdgeBand, $"{size / 1000f:0} km");
+            }
+            Assert.IsFalse(System.Array.Exists(SaveLoad.CampaignSetup.Sizes, s => s > 16000f), "no 24 km world any more");
+        }
+
         [Test]
         public void TheScenesOwnObjects_LandOnTheNewGround()
         {

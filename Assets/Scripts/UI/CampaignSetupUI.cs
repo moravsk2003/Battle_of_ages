@@ -53,8 +53,8 @@ namespace BattleOfAges.UI
             UiTheme.TextButton(Panel, "RandomSeed", "Випадковий", new Vector2(0.5f, 1f), new Vector2(-80f, -150f), new Vector2(150f, 40f), () => seedField.text = "", 16);
             Tooltip.Set(seedField.gameObject, () => TipText.Title(Loc.Pick("Сид світу", "World Seed"), UiTheme.Gold) + Loc.Pick("\nЧисло, з якого виростає світ: рельєф, ліси, озера, стоянки. Той самий сид — той самий світ (можна поділитися).", "\nSeed number that grows the world: terrain, forests, lakes, and camps. Same seed gives the same world (shareable).")
                                                        + "\n" + TipText.Dim(Loc.Pick("Порожньо — випадковий.", "Leave blank for random.")));
-            Cycler(-210f, -290f, "Розмір світу", () => $"{CampaignSetup.Sizes[sizeIndex] / 1000f:0} × {CampaignSetup.Sizes[sizeIndex] / 1000f:0}" + Loc.Pick(" км", " km"), d => sizeIndex = Wrap(sizeIndex + d, CampaignSetup.Sizes.Length));
-            Cycler(-270f, -290f, "Героїв у світі", () => CampaignSetup.HeroCounts[heroesIndex].ToString(), d => heroesIndex = Wrap(heroesIndex + d, CampaignSetup.HeroCounts.Length));
+            Cycler(-210f, -290f, "Розмір світу", () => $"{CampaignSetup.Sizes[sizeIndex] / 1000f:0} × {CampaignSetup.Sizes[sizeIndex] / 1000f:0}" + Loc.Pick(" км", " km"), d => { sizeIndex = Wrap(sizeIndex + d, CampaignSetup.Sizes.Length); heroesIndex = CampaignSetup.FitHeroes(heroesIndex, CampaignSetup.Sizes[sizeIndex]); });
+            Cycler(-270f, -290f, "Героїв у світі", () => CampaignSetup.HeroCounts[heroesIndex].ToString(), d => heroesIndex = CampaignSetup.StepHeroes(heroesIndex, d, CampaignSetup.Sizes[sizeIndex]));
             Cycler(-330f, -290f, "Королів серед них", () => $"{CampaignSetup.KingShares[shareIndex] * 100f:0}%", d => shareIndex = Wrap(shareIndex + d, CampaignSetup.KingShares.Length));
             Cycler(-390f, -290f, "Поради радника", () => tips ? Loc.Pick("так", "Yes") : Loc.Pick("ні", "No"), d => tips = !tips);
             RectTransform sum = UiTheme.Rect(Panel, "Summary", new Vector2(0.5f, 1f), new Vector2(-290f, -470f), new Vector2(520f, 90f));
