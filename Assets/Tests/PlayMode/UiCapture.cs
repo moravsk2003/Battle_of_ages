@@ -150,6 +150,7 @@ namespace BattleOfAges.PlayModeTests
                 ("pause", () => { SettlementAlarm.StandDown(); modes?.SetGameMode(GameMode.FirstPerson); PauseMenuController.Instance?.PauseGame(); return Wait(0.3f); }),
                 ("settings", () => { PauseMenuController.Instance?.OpenSettings(); return Wait(0.3f); }),
                 ("settings_graphics", () => { PauseMenuController.Instance?.ShowSettingsTab(2); return Wait(0.2f); }),
+                ("settings_game", () => { PauseMenuController.Instance?.ShowSettingsTab(4); return Wait(0.2f); }),
                 ("settings_keys", () => { PauseMenuController.Instance?.ShowSettingsTab(3); return Wait(0.2f); }),
                 ("settings_keys_end", () => // scrolled to the bottom of the list
                 {

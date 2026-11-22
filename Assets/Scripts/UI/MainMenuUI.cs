@@ -184,7 +184,7 @@ namespace BattleOfAges.UI
 
         private void BuildJoinPanel(RectTransform root)
         {
-            joinPanel = UiTheme.Rect(root, "Join", new Vector2(0.5f, 0.5f), new Vector2(0f, -90f), new Vector2(640f, 490f));
+            joinPanel = UiTheme.Rect(root, "Join", new Vector2(0.5f, 0.5f), new Vector2(0f, -90f), new Vector2(640f, 530f));
             UiTheme.PanelImage(joinPanel);
             PopIn.On(joinPanel);
             UiTheme.Label(UiTheme.Rect(joinPanel, "Title", new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(560f, 44f)), "Text", "Гра в мережі", 30, TextAnchor.MiddleCenter, UiTheme.Gold, FontStyle.Bold);
@@ -204,15 +204,16 @@ namespace BattleOfAges.UI
             joinAddress.placeholder = placeholder;
             joinAddress.characterLimit = 45;
 
-            joinStatus = UiTheme.Label(UiTheme.Rect(joinPanel, "Status", new Vector2(0.5f, 1f), new Vector2(0f, -218f), new Vector2(580f, 30f)), "Text", "", 17, TextAnchor.MiddleCenter, UiTheme.Bad);
-            UiTheme.TextButton(joinPanel, "JoinNow", "Приєднатися", new Vector2(0.5f, 1f), new Vector2(0f, -270f), new Vector2(300f, 52f), JoinGame, 20);
+            joinStatus = UiTheme.Label(UiTheme.Rect(joinPanel, "Status", new Vector2(0.5f, 1f), new Vector2(0f, -222f), new Vector2(580f, 30f)), "Text", "", 17, TextAnchor.MiddleCenter, UiTheme.Bad);
+            UiTheme.TextButton(joinPanel, "JoinNow", "Приєднатися", new Vector2(0.5f, 1f), new Vector2(0f, -264f), new Vector2(300f, 52f), JoinGame, 20);
 
-            UiTheme.Divider(joinPanel, -312f, 400f);
-            UiTheme.Label(UiTheme.Rect(joinPanel, "HostHint", new Vector2(0.5f, 1f), new Vector2(0f, -334f), new Vector2(580f, 28f)), "Text",
+            // Top to bottom, no overlaps: the button ends at 316, the divider takes 14 below its y, the host buttons end at 448, «Назад» starts at 466
+            UiTheme.Divider(joinPanel, -332f, 400f);
+            UiTheme.Label(UiTheme.Rect(joinPanel, "HostHint", new Vector2(0.5f, 1f), new Vector2(0f, -356f), new Vector2(580f, 28f)), "Text",
                 "Або створіть гру самі, і інші зайдуть до вас:", 16, TextAnchor.MiddleCenter, UiTheme.InkDim);
-            UiTheme.TextButton(joinPanel, "HostNew", "Нова кампанія", new Vector2(0.5f, 1f), new Vector2(-150f, -378f), new Vector2(280f, 52f),
+            UiTheme.TextButton(joinPanel, "HostNew", "Нова кампанія", new Vector2(0.5f, 1f), new Vector2(-150f, -396f), new Vector2(280f, 52f),
                                () => { joinPanel.gameObject.SetActive(false); networkCampaign.Panel.gameObject.SetActive(true); }, 19);
-            UiTheme.TextButton(joinPanel, "HostSave", "Зі збереження", new Vector2(0.5f, 1f), new Vector2(150f, -378f), new Vector2(280f, 52f), HostFromSave, 19);
+            UiTheme.TextButton(joinPanel, "HostSave", "Зі збереження", new Vector2(0.5f, 1f), new Vector2(150f, -396f), new Vector2(280f, 52f), HostFromSave, 19);
             UiTheme.TextButton(joinPanel, "Back", "Назад", new Vector2(0.5f, 0f), new Vector2(0f, 18f), new Vector2(230f, 46f), () => { joining = false; Net.NetSession.Stop(); ShowJoin(false); }, 19);
             joinPanel.gameObject.SetActive(false);
 
@@ -290,8 +291,9 @@ namespace BattleOfAges.UI
             OptionRow(settings, "Роздільність", -286f, () => DisplaySettings.ResolutionName, DisplaySettings.CycleResolution);
             OptionRow(settings, "VSync", -336f, () => DisplaySettings.VSync ? Loc.Pick("увімк.", "On") : Loc.Pick("вимк.", "Off"), DisplaySettings.ToggleVSync);
             OptionRow(settings, "Ліміт кадрів", -386f, () => DisplaySettings.FrameCapName, DisplaySettings.CycleFrameCap);
-            RectTransform kb = UiTheme.Rect(settings, "Keys", new Vector2(0.5f, 0f), new Vector2(0f, 88f), new Vector2(560f, 26f));
-            UiTheme.Label(kb, "Text", "Клавіші можна перепризначити в грі: Esc → Налаштування", 15, TextAnchor.MiddleCenter, UiTheme.InkDim);
+            // Under the options on the right (the sliders on the left reach the bottom), lined up with the option names
+            RectTransform kb = UiTheme.Rect(settings, "Keys", new Vector2(0.5f, 1f), new Vector2(265f, -444f), new Vector2(470f, 48f));
+            UiTheme.Label(kb, "Text", "Клавіші можна перепризначити в грі: Esc → Налаштування", 15, TextAnchor.MiddleLeft, UiTheme.InkDim).textWrappingMode = TextWrappingModes.Normal;
             UiTheme.TextButton(settings, "Back", "Назад", new Vector2(0.5f, 0f), new Vector2(0f, 22f), new Vector2(220f, 52f), () => ShowSettings(false), 20);
             settings.gameObject.SetActive(false);
 

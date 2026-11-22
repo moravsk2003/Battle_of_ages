@@ -591,12 +591,16 @@ namespace BattleOfAges.UI
             CycleRow(parent, "Row_Graphics", "Графіка", () => GraphicsQuality.CurrentName, GraphicsQuality.Cycle);
         }
 
+        /// <summary>A row whose button names a choice ("увімк. (Shift — ходьба)"): wider than a key's.</summary>
+        private const float ChoiceButtonWidth = 360f;
+
         private static TMP_Text CreateRow(Transform parent, string name, string label, UnityEngine.Events.UnityAction onClick)
         {
-            return CreateRowWithLabel(parent, name, label, onClick).value;
+            return CreateRowWithLabel(parent, name, label, onClick, ChoiceButtonWidth).value;
         }
 
-        private static (TMP_Text label, TMP_Text value) CreateRowWithLabel(Transform parent, string name, string label, UnityEngine.Events.UnityAction onClick)
+        /// <summary>A row: the label on the left, a button on the right; the button's words shrink to fit it rather than spill out.</summary>
+        private static (TMP_Text label, TMP_Text value) CreateRowWithLabel(Transform parent, string name, string label, UnityEngine.Events.UnityAction onClick, float buttonWidth = 180f)
         {
             var row = new GameObject(name, typeof(RectTransform));
             row.transform.SetParent(parent, false);
@@ -606,8 +610,12 @@ namespace BattleOfAges.UI
             UiTheme.PanelImage(rt, UiTheme.SlotSprite, new Color(1f, 1f, 1f, 0.9f));
 
             TMP_Text lbl = UiTheme.Label(UiTheme.Child(rt, "Label", new Vector2(0f, 0f), new Vector2(0.62f, 1f), new Vector2(14f, 0f), Vector2.zero), "Text", label, 17, TextAnchor.MiddleLeft);
-            Button btn = UiTheme.TextButton(rt, "KeyBtn", "", new Vector2(1f, 0.5f), new Vector2(-6f, 0f), new Vector2(180f, 36f), onClick, 17);
-            return (lbl, btn.GetComponentInChildren<TMP_Text>());
+            Button btn = UiTheme.TextButton(rt, "KeyBtn", "", new Vector2(1f, 0.5f), new Vector2(-6f, 0f), new Vector2(buttonWidth, 36f), onClick, 17);
+            TMP_Text value = btn.GetComponentInChildren<TMP_Text>();
+            value.enableAutoSizing = true;
+            value.fontSizeMax = value.fontSize;
+            value.fontSizeMin = 11f;
+            return (lbl, value);
         }
 
         private void StartRebinding(KeyAction action)
