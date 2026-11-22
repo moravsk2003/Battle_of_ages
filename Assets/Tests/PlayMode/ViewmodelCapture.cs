@@ -45,5 +45,39 @@ namespace BattleOfAges.PlayModeTests
             arms.PoseSwing(-1f);
             capture.Finish();
         }
+
+        /// <summary>The crossbow shot (ready, the aim, the kick, the reload) with a 0.5 s wind-up. CAPTURE_DIR = output folder.</summary>
+        [UnityTest]
+        public IEnumerator CaptureCrossbow()
+        {
+            string dir = Environment.GetEnvironmentVariable("CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Path.Combine(Directory.GetCurrentDirectory(), ".agent_vision", "viewmodel");
+            yield return SceneManager.LoadSceneAsync("SampleScene", LoadSceneMode.Single);
+            yield return new WaitForSeconds(1f);
+            GrassFieldRenderer grass = UnityEngine.Object.FindFirstObjectByType<GrassFieldRenderer>();
+            if (grass != null) grass.enabled = false;
+
+            FpsViewmodelAnimation arms = UnityEngine.Object.FindFirstObjectByType<FpsViewmodelAnimation>();
+            Assert.IsNotNull(arms, "SampleScene has the first-person arms");
+            PlayerCombatController player = UnityEngine.Object.FindFirstObjectByType<PlayerCombatController>();
+            Assert.IsNotNull(player);
+            player.Gear.Equip(new Crafting.Item(Crafting.ItemType.Crossbow, 1));
+            player.Gear.Equip(new Crafting.Item(Crafting.ItemType.Shield, 2)); // must not show: two hands on the crossbow
+            yield return null;
+            Assert.IsTrue(arms.GetComponent<FpsViewmodelGear>().HoldsCrossbow);
+
+            float[] times = { -1f, 0.08f, 0.2f, 0.5f, 0.56f, 0.75f, 1.13f, 1.5f };
+            Transform eye = Camera.main.transform;
+            var capture = new CaptureRenderer(dir, times.Length, 60f, drawGrass: false);
+            capture.Camera.cullingMask |= 1 << LayerMask.NameToLayer("Viewmodel");
+            for (int i = 0; i < times.Length; i++)
+            {
+                arms.PoseCrossbow(times[i], 0.5f);
+                yield return null;
+                capture.Shoot(i, $"crossbow_{times[i]:0.00}", eye.position, eye.position + eye.forward);
+                yield return null;
+            }
+            capture.Finish();
+        }
     }
 }

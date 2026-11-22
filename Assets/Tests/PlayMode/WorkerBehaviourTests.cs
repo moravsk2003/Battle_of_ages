@@ -9,6 +9,7 @@ using BattleOfAges.Building;
 using BattleOfAges.Combat;
 using BattleOfAges.Resources;
 using BattleOfAges.RTS;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -28,9 +29,6 @@ namespace BattleOfAges.PlayModeTests
             spawned.Clear();
             Time.timeScale = 1f;
         }
-
-        private static Vector3 OnGround(Vector3 p) { p.y = RtsUnit.GetTerrainHeight(p); return p; }
-        private static float Flat(Vector3 a, Vector3 b) { a.y = b.y = 0f; return Vector3.Distance(a, b); }
 
         private NpcResourceGatherer Worker(Vector3 at, string name)
         {
@@ -78,7 +76,7 @@ namespace BattleOfAges.PlayModeTests
             RtsUnit soldier = g.GetComponent<RtsUnit>();
             Vector3 start = soldier.transform.position;
             HostileMobAI runner = Runner(Far + new Vector3(6f, 0f, 0f));
-            yield return new WaitForSeconds(1f);
+            yield return Until(() => soldier.HasAttackTarget, 1f);
             Assert.IsTrue(soldier.HasAttackTarget, "it goes for the raider near it on its own");
             Assert.IsTrue(soldier.Leashed, "a fight it picked itself: on a leash");
 
@@ -165,7 +163,7 @@ namespace BattleOfAges.PlayModeTests
             NpcResourceGatherer w = Worker(c, "NPC_Villager_Clutter");
             yield return null;
             w.SetGatherDirective(GatherDirective.WoodChopTreesOnly);
-            yield return new WaitForSeconds(1.5f);
+            yield return Until(() => w.TargetTree == tree.GetComponent<ResourceNodeTree>(), 1.5f);
             Assert.AreEqual(tree.GetComponent<ResourceNodeTree>(), w.TargetTree, "it goes for the tree 20 m off");
             Assert.Less(w.DistanceToWork(GatherDirective.WoodChopTreesOnly), 21f);
         }

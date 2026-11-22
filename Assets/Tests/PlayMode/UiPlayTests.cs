@@ -7,6 +7,7 @@ using BattleOfAges.Building;
 using BattleOfAges.Combat;
 using BattleOfAges.RTS;
 using BattleOfAges.UI;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -23,8 +24,6 @@ namespace BattleOfAges.PlayModeTests
             spawned.Clear();
             AttackAlerts.Reset();
         }
-
-        private static Vector3 OnGround(Vector3 p) { p.y = RtsUnit.GetTerrainHeight(p); return p; }
 
         [UnityTest]
         public IEnumerator Tooltip_ShowsAfterTheDelay_WithLiveText_AndHidesOnLeave()

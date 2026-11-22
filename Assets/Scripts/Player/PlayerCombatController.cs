@@ -163,6 +163,7 @@ namespace BattleOfAges.Player
             if (viewmodelAnimation != null)
             {
                 if (!Gear[EquipSlot.Weapon].IsEmpty && Gear[EquipSlot.Weapon].Type == ItemType.Bow) viewmodelAnimation.PlayShotAnimation(combatUnit.Windup);
+                else if (!Gear[EquipSlot.Weapon].IsEmpty && Gear[EquipSlot.Weapon].Type == ItemType.Crossbow) viewmodelAnimation.PlayCrossbowShot(combatUnit.Windup);
                 else { viewmodelAnimation.PlayPunchAnimation(); GameSound.Play2D(GameSound.Kind.Swing); }
             }
 

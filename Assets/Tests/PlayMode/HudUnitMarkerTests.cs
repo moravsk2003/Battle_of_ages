@@ -10,6 +10,7 @@ using BattleOfAges.RTS;
 using BattleOfAges.UI;
 using BattleOfAges.Utils;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -37,8 +38,6 @@ namespace BattleOfAges.PlayModeTests
             WorldSettings.Set(0, 0f);
         }
 
-        private static Vector3 Ground(Vector3 at) { at.y = RtsUnit.GetTerrainHeight(at); return at; }
-
         [Test]
         public void Chevrons_ShowNearAndFadeOut_AltShowsFarToo()
         {
@@ -61,15 +60,15 @@ namespace BattleOfAges.PlayModeTests
         [UnityTest, Timeout(60000)]
         public IEnumerator TheEnemyAtTheSight_IsTheOneStraightAhead_NotAFriend()
         {
-            Vector3 eye = Ground(Base) + Vector3.up * 1.7f;
-            GameObject friend = BuildingNode.CreateWorkerNpc(Ground(Base + new Vector3(0f, 0f, 5f)), "NPC_Sight");
+            Vector3 eye = OnGround(Base) + Vector3.up * 1.7f;
+            GameObject friend = BuildingNode.CreateWorkerNpc(OnGround(Base + new Vector3(0f, 0f, 5f)), "NPC_Sight");
             spawned.Add(friend);
             friend.GetComponent<NpcResourceGatherer>().SetGatherDirective(GatherDirective.Idle);
             GameObject ahead = HostileCampBuilder.CreateHostileMob(HostileMobType.Bandit, "SightAhead");
-            ahead.transform.position = Ground(Base + new Vector3(0f, 0f, 12f));
+            ahead.transform.position = OnGround(Base + new Vector3(0f, 0f, 12f));
             spawned.Add(ahead);
             GameObject aside = HostileCampBuilder.CreateHostileMob(HostileMobType.Bandit, "SightAside");
-            aside.transform.position = Ground(Base + new Vector3(5f, 0f, 9f));
+            aside.transform.position = OnGround(Base + new Vector3(5f, 0f, 9f));
             spawned.Add(aside);
             yield return null;
             yield return null;

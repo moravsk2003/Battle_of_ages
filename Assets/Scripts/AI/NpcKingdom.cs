@@ -249,14 +249,25 @@ namespace BattleOfAges.AI
 
         public void SetHallLevel(int level)
         {
-            Economy.HallLevel = Mathf.Clamp(level, 0, TownHall.MaxLevel);
+            Economy.HallLevel = Mathf.Clamp(level, 0, TownHall.TopLevel);
             BuildHall();
         }
 
         private void OnHallDestroyed()
         {
             if (Economy.HallLevel <= 0) return;
+            CombatUnit by = Hall != null ? Hall.LastAttacker : null;
+            bool empire = !IsDefeated && !IsEmpire && !Free && !Guardian && by != null && EmpireTeam(by.Team);
             Fall("ратушу зруйновано");
+            if (empire && IsDefeated) CentralEmpire.EmpireConquered(KingdomRealm.WorldKingdomCount()); // the empire's 20% (§9.1.1)
+        }
+
+        /// <summary>The side of the Central Empire: the player's while it holds the artifact, else the NPC empire's, if it stands.</summary>
+        public static bool EmpireTeam(int team)
+        {
+            if (CentralEmpire.Active && team == UnitSpatialGrid.TeamPlayer) return true;
+            foreach (NpcKingdom k in all) if (k != null && k.IsEmpire && !k.IsDefeated && k.Team == team) return true;
+            return false;
         }
 
         // ------------------------------------------------------------------ the clock
@@ -489,6 +500,17 @@ namespace BattleOfAges.AI
             return guards;
         }
 
+        /// <summary>What a weakening meets at a target's home: DiploWeakeningGuardShare of the weakest non-hero units (as FarWorld.AtWork).</summary>
+        private List<HealthComponent> WeakeningGuardsOf(Vector3 place, int side)
+        {
+            List<HealthComponent> guards = GuardsOf(place, side);
+            guards.RemoveAll(h => h == null || h.gameObject == Managers.GameContext.Player || (h.GetComponent<UnitProgress>() is UnitProgress up && up.IsHero));
+            if (guards.Count == 0) return guards;
+            guards.Sort((a, b) => a.MaxHealth.CompareTo(b.MaxHealth));
+            int n = Mathf.Clamp(Mathf.RoundToInt(guards.Count * GameBalance.DiploWeakeningGuardShare), 1, guards.Count);
+            return guards.Count > n ? guards.GetRange(0, n) : guards;
+        }
+
         /// <summary>
         /// Sends a raid at this target, or else at the nearest enemy its party is strong enough for (KingdomRaidPowerRatio
         /// times its guards); returns whether it went.
@@ -510,7 +532,8 @@ namespace BattleOfAges.AI
                 HealthComponent at = weakening ? WorkerOf(side, t.transform.position) ?? t : t;
                 if (go.Count == 0) continue;
                 float ours = PowerOf(go.ConvertAll(m => m.Health));
-                if (ours < GameBalance.KingdomRaidPowerRatio * PowerOf(GuardsOf(at.transform.position, side))) continue;
+                float guardPower = PowerOf(weakening ? WeakeningGuardsOf(at.transform.position, side) : GuardsOf(at.transform.position, side));
+                if (ours < GameBalance.KingdomRaidPowerRatio * guardPower) continue;
                 Diplomacy.AiGoFor(Team, side, stance.Value, WorkersOf(side, t.transform.position));
                 StartRaid(go, at, weakening);
                 return true;
@@ -1104,6 +1127,7 @@ namespace BattleOfAges.AI
             if (heir == null) { Fall("нікого не лишилось"); return; }
             stateIds.Hero = default; // another person: a new number at the next ToState
             Crown(heir, RandomClass());
+            Diplomacy.OnNewRuler(Team);
             StrategyHud.Notify($"{KingdomName}: новий король");
         }
 

@@ -7,6 +7,7 @@ using BattleOfAges.Building;
 using BattleOfAges.Crafting;
 using BattleOfAges.Resources;
 using BattleOfAges.RTS;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -41,12 +42,6 @@ namespace BattleOfAges.PlayModeTests
             GameObject w = BuildingNode.CreateWorkerNpc(at, name);
             spawned.Add(w);
             return w.GetComponent<NpcResourceGatherer>();
-        }
-
-        private IEnumerator Until(System.Func<bool> done, float seconds)
-        {
-            float end = Time.time + seconds;
-            while (Time.time < end && !done()) yield return null;
         }
 
         [UnityTest, Timeout(180000)]

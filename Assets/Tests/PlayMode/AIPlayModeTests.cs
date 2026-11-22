@@ -8,6 +8,7 @@ using BattleOfAges.AI;
 using BattleOfAges.Combat;
 using BattleOfAges.Crafting;
 using BattleOfAges.Utils;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -55,15 +56,15 @@ namespace BattleOfAges.PlayModeTests
             Assert.AreEqual(5, mobs.Length, "Camp should spawn a warlord and 4 raiders.");
             foreach (HostileMobAI mob in mobs)
             {
-                Assert.Less(FlatDistance(mob.GuardOrigin, campCenter), 6f, $"{mob.name} guard origin must be at its camp, not at the world origin.");
+                Assert.Less(Flat(mob.GuardOrigin, campCenter), 6f, $"{mob.name} guard origin must be at its camp, not at the world origin.");
             }
 
-            yield return WaitSimulated(20f);
+            yield return Run(20f);
 
             foreach (HostileMobAI mob in mobs)
             {
                 Assert.AreEqual(AIStateType.Wander, mob.CurrentStateType, $"{mob.name} has nothing to fight and should be patrolling.");
-                Assert.Less(FlatDistance(mob.transform.position, campCenter), 25f, $"{mob.name} wandered away from its camp.");
+                Assert.Less(Flat(mob.transform.position, campCenter), 25f, $"{mob.name} wandered away from its camp.");
             }
         }
 
@@ -91,9 +92,9 @@ namespace BattleOfAges.PlayModeTests
             {
                 // The bug teleports units ~280 m to the world origin; 40 m leaves room for patrol walking during long first
                 // frames (time scale 4, first-time mesh sculpting) without hiding a teleport.
-                Assert.Less(FlatDistance(mob.transform.position, campCenter), 40f, $"{mob.name} was teleported to {mob.transform.position}.");
+                Assert.Less(Flat(mob.transform.position, campCenter), 40f, $"{mob.name} was teleported to {mob.transform.position}.");
             }
-            Assert.Less(FlatDistance(boar.transform.position, boarSpawn), 30f, $"Boar was teleported to {boar.transform.position}.");
+            Assert.Less(Flat(boar.transform.position, boarSpawn), 30f, $"Boar was teleported to {boar.transform.position}.");
         }
 
         [UnityTest, Order(2)]
@@ -171,7 +172,7 @@ namespace BattleOfAges.PlayModeTests
             PeacefulAnimalAI ai = boar.GetComponent<PeacefulAnimalAI>();
             Assert.AreEqual(AnimalType.Boar, ai.Type);
             Assert.AreEqual(120, ai.Health.MaxHealth, "Boar must not fall back to deer stats.");
-            Assert.Less(FlatDistance(ai.SpawnOrigin, spawnPos), 0.01f);
+            Assert.Less(Flat(ai.SpawnOrigin, spawnPos), 0.01f);
 
             // Procedural animation must actually drive the visual model while the boar moves/grazes.
             Transform visual = boar.transform.Find("VisualModel");
@@ -190,9 +191,9 @@ namespace BattleOfAges.PlayModeTests
             }
             Assert.IsTrue(animated, "Animal procedural animation never ran.");
 
-            yield return WaitSimulated(20f);
+            yield return Run(20f);
 
-            Assert.Less(FlatDistance(boar.transform.position, spawnPos), ai.WanderRadius + 5f, "Animal wandered away from its spawn point.");
+            Assert.Less(Flat(boar.transform.position, spawnPos), ai.WanderRadius + 5f, "Animal wandered away from its spawn point.");
         }
 
         /// <summary>
@@ -233,12 +234,12 @@ namespace BattleOfAges.PlayModeTests
                 for (int s = 0; s < 5; s++)
                 {
                     foreach (HostileMobAI mob in mobs) paths[mob].Append((mob.transform.position - campCenter).ToString("F1")).Append(' ');
-                    yield return WaitSimulated(5f);
+                    yield return Run(5f);
                 }
 
                 foreach (HostileMobAI mob in mobs)
                 {
-                    Assert.Less(FlatDistance(mob.transform.position, player.transform.position), 15f,
+                    Assert.Less(Flat(mob.transform.position, player.transform.position), 15f,
                         $"Direction {directions[d]}: {mob.name} did not reach the player (state: {mob.CurrentStateType}); path relative to camp: {paths[mob]}");
                 }
 
@@ -275,7 +276,7 @@ namespace BattleOfAges.PlayModeTests
             foreach (Vector2 probe in probes)
             {
                 TeleportPlayer(player, probe);
-                yield return WaitSimulated(1f);
+                yield return Run(1f);
                 leaders = Object.FindObjectsByType<HostileSettlementLeader>(FindObjectsSortMode.None);
                 if (leaders.Length > 0) break;
             }
@@ -309,18 +310,18 @@ namespace BattleOfAges.PlayModeTests
                 startPositions[mob] = mob.transform.position;
             }
 
-            yield return WaitSimulated(30f);
+            yield return Run(30f);
 
             foreach (HostileMobAI mob in mobs)
             {
                 if (mob == null || mob.CurrentStateType != AIStateType.Wander) continue; // despawned or fighting
-                Assert.Less(FlatDistance(mob.transform.position, startPositions[mob]), 30f, $"{mob.name} left its camp while patrolling.");
+                Assert.Less(Flat(mob.transform.position, startPositions[mob]), 30f, $"{mob.name} left its camp while patrolling.");
             }
 
             foreach (PeacefulAnimalAI animal in animals)
             {
                 if (animal == null || animal.CurrentStateType == AIStateType.Flee) continue; // despawned or fleeing
-                Assert.Less(FlatDistance(animal.transform.position, animal.SpawnOrigin), animal.WanderRadius + 6f, $"{animal.name} wandered away from its spawn point.");
+                Assert.Less(Flat(animal.transform.position, animal.SpawnOrigin), animal.WanderRadius + 6f, $"{animal.name} wandered away from its spawn point.");
             }
         }
 
@@ -339,26 +340,6 @@ namespace BattleOfAges.PlayModeTests
             return go;
         }
 
-        private void CreateGround()
-        {
-            // RtsUnit.GetTerrainHeight raycasts against an object named "Ground" when no world manager exists.
-            GameObject ground = Track(new GameObject("Ground"));
-            BoxCollider box = ground.AddComponent<BoxCollider>();
-            box.center = new Vector3(0f, -0.5f, 0f);
-            box.size = new Vector3(2000f, 1f, 2000f);
-        }
-
-        private static IEnumerator WaitSimulated(float gameSeconds)
-        {
-            float end = Time.time + gameSeconds;
-            while (Time.time < end) yield return null;
-        }
-
-        private static float FlatDistance(Vector3 a, Vector3 b)
-        {
-            a.y = 0f;
-            b.y = 0f;
-            return Vector3.Distance(a, b);
-        }
+        private void CreateGround() => GroundBox(2000f, spawned: spawned);
     }
 }

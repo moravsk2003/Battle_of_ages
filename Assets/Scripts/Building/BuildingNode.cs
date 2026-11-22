@@ -108,7 +108,7 @@ namespace BattleOfAges.Building
         private static MaterialPropertyBlock epochTint;
 
         /// <summary>A house's size for a hall level: a hut under hall II, a house, a stone house from hall IV (§10.1).</summary>
-        public static float HouseScale(int hallLevel) => 0.8f + 0.12f * (Mathf.Clamp(hallLevel, 1, TownHall.MaxLevel) - 1);
+        public static float HouseScale(int hallLevel) => 0.8f + 0.12f * (Mathf.Clamp(hallLevel, 1, TownHall.TopLevel) - 1);
 
         /// <summary>The look of the epoch it is built in: hut → house → stone house (§10.1, M5 step 5).</summary>
         public void ApplyEpochLook(int hallLevel)

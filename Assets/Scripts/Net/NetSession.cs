@@ -41,7 +41,7 @@ namespace BattleOfAges.Net
     [Serializable] public sealed class NetHello { public string Token, Version, Name = ""; }
     /// <summary>Who is in the game (by their numbers: 0 is the host), their names in the same order, and what has just happened, to say on the screen.</summary>
     [Serializable] public sealed class NetRoster { public List<int> Players = new List<int>(); public List<string> Names = new List<string>(); public string Said = ""; }
-    [Serializable] public sealed class NetClock { public double Hours; }
+    [Serializable] public sealed class NetClock { public double Hours; public int Epoch; }
     [Serializable] public sealed class NetTrees { public List<TreeSave> Trees = new List<TreeSave>(); }
     [Serializable] public sealed class NetZones { public List<int> Cells = new List<int>(); }
     [Serializable] public sealed class NetText { public string Text; }
@@ -661,7 +661,7 @@ namespace BattleOfAges.Net
             if (link.IsHost && now >= nextClock)
             {
                 nextClock = now + ClockSeconds;
-                BroadcastText(ClockMessage, JsonUtility.ToJson(new NetClock { Hours = WorldClock.GameHours }));
+                BroadcastText(ClockMessage, JsonUtility.ToJson(new NetClock { Hours = WorldClock.GameHours, Epoch = Combat.CentralEmpire.WorldEpoch }));
                 if (guestOf.Count > 0) TellWorldMap();
             }
             if (link.IsHost && basePlaced) TellDiplomacy(now); // the kings' diplomacy is the host's (NetDiplomacy)
@@ -848,7 +848,12 @@ namespace BattleOfAges.Net
                     if (!string.IsNullOrEmpty(roster.Said) && basePlaced) UI.StrategyHud.Notify(roster.Said);
                     return;
                 case ClockMessage:
-                    if (!link.IsHost) WorldClock.GameHours = JsonUtility.FromJson<NetClock>(text).Hours;
+                    if (!link.IsHost)
+                    {
+                        NetClock clock = JsonUtility.FromJson<NetClock>(text);
+                        WorldClock.GameHours = clock.Hours;
+                        Combat.CentralEmpire.TakeEpoch(clock.Epoch); // the host's world epoch (§10.4): its levels open here too
+                    }
                     return;
                 case LifeMessage:
                     ReceiveLife(peer, JsonUtility.FromJson<NetLife>(text));

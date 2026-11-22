@@ -62,9 +62,9 @@ namespace BattleOfAges.Tests
             Assert.AreEqual(30.0f, ItemStatCalculator.CalculateSwordDamage(0), 0.001f);
             Assert.AreEqual(30.0f, ItemStatCalculator.CalculateSwordDamage(-5), 0.001f);
 
-            // Level above 5 clamps to 5 (50.0 damage)
-            Assert.AreEqual(50.0f, ItemStatCalculator.CalculateSwordDamage(6), 0.001f);
-            Assert.AreEqual(50.0f, ItemStatCalculator.CalculateSwordDamage(100), 0.001f);
+            // Levels go past V with the world epochs (§10.4): VI is 55.0; above the absolute cap (XX) clamps to it (125.0)
+            Assert.AreEqual(55.0f, ItemStatCalculator.CalculateSwordDamage(6), 0.001f);
+            Assert.AreEqual(125.0f, ItemStatCalculator.CalculateSwordDamage(100), 0.001f);
         }
 
         [Test]

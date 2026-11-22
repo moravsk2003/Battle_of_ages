@@ -7,6 +7,7 @@ using BattleOfAges.Building;
 using BattleOfAges.Combat;
 using BattleOfAges.RTS;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -116,8 +117,7 @@ namespace BattleOfAges.PlayModeTests
                 ConstructionSite site = ConstructionSite.Begin(fieldObj, BuildingType.Field);
                 NpcResourceGatherer worker = Worker(at + side, "NPC_FieldBuilder");
                 Time.timeScale = 4f;
-                float end = Time.time + 80f;
-                while (Time.time < end && site != null && site.Progress <= 0f) yield return null;
+                yield return Until(() => site == null || site.Progress > 0f, 80f);
                 Time.timeScale = 1f;
                 Assert.IsTrue(site == null || site.Progress > 0f, $"from {side}: the work goes on; the worker at {worker.transform.position}, field at {at}, state {worker.CurrentState}");
                 Object.Destroy(fieldObj);
@@ -159,8 +159,7 @@ namespace BattleOfAges.PlayModeTests
             {
                 ConstructionSite site = ConstructionSite.Begin(Mine(), BuildingType.Mine);
                 Time.timeScale = 4f;
-                float end = Time.time + 60f;
-                while (Time.time < end && site != null && site.Progress <= 0f) yield return null;
+                yield return Until(() => site == null || site.Progress > 0f, 60f);
                 Time.timeScale = 1f;
                 Assert.IsTrue(site == null || site.Progress > 0f, $"the site goes up: state {person.CurrentState}, at site {person.AtSite}");
                 if (site != null) site.Work(site.WorkSeconds + 1f);
@@ -324,8 +323,7 @@ namespace BattleOfAges.PlayModeTests
             Time.timeScale = 4f;
             try
             {
-                float joinEnd = Time.time + 8f;
-                while (Time.time < joinEnd && site.BuilderCount < ConstructionSite.MaxBuilders) yield return null;
+                yield return Until(() => site.BuilderCount >= ConstructionSite.MaxBuilders, 8f);
                 Assert.AreEqual(ConstructionSite.MaxBuilders, site.BuilderCount, "all four workers join the town hall site");
 
                 float reachEnd = Time.time + 25f;
@@ -345,8 +343,7 @@ namespace BattleOfAges.PlayModeTests
                 for (int i = 0; i < crew.Count; i++)
                     Assert.Greater(swung[i], 0, $"builder {i} swings the hammer at the town hall");
 
-                float buildEnd = Time.time + 60f;
-                while (Time.time < buildEnd && site != null) yield return null;
+                yield return Until(() => site == null, 60f);
                 Assert.IsTrue(site == null, "the town hall finishes building");
             }
             finally

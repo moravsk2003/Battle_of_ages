@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using BattleOfAges.Building;
 using BattleOfAges.RTS;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -40,8 +41,7 @@ namespace BattleOfAges.PlayModeTests
                     to.y = RtsUnit.GetTerrainHeight(to);
                     unit.transform.position = start;
                     walker.IssueMoveCommand(to);
-                    float t0 = Time.time;
-                    while (Time.time < t0 + 16f && walker.HasMoveTarget) yield return null;
+                    yield return Until(() => !walker.HasMoveTarget, 16f);
                     Vector3 left = unit.transform.position - to;
                     left.y = 0f;
                     if (left.magnitude > 2f) missed += $" from {from * 22.5f:0} deg: {left.magnitude:0.0} m short;";

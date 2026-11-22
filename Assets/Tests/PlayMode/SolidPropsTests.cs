@@ -214,6 +214,35 @@ namespace BattleOfAges.PlayModeTests
         }
 
         [Test]
+        public void ABackpack_ReachesTheGuest_AsABackpack_AndACrossbowAsACrossbow()
+        {
+            var go = new GameObject("Gear");
+            spawned.Add(go);
+            Equipment worn = go.AddComponent<Equipment>();
+            worn.Equip(new Item(ItemType.Crossbow, 1));
+            worn.Equip(new Item(ItemType.Backpack, 3));
+            byte rank = (byte)Combat.UnitRank.Warrior;
+            var row = new UnitRow { Rank = (byte)(rank | UnitSnapshotWriter.PackOf(worn, rank)), Gear = UnitSnapshotWriter.GearOf(worn) };
+            var bytes = new byte[UnitRow.Bytes];
+            row.Write(bytes, 0);
+            Assert.AreEqual(11, UnitRow.Bytes, "the row is no longer for it");
+            UnitRow got = UnitRow.Read(bytes, 0);
+            Assert.IsTrue(UnitSnapshotWriter.TakePack(ref got), "the backpack flag came");
+            Assert.AreEqual(rank, got.Rank, "and the rank is as it was");
+            var read = new List<Item>();
+            UnitSnapshotWriter.ReadGear(got.Gear, false, read, true);
+            Assert.AreEqual(ItemType.Crossbow, read[0].Type);
+            Assert.AreEqual(ItemType.Backpack, read[1].Type, "a backpack, not a chestplate");
+
+            worn.Equip(new Item(ItemType.Armor, 2));
+            Assert.AreEqual(0, UnitSnapshotWriter.PackOf(worn, rank), "armour: no flag");
+            Assert.AreEqual(0, UnitSnapshotWriter.PackOf(worn, UnitSnapshotWriter.AnimalLook), "never on an animal's byte");
+            var mob = new UnitRow { Rank = (byte)(UnitSnapshotWriter.MobLook + UnitSnapshotWriter.PackBit) };
+            Assert.IsFalse(UnitSnapshotWriter.TakePack(ref mob), "a raider's look is left as it is");
+            Assert.AreEqual(UnitSnapshotWriter.MobLook + UnitSnapshotWriter.PackBit, mob.Rank);
+        }
+
+        [Test]
         public void TheListOfPlayers_SaysWhoIsHere()
         {
             StringAssert.Contains("самі", HudPlayerList.Describe(false, false, 0, null, null));

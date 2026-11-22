@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using BattleOfAges.Combat;
 using BattleOfAges.Crafting;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -20,8 +21,6 @@ namespace BattleOfAges.PlayModeTests
             foreach (GameObject go in spawned) if (go != null) Object.Destroy(go);
             spawned.Clear();
         }
-
-        private static Vector3 OnGround(Vector3 p) { p.y = RTS.RtsUnit.GetTerrainHeight(p); return p; }
 
         [UnityTest]
         public IEnumerator Lightning_Deals250Magic_ThroughArmour_ToTheNearestEnemy()

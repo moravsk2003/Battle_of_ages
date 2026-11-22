@@ -214,11 +214,7 @@ namespace BattleOfAges.PlayModeTests
                 Link.Send(0, NetChannel.Reliable, message, message.Length);
             }
 
-            public IEnumerator Until(System.Func<bool> done, float seconds = 10f)
-            {
-                float end = Time.realtimeSinceStartup + seconds;
-                while (!done() && Time.realtimeSinceStartup < end) { Link.Poll(); yield return null; }
-            }
+            public IEnumerator Until(System.Func<bool> done, float seconds = 10f) => TestKit.UntilReal(done, seconds, () => Link.Poll());
 
             public void Dispose() => Link.Dispose();
         }
@@ -333,8 +329,7 @@ namespace BattleOfAges.PlayModeTests
 
                 guest.Dispose();
                 guest = null;
-                float end = Time.realtimeSinceStartup + 20f;
-                while (!NetSession.NetPaused && Time.realtimeSinceStartup < end) yield return null;
+                yield return TestKit.UntilReal(() => NetSession.NetPaused, 20f);
                 Assert.IsTrue(NetSession.PauseState.AwaitingHost, "a player left: everyone waits for the host's word");
                 Assert.IsFalse(NetSession.CanUnpause, "it is not lifted as a pause is");
                 StringAssert.Contains("Гість", NetSession.WaitingNames);
@@ -358,8 +353,7 @@ namespace BattleOfAges.PlayModeTests
             System.Action<string> listen = why => said = why;
             NetSession.Failed += listen;
             Assert.IsTrue(NetSession.Join("127.0.0.1", 27792));
-            float end = Time.realtimeSinceStartup + 30f;
-            while (said == null && Time.realtimeSinceStartup < end) yield return null;
+            yield return TestKit.UntilReal(() => said != null, 30f);
             NetSession.Failed -= listen;
             Assert.IsNotNull(said, "it does not wait for ever");
             Assert.IsFalse(NetSession.Active, "and the session is over");

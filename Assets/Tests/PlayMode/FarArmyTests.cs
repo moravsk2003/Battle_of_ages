@@ -10,6 +10,7 @@ using BattleOfAges.Combat;
 using BattleOfAges.Player;
 using BattleOfAges.SaveLoad;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -55,8 +56,6 @@ namespace BattleOfAges.PlayModeTests
             var cc = hero.GetComponent<CharacterController>();
             cc.enabled = false; hero.transform.position = to; cc.enabled = true;
         }
-
-        private static float Flat(Vector3 a, Vector3 b) { a.y = 0f; b.y = 0f; return Vector3.Distance(a, b); }
 
         /// <summary>The far kings furthest from home and each other, one with an army on its way to the other, the hero at the start.</summary>
         private static (KingdomState attacker, KingdomState target, ArmyState army) FarRaid()

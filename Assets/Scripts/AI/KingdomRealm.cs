@@ -147,6 +147,18 @@ namespace BattleOfAges.AI
 
         // ------------------------------------------------------------------ saves
 
+        /// <summary>
+        /// The world's kingdoms, standing or fallen, real or far, for the empire's 20% (§9.1.1): not the empire itself,
+        /// free bands or a player's kingdom kept by a bot.
+        /// </summary>
+        public static int WorldKingdomCount()
+        {
+            int n = 0;
+            foreach (KingdomState s in far) if (s != null && !s.Empire && !s.Free && !s.Guardian) n++;
+            foreach (NpcKingdom k in NpcKingdom.All) if (k != null && !k.IsEmpire && !k.Free && !k.Guardian) n++;
+            return n;
+        }
+
         /// <summary>Every kingdom for a save, real or far.</summary>
         public static List<KingdomState> AllStates()
         {
@@ -409,6 +421,7 @@ namespace BattleOfAges.AI
             s.KingTotalXp = 0;
             s.Interregnum = 0f;
             s.EnsureIds();
+            Diplomacy.OnNewRuler(s.Team);
         }
     }
 }

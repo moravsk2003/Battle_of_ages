@@ -14,6 +14,7 @@ using BattleOfAges.SaveLoad;
 using BattleOfAges.UI;
 using BattleOfAges.Utils;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -256,8 +257,7 @@ namespace BattleOfAges.PlayModeTests
             Vector3 almost = b.transform.position + new Vector3(15f, 0f, 0f);
             almost.y = RtsUnit.GetTerrainHeight(almost);
             cart.transform.position = almost;
-            float end = Time.time + 20f;
-            while (Time.time < end && cart != null) yield return null;
+            yield return Until(() => cart == null, 20f);
             Assert.IsTrue(cart == null, "it reached the hall");
             Assert.AreEqual(there + GameBalance.CaravanLoadWood, b.Stock.WoodCount, "with the goods");
 
@@ -289,15 +289,13 @@ namespace BattleOfAges.PlayModeTests
                 settlers.Add(BuildingNode.CreateWorkerNpc(p, "NPC_Settler_" + i).GetComponent<NpcResourceGatherer>());
             }
             Time.timeScale = 10f;
-            float end = Time.time + 400f;
-            while (Time.time < end && go.GetComponent<ConstructionSite>() != null) yield return null;
+            yield return Until(() => go.GetComponent<ConstructionSite>() == null, 400f);
             Assert.IsNull(go.GetComponent<ConstructionSite>(), "those there raise it");
             TownHall b = go.GetComponent<TownHall>();
             Assert.AreEqual(2, TownHall.All.Count);
             int start = b.Stock.WoodCount, home = a.Stock.WoodCount;
 
-            end = Time.time + 300f;
-            while (Time.time < end && b.Stock.WoodCount <= start) yield return null;
+            yield return Until(() => b.Stock.WoodCount > start, 300f);
             Time.timeScale = 1f;
             Assert.Greater(b.Stock.WoodCount, start, "and then work for it, the hero far away: the land round a hall stays");
             Assert.AreEqual(home, a.Stock.WoodCount, "into its own stock");
@@ -314,8 +312,7 @@ namespace BattleOfAges.PlayModeTests
             at.y = RtsUnit.GetTerrainHeight(at);
             bandit.transform.position = at;
             bandit.GetComponent<HostileMobAI>().SetGuardOrigin(at);
-            float end = Time.time + 6f;
-            while (Time.time < end && !RTS.SettlementAlarm.Active) yield return null;
+            yield return Until(() => RTS.SettlementAlarm.Active, 6f);
             Assert.IsTrue(RTS.SettlementAlarm.Active, "an enemy at the new settlement");
             yield return new WaitForSeconds(1.2f);
             Assert.IsTrue(RTS.SettlementAlarm.ActiveAt(b.transform.position), "calls it");

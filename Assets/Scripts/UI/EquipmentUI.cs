@@ -357,7 +357,7 @@ namespace BattleOfAges.UI
 
         private string Describe(Item item, bool compare)
         {
-            string s = TipText.Title($"{ItemTypeNames.MaterialName(item.Type, item.Level)} {ItemTypeNames.Display(item.Type).ToLowerInvariant()} {ItemTypeNames.Roman(item.Level)}", UiTheme.LevelColor(item.Level))
+            string s = TipText.Title(ItemTypeNames.FullName(item.Type, item.Level), UiTheme.LevelColor(item.Level))
                      + "\n" + ItemTypeNames.Describe(item);
             Equipment t = Target;
             if (compare && t != null)

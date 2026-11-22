@@ -49,8 +49,10 @@ namespace BattleOfAges.Utils
                     return new Finish { Main = new Color(0.74f, 0.76f, 0.80f), MainS = MetalS(0.9f, 0.68f), Trim = new Color(0.44f, 0.45f, 0.48f), TrimS = MetalS(0.85f, 0.5f), Dark = DarkLeather, DarkS = LeatherS };
                 case 4:
                     return new Finish { Main = new Color(0.16f, 0.20f, 0.30f), MainS = MetalS(0.88f, 0.78f), Trim = new Color(0.80f, 0.82f, 0.86f), TrimS = MetalS(0.9f, 0.74f), Dark = new Color(0.10f, 0.08f, 0.07f), DarkS = LeatherS };
-                default:
+                case 5:
                     return new Finish { Main = new Color(0.84f, 0.85f, 0.88f), MainS = MetalS(0.92f, 0.8f), Trim = Gold, TrimS = GoldS, Dark = new Color(0.30f, 0.07f, 0.06f), DarkS = new Vector3(1f, 0f, 0.3f) };
+                default: // VI and up (world epochs): adamantite, dark green steel with gold
+                    return new Finish { Main = new Color(0.16f, 0.36f, 0.28f), MainS = MetalS(0.92f, 0.82f), Trim = Gold, TrimS = GoldS, Dark = new Color(0.05f, 0.09f, 0.07f), DarkS = LeatherS };
             }
         }
 
@@ -65,7 +67,8 @@ namespace BattleOfAges.Utils
                 case 2: return new Finish { Main = new Color(0.52f, 0.53f, 0.55f), MainS = MetalS(0.85f, 0.45f), Trim = new Color(0.32f, 0.32f, 0.34f), TrimS = MetalS(0.8f, 0.4f), Dark = DarkLeather, DarkS = LeatherS };
                 case 3: return new Finish { Main = new Color(0.80f, 0.82f, 0.86f), MainS = MetalS(0.9f, 0.75f), Trim = new Color(0.40f, 0.41f, 0.44f), TrimS = MetalS(0.85f, 0.55f), Dark = DarkLeather, DarkS = LeatherS };
                 case 4: return new Finish { Main = new Color(0.20f, 0.25f, 0.36f), MainS = MetalS(0.88f, 0.8f), Trim = new Color(0.80f, 0.82f, 0.86f), TrimS = MetalS(0.9f, 0.74f), Dark = new Color(0.10f, 0.08f, 0.07f), DarkS = LeatherS };
-                default: return new Finish { Main = new Color(0.88f, 0.89f, 0.92f), MainS = MetalS(0.92f, 0.82f), Trim = Gold, TrimS = GoldS, Dark = new Color(0.32f, 0.07f, 0.06f), DarkS = LeatherS };
+                case 5: return new Finish { Main = new Color(0.88f, 0.89f, 0.92f), MainS = MetalS(0.92f, 0.82f), Trim = Gold, TrimS = GoldS, Dark = new Color(0.32f, 0.07f, 0.06f), DarkS = LeatherS };
+                default: return new Finish { Main = new Color(0.20f, 0.44f, 0.34f), MainS = MetalS(0.92f, 0.84f), Trim = Gold, TrimS = GoldS, Dark = new Color(0.05f, 0.09f, 0.07f), DarkS = LeatherS }; // VI+: adamantite
             }
         }
 
@@ -244,6 +247,7 @@ namespace BattleOfAges.Utils
                     recolourColour = level == 1 || level == 2 ? DarkLeather : ArmourFinish(level, false).Main;
                     recolourSurface = level <= 2 ? LeatherS : ArmourFinish(level, false).MainS;
                     break;
+                case ItemType.Backpack: BuildBackpack(r, kit, level); break;
                 default: BuildWeapon(r, kit, item.Type, level); break;
             }
             p = ToPiece(r, kit);
@@ -832,16 +836,18 @@ namespace BattleOfAges.Utils
 
         private static void BuildWeapon(Rig r, Kit kit, ItemType type, int level)
         {
-            int hand = r.Bone(type == ItemType.Bow ? "Palm.L" : "Palm.R"); // the bow in the left hand: the right one draws the string
+            bool leftHand = type == ItemType.Bow || type == ItemType.Crossbow; // a bow (and a crossbow) in the left hand: the right one draws
+            int hand = r.Bone(leftHand ? "Palm.L" : "Palm.R");
             if (hand < 0) return;
             // As the role weapons: out of the fist along palm +X (villager rig) or -X (knight rig); built along +Y
             Vector3 blade = -r.BoneX[hand]; // (both skeletons: the bind matrices are mirrored relative to the attachment frames)
             if (blade.z < 0f) blade = -blade; // out of the fist forward, whatever the skeleton: villagers carried their axes behind them, head last
-            Matrix4x4 m = Matrix4x4.TRS(type == ItemType.Bow ? r.GripL : r.GripR, Quaternion.LookRotation(Vector3.ProjectOnPlane(r.BoneZ[hand], blade).normalized, blade), Vector3.one);
+            Matrix4x4 m = Matrix4x4.TRS(leftHand ? r.GripL : r.GripR, Quaternion.LookRotation(Vector3.ProjectOnPlane(r.BoneZ[hand], blade).normalized, blade), Vector3.one);
             Finish f = WeaponFinish(level);
             switch (type)
             {
                 case ItemType.Bow: Bow(kit, m, level, f); break;
+                case ItemType.Crossbow: Crossbow(kit, m); break;
                 case ItemType.Staff: Staff(kit, m, level, f); break;
                 case ItemType.Axe: Axe(kit, m, level, f); break;
                 case ItemType.Pickaxe: Pickaxe(kit, m, level, f); break;
@@ -984,6 +990,106 @@ namespace BattleOfAges.Utils
             if (level >= 3)
                 foreach (float s in new[] { -1f, 1f })
                     kit.K.Box(m * Matrix4x4.Translate(new Vector3(s * 0.6f, -0.03f, 0f)), new Vector3(0.05f, 0.03f, 0.02f), 0.004f, level >= 5 ? GoldS : f.MainS, _ => level >= 5 ? Gold : f.Main);
+        }
+
+        /// <summary>
+        /// The crossbow (no levels): a dark wooden stock along the hand frame's +Y (out of the fist), a steel prod across
+        /// it at the front (±Z, swept back), the string drawn back to the nut, a stirrup at the nose.
+        /// </summary>
+        private static void Crossbow(Kit kit, Matrix4x4 m)
+        {
+            Color wood = new Color(0.30f, 0.18f, 0.10f), steel = new Color(0.55f, 0.57f, 0.60f);
+            Vector3 steelS = MetalS(0.88f, 0.6f);
+            // Stock from behind the fist to the nose, and the butt a little deeper
+            kit.K.Box(m * Matrix4x4.Translate(new Vector3(0f, 0.14f, 0f)), new Vector3(0.05f, 0.62f, 0.042f), 0.008f, WoodS, _ => wood);
+            kit.K.Box(m * Matrix4x4.Translate(new Vector3(-0.03f, -0.13f, 0f)), new Vector3(0.09f, 0.14f, 0.05f), 0.01f, WoodS, _ => wood * 0.85f);
+            // The prod
+            const int N = 11;
+            var prod = new Vector3[N, 6];
+            for (int i = 0; i < N; i++)
+            {
+                float s = -1f + 2f * i / (N - 1);
+                float z = s * 0.3f, y = 0.42f - s * s * 0.06f;
+                float half = Mathf.Lerp(0.013f, 0.006f, Mathf.Abs(s));
+                for (int j = 0; j < 6; j++)
+                {
+                    float a = j * Mathf.PI * 2f / 6f;
+                    prod[i, j] = m.MultiplyPoint3x4(new Vector3(0.02f + Mathf.Cos(a) * half, y + Mathf.Sin(a) * half * 0.7f, z));
+                }
+            }
+            kit.K.Grid(prod, true, steelS, (i, j) => steel);
+            // The string: from each tip back to the nut
+            Vector3 nut = m.MultiplyPoint3x4(new Vector3(0.03f, 0.2f, 0f));
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Vector3 tip = m.MultiplyPoint3x4(new Vector3(0.02f, 0.36f, side * 0.3f));
+                Vector3 dir = (tip - nut).normalized;
+                Frame(dir, out Vector3 u, out Vector3 w2);
+                var str = new Vector3[2, 4];
+                for (int j = 0; j < 4; j++)
+                {
+                    Vector3 off = (u * Mathf.Cos(j * Mathf.PI * 0.5f) + w2 * Mathf.Sin(j * Mathf.PI * 0.5f)) * 0.0025f;
+                    str[0, j] = nut + off; str[1, j] = tip + off;
+                }
+                kit.K.Grid(str, true, new Vector3(1f, 0f, 0.3f), (i, j) => new Color(0.86f, 0.82f, 0.70f));
+            }
+            // Nut and stirrup
+            kit.K.Box(m * Matrix4x4.Translate(new Vector3(0.03f, 0.2f, 0f)), new Vector3(0.025f, 0.03f, 0.03f), 0.004f, steelS, _ => steel * 0.8f);
+            kit.K.Box(m * Matrix4x4.Translate(new Vector3(0f, 0.48f, 0f)), new Vector3(0.012f, 0.06f, 0.07f), 0.003f, steelS, _ => steel * 0.9f);
+        }
+
+        // ------------------------------------------------------------------ backpack
+
+        /// <summary>
+        /// A backpack in the chest slot: a pack on the back between the shoulder blades and the small of the back, a darker
+        /// flap, a rolled blanket on top and two straps over the shoulders; canvas at I, leather from II, metal corners from III.
+        /// </summary>
+        private static void BuildBackpack(Rig r, Kit kit, int level)
+        {
+            int hips = r.Bone("Hips"), torso = r.Bone("Torso");
+            Vector3 a = r.Pos("Hips"), b = r.Pos("Neck");
+            if (hips < 0 || torso < 0 || b == Vector3.zero) return;
+            const int Segs = 26;
+            HashSet<int> torsoSet = BoneSet(r, "Hips", "Abdomen", "Torso", "Shoulder.L", "Shoulder.R", "Neck");
+            Vector3[,] ring = FitRings(r, torsoSet, a, b, new[] { 0.30f, 0.72f }, Segs, 0.035f, (i, ang) => 0.02f);
+            int back = (FrontIndex(r, a, b, Segs) + Segs / 2) % Segs;
+            Vector3 low = ring[0, back], high = ring[1, back];
+            Vector3 n = Vector3.ProjectOnPlane((low - AxisPoint(ring, 0)) + (high - AxisPoint(ring, 1)), Vector3.up).normalized;
+            if (n == Vector3.zero) return;
+            float height = Mathf.Max(0.2f, (high - low).magnitude), depth = 0.15f, width = 0.3f;
+            Quaternion rot = Quaternion.LookRotation(n, Vector3.up);
+            Vector3 centre = (low + high) * 0.5f + n * (depth * 0.5f);
+
+            Color cloth = level <= 1 ? new Color(0.55f, 0.48f, 0.34f) : Leather;
+            Vector3 clothS = level <= 1 ? new Vector3(1f, 0f, 0.15f) : LeatherS;
+            kit.K.Box(Matrix4x4.TRS(centre, rot, Vector3.one), new Vector3(width, height, depth), 0.03f, clothS, _ => cloth);
+            // Flap over the top front and the rolled blanket on top
+            kit.K.Box(Matrix4x4.TRS(centre + Vector3.up * (height * 0.32f) + n * (depth * 0.5f + 0.005f), rot, Vector3.one),
+                      new Vector3(width * 0.96f, height * 0.36f, 0.012f), 0.004f, LeatherS, _ => DarkLeather);
+            Matrix4x4 roll = Matrix4x4.TRS(centre + Vector3.up * (height * 0.5f + 0.05f), rot * Quaternion.Euler(0f, 0f, 90f), Vector3.one);
+            kit.K.Lathe(roll, new[] { new Vector2(0.045f, -width * 0.55f), new Vector2(0.05f, -width * 0.45f), new Vector2(0.05f, width * 0.45f), new Vector2(0.045f, width * 0.55f) },
+                        10, new Vector3(1f, 0f, 0.15f), (i, t) => new Color(0.42f, 0.18f, 0.12f));
+            // Straps from the top over the shoulders to the chest
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Vector3 across = Vector3.Cross(Vector3.up, n).normalized * side * width * 0.3f;
+                Vector3 top = high + across + Vector3.up * 0.02f, frontTop = high + across - n * 0.2f + Vector3.up * 0.01f;
+                kit.K.Box(Matrix4x4.TRS((top + frontTop) * 0.5f + Vector3.up * 0.03f, Quaternion.LookRotation(frontTop - top, Vector3.up), Vector3.one),
+                          new Vector3(0.04f, 0.012f, (frontTop - top).magnitude), 0.003f, LeatherS, _ => DarkLeather);
+            }
+            // Metal corners from III, gold from V
+            if (level >= 3)
+            {
+                Finish f = ArmourFinish(level, false);
+                Color c = level >= 5 ? Gold : f.Main;
+                Vector3 cs = level >= 5 ? GoldS : f.MainS;
+                Vector3 right = rot * Vector3.right, up = Vector3.up;
+                foreach (float sx in new[] { -1f, 1f })
+                foreach (float sy in new[] { -1f, 1f })
+                    kit.K.Box(Matrix4x4.TRS(centre + right * sx * width * 0.47f + up * sy * height * 0.47f + n * depth * 0.2f, rot, Vector3.one),
+                              new Vector3(0.04f, 0.04f, depth * 0.7f), 0.004f, cs, _ => c);
+            }
+            kit.Weigh(torso);
         }
 
         private static float Sq(float x) => x * x;

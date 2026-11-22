@@ -328,9 +328,9 @@ namespace BattleOfAges.AI
                 float damage = DpsOf(s, army.Units, army.WithHero && s.HasKing) * hours * GameBalance.GameHourSeconds;
                 target.HallHealth = Mathf.Max(0, target.HallHealth - Mathf.RoundToInt(damage));
                 Burn(target, damage);
-                if (target.HallHealth <= 0) Fall(target);
+                if (target.HallHealth <= 0) Fall(target, s);
             }
-            else if (clear && target.Hall <= 0 && !target.Defeated) Fall(target); // a camp with no one in it
+            else if (clear && target.Hall <= 0 && !target.Defeated) Fall(target, s); // a camp with no one in it
 
             if (target.Defeated || (army.StartCount > 0 && army.Units.Count <= army.StartCount * (1f - GameBalance.KingdomRaidRetreatLosses))) army.Returning = true;
             if (army.Units.Count == 0 && !army.WithHero) { s.Armies.Remove(army); s.LastRaidEnd = s.Age; }
@@ -414,13 +414,15 @@ namespace BattleOfAges.AI
             for (int i = 0; i < leave && s.Subjects.Count > 0; i++) s.Subjects.RemoveAt(rng.Next(s.Subjects.Count));
         }
 
-        private static void Fall(KingdomState s)
+        /// <summary>The kingdom falls; by: who broke it (the empire's conquests open an epoch at 20%, §9.1.1).</summary>
+        private static void Fall(KingdomState s, KingdomState by = null)
         {
             s.Defeated = true;
             s.Subjects.Clear();
             s.Armies.Clear();
             if (!Application.isPlaying) return;
             if (s.Empire) CentralEmpire.NpcEmpireFell();
+            else if (by != null && by.Empire && !s.Free && !s.Guardian) CentralEmpire.EmpireConquered(KingdomRealm.WorldKingdomCount());
             UI.StrategyHud.Notify($"{s.Name} впало далеко звідси");
         }
 

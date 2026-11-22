@@ -7,6 +7,7 @@ using BattleOfAges.AI;
 using BattleOfAges.Combat;
 using BattleOfAges.Crafting;
 using BattleOfAges.RTS;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -87,12 +88,6 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsTrue(Net.GuestBot.Retire(guest));
             Assert.IsNull(Net.GuestBot.RealOf("bot-test"), "the bot has given it up");
             Assert.AreEqual(4, JsonUtility.FromJson<SaveLoad.SaveData>(guest.Save).Units.Count, "the fallen are gone from the player's save");
-        }
-
-        private static IEnumerator Until(System.Func<bool> done, float gameSeconds)
-        {
-            float end = Time.time + gameSeconds;
-            while (Time.time < end && !done()) yield return null;
         }
 
         [Category("Slow")]

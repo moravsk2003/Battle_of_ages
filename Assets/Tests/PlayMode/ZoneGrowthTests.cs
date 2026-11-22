@@ -10,6 +10,7 @@ using BattleOfAges.Combat;
 using BattleOfAges.Resources;
 using BattleOfAges.RTS;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -106,8 +107,7 @@ namespace BattleOfAges.PlayModeTests
             NpcResourceGatherer farmer = Worker(at + new Vector3(-16f, 0f, -16f), "NPC_Climber");
             Assert.IsTrue(farmer.AssignToPlace(field, true));
             Time.timeScale = 4f;
-            float end = Time.time + 40f;
-            while (Time.time < end && field.Present == 0) yield return null;
+            yield return Until(() => field.Present > 0, 40f);
             Time.timeScale = 1f;
             Assert.AreEqual(1, field.Present, $"at its place: the farmer at {farmer.transform.position}, the field at {at}");
         }
@@ -183,8 +183,7 @@ namespace BattleOfAges.PlayModeTests
             yield return null;
             NpcResourceGatherer pebbler = Worker(at + new Vector3(2f, 0f, 2f), "NPC_Pebbler");
             Time.timeScale = 6f;
-            float end = Time.time + 90f;
-            while (Time.time < end && ResourceManager.Instance.OreCount == 0) yield return null;
+            yield return Until(() => ResourceManager.Instance.OreCount > 0, 90f);
             Time.timeScale = 1f;
             Assert.Greater(ResourceManager.Instance.OreCount, 0, $"the ore reached the chest; state {pebbler.CurrentState}, at {pebbler.transform.position}, chest {at}, pebble taken {pebble.GetComponent<OrePebbleNode>().IsPickedUp}, alarm {SettlementAlarm.Active}, halls {TownHall.All.Count}, chests {StorageChestNode.ActiveChests.Count}, target {pebbler.GetComponent<RtsUnit>().HasAttackTarget}, stock wood {ResourceManager.Instance.Main.WoodCount} ore {ResourceManager.Instance.Main.OreCount}");
         }
@@ -259,12 +258,9 @@ namespace BattleOfAges.PlayModeTests
             yield return null;
             Vector3 to = from + new Vector3(14f, 0f, 0f);
             unit.IssueMoveCommand(to);
-            float side = 0f, end = Time.time + 15f;
-            while (Time.time < end && Mathf.Abs(walker.transform.position.x - to.x) > 1f)
-            {
-                side = Mathf.Max(side, Mathf.Abs(walker.transform.position.z - from.z));
-                yield return null;
-            }
+            float side = 0f;
+            yield return Until(() => Mathf.Abs(walker.transform.position.x - to.x) <= 1f, 15f,
+                () => side = Mathf.Max(side, Mathf.Abs(walker.transform.position.z - from.z)));
             Assert.Less(Mathf.Abs(walker.transform.position.x - to.x), 1f, $"it got there (went {side:0.0} m aside)");
             Assert.Less(side, 2f, "straight through the row: going round it is 5.5 m aside");
         }
@@ -351,7 +347,7 @@ namespace BattleOfAges.PlayModeTests
             NpcResourceGatherer auto = Worker(at + new Vector3(10f, 0f, 0f), "NPC_Farmer");
             Assert.AreEqual(GatherDirective.Auto, auto.CurrentDirective);
             Assert.IsTrue(field.WantsHands, "food is short");
-            yield return new WaitForSeconds(1.5f);
+            yield return Until(() => auto.CurrentState == GathererState.WorkingAtPlace, 1.5f);
             Assert.AreEqual(GathererState.WorkingAtPlace, auto.CurrentState, $"an Auto worker goes to the field; on it {field.WorkerCount}/{field.Slots}, people {WorkerRegistry.WorkerCount}");
             Assert.AreSame(field, auto.AssignedPlace);
 
@@ -390,8 +386,7 @@ namespace BattleOfAges.PlayModeTests
             NpcResourceGatherer sent = Worker(at + new Vector3(4f, 0f, 8f), "NPC_SentMiner");
             sent.AssignToWorkInMine(mine);
             Time.timeScale = 4f;
-            float end = Time.time + 40f;
-            while (Time.time < end && people.FindAll(p => p.IsInsideMine).Count < GameBalance.MineAutoMiners - 1) yield return null;
+            yield return Until(() => people.FindAll(p => p.IsInsideMine).Count >= GameBalance.MineAutoMiners - 1, 40f);
             Time.timeScale = 1f;
             int auto = people.FindAll(p => p.AutoMiner).Count;
             Assert.GreaterOrEqual(auto, GameBalance.MineAutoMiners - 1, "workers go down on their own");

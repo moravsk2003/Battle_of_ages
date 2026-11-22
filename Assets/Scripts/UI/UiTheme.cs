@@ -645,7 +645,7 @@ namespace BattleOfAges.UI
 
         // ------------------------------------------------------------------ items
 
-        /// <summary>Rarity-style colour of an item level (I grey, II green, III blue, IV violet, V gold).</summary>
+        /// <summary>Rarity-style colour of an item level (I grey, II green, III blue, IV violet, V gold, VI teal adamantite, VII+ red).</summary>
         public static Color LevelColor(int level)
         {
             switch (level)
@@ -655,7 +655,9 @@ namespace BattleOfAges.UI
                 case 2: return new Color(0.50f, 0.82f, 0.42f);
                 case 3: return new Color(0.42f, 0.66f, 1.00f);
                 case 4: return new Color(0.76f, 0.50f, 1.00f);
-                default: return new Color(1.00f, 0.74f, 0.28f);
+                case 5: return new Color(1.00f, 0.74f, 0.28f);
+                case 6: return new Color(0.25f, 0.90f, 0.80f); // adamantite (the first new epoch)
+                default: return new Color(1.00f, 0.40f, 0.42f);
             }
         }
 
@@ -664,9 +666,9 @@ namespace BattleOfAges.UI
         /// <summary>Icon of an item; the metal / leather / wood follows its level like the model does.</summary>
         public static Sprite ItemSprite(ItemType type, int level)
         {
-            int key = (int)type * 8 + Mathf.Clamp(level, 0, 5);
+            int key = (int)type * 8 + Mathf.Clamp(level, 0, 6);
             if (ItemIcons.TryGetValue(key, out Sprite s) && s != null) return s;
-            s = RenderIcon("UI_Item_" + type + level, p => ShadeItem(type, Mathf.Clamp(level, 0, 5), p));
+            s = RenderIcon("UI_Item_" + type + level, p => ShadeItem(type, Mathf.Clamp(level, 0, 6), p));
             ItemIcons[key] = s;
             return s;
         }
@@ -704,8 +706,8 @@ namespace BattleOfAges.UI
                 if (d < 0f) result = Over(result, fill);
             }
             // Finishes by level (same steps as the models)
-            Color[] metals = { new Color(0.80f, 0.56f, 0.30f), new Color(0.60f, 0.62f, 0.64f), new Color(0.84f, 0.87f, 0.92f), new Color(0.34f, 0.42f, 0.62f), new Color(0.93f, 0.93f, 0.96f) };
-            Color[] armour = { new Color(0.58f, 0.38f, 0.21f), new Color(0.60f, 0.62f, 0.64f), new Color(0.84f, 0.87f, 0.92f), new Color(0.34f, 0.42f, 0.62f), new Color(0.93f, 0.93f, 0.96f) };
+            Color[] metals = { new Color(0.80f, 0.56f, 0.30f), new Color(0.60f, 0.62f, 0.64f), new Color(0.84f, 0.87f, 0.92f), new Color(0.34f, 0.42f, 0.62f), new Color(0.93f, 0.93f, 0.96f), new Color(0.26f, 0.58f, 0.44f) };
+            Color[] armour = { new Color(0.58f, 0.38f, 0.21f), new Color(0.60f, 0.62f, 0.64f), new Color(0.84f, 0.87f, 0.92f), new Color(0.34f, 0.42f, 0.62f), new Color(0.93f, 0.93f, 0.96f), new Color(0.26f, 0.58f, 0.44f) };
             Color gold = new Color(0.98f, 0.76f, 0.30f);
             Color metal = level == 0 ? new Color(0.56f, 0.56f, 0.58f) : metals[level - 1], arm = armour[Mathf.Max(1, level) - 1];
             Color trim = level >= 5 ? gold : level == 4 ? new Color(0.85f, 0.87f, 0.9f) : level <= 1 ? new Color(0.36f, 0.22f, 0.12f) : new Color(0.42f, 0.43f, 0.46f);
@@ -736,6 +738,31 @@ namespace BattleOfAges.UI
                     Layer(arc, Lit(wood));
                     Layer(Box(p - new Vector2(0.35f, 0f), new Vector2(0.09f, 0.16f)), leather);
                     if (level >= 3) { Layer((p - top).magnitude - 0.1f, trim); Layer((p - bot).magnitude - 0.1f, trim); }
+                    break;
+                }
+                case ItemType.Crossbow:
+                {
+                    // Seen from above: the stock diagonally, the prod across its nose, the string back to the nut
+                    Vector2 butt = new Vector2(-0.78f, -0.78f), nose = new Vector2(0.55f, 0.55f), across = new Vector2(-0.7071f, 0.7071f);
+                    Vector2 nut = Vector2.Lerp(butt, nose, 0.55f), front = Vector2.Lerp(butt, nose, 0.88f);
+                    Vector2 tipA = front + across * 0.62f - (nose - butt).normalized * 0.18f, tipB = front - across * 0.62f - (nose - butt).normalized * 0.18f;
+                    Layer(Segment(p, tipA, nut) - 0.022f, new Color(0.9f, 0.86f, 0.72f));
+                    Layer(Segment(p, tipB, nut) - 0.022f, new Color(0.9f, 0.86f, 0.72f));
+                    Layer(Segment(p, butt, nose) - 0.1f, Lit(new Color(0.38f, 0.23f, 0.12f)));
+                    Layer(Mathf.Min(Segment(p, front, tipA), Segment(p, front, tipB)) - 0.06f, Lit(new Color(0.62f, 0.64f, 0.68f)));
+                    Layer((p - nut).magnitude - 0.08f, new Color(0.42f, 0.43f, 0.46f));
+                    break;
+                }
+                case ItemType.Backpack:
+                {
+                    Color sack = level <= 1 ? new Color(0.66f, 0.58f, 0.42f) : new Color(0.55f, 0.34f, 0.18f);
+                    Layer(Box(p - new Vector2(0f, -0.08f), new Vector2(0.56f, 0.64f)) - 0.12f, Lit(sack));
+                    Layer(Box(p - new Vector2(0f, 0.3f), new Vector2(0.58f, 0.24f)) - 0.06f, leather);
+                    Layer(Segment(p, new Vector2(-0.55f, 0.78f), new Vector2(0.55f, 0.78f)) - 0.13f, Lit(new Color(0.55f, 0.24f, 0.16f)));
+                    Layer(Box(p - new Vector2(0f, 0.16f), new Vector2(0.07f, 0.08f)), level >= 5 ? gold : level >= 3 ? metal : trim);
+                    if (level >= 3)
+                        foreach (float sx in new[] { -1f, 1f })
+                            Layer((p - new Vector2(sx * 0.6f, -0.66f)).magnitude - 0.1f, level >= 5 ? gold : metal);
                     break;
                 }
                 case ItemType.Staff:

@@ -15,7 +15,7 @@ namespace BattleOfAges.AI
     public enum GroundKind { Attacked = 0, Unprovoked = 1, BrokenTreaty = 2, AllyAttacked = 3, Weakened = 4 }
 
     /// <summary>What an opinion is about (the breakdown's words: Diplomacy.ReasonName).</summary>
-    public enum OpinionReason { WarWithoutGround = 0, WeakeningWithoutGround = 1, Raided = 2, BrokenTreaty = 3, Peace = 4, EnvoyKilled = 5, TreatyEnded = 6, EnvoySnubbed = 7 }
+    public enum OpinionReason { WarWithoutGround = 0, WeakeningWithoutGround = 1, Raided = 2, BrokenTreaty = 3, Peace = 4, EnvoyKilled = 5, TreatyEnded = 6, EnvoySnubbed = 7, RulerSympathy = 8, RulerAntipathy = 9, BorderTrade = 10, BorderFriction = 11 }
 
     /// <summary>What an envoy carries (§22.12, 0.4.0): peace (plain or with a payment in resources), a pact, embassies, an alliance.</summary>
     public enum OfferKind { Peace = 0, PeaceWithPayment = 1, Pact = 2, Embassies = 3, Alliance = 4 }
@@ -36,6 +36,10 @@ namespace BattleOfAges.AI
         /// <summary>The weakening's tally: the victim's workers when it began, how many it lost, the raids sent; whether it gave the victim its ground.</summary>
         public int VictimWorkers, VictimLost, Raids;
         public bool WeakenedGround;
+        /// <summary>Cooldown after finishing or calling off a weakening: until WeakeningUntil, WeakenedBy cannot re-declare without a ground.</summary>
+        public double WeakeningUntil;
+        public int WeakenedBy = -1;
+        public bool RulersMet;
     }
 
     [Serializable]
@@ -319,13 +323,16 @@ namespace BattleOfAges.AI
                 StrategyHud.Notify(Loc.Pick($"Мир з «{NameOf(a == UnitSpatialGrid.TeamPlayer ? b : a)}»", $"Peace with “{NameOf(a == UnitSpatialGrid.TeamPlayer ? b : a)}”"));
         }
 
-        /// <summary>The declarer calls its weakening off (one-sidedly, §22.12): peace without a truce.</summary>
+        /// <summary>The declarer calls its weakening off (one-sidedly, §22.12): peace without a truce, with a cooldown.</summary>
         public static bool EndWeakening(int by, int against)
         {
             by = P(by); against = P(against); // (the players as one side)
             DiplomacyRelation r = Relation(by, against);
             if (r == null || r.Stance != (int)Stance.Weakening || r.By != by) return false;
+            int declarer = r.By;
             MakePeace(by, against, truce: false);
+            r.WeakenedBy = declarer;
+            r.WeakeningUntil = Now + GameBalance.DiploWeakeningCooldownHours;
             return true;
         }
 
@@ -393,6 +400,10 @@ namespace BattleOfAges.AI
             OpinionReason.EnvoyKilled => Loc.Pick("убитий посол", "a murdered envoy"),
             OpinionReason.TreatyEnded => Loc.Pick("розірвана угода", "a treaty called off"),
             OpinionReason.EnvoySnubbed => Loc.Pick("посла не прийняли", "an envoy left waiting"),
+            OpinionReason.RulerSympathy => Loc.Pick("приязнь королів", "royal goodwill"),
+            OpinionReason.RulerAntipathy => Loc.Pick("неприязнь королів", "royal dislike"),
+            OpinionReason.BorderTrade => Loc.Pick("прикордонна торгівля", "border trade"),
+            OpinionReason.BorderFriction => Loc.Pick("прикордонна суперечка", "a border dispute"),
             _ => Loc.Pick("недавній мир", "a recent peace")
         };
 
@@ -663,7 +674,9 @@ namespace BattleOfAges.AI
             if (r != null && (r.TruceUntil > Now || r.PactUntil > Now || r.Alliance)) return null;
             if (ground && ourPower >= theirPower * GameBalance.DiploAiWarRatioWithGround) return Stance.War;
             if (theirPower > 0f && ourPower >= theirPower * GameBalance.DiploAiWarRatio) return Stance.War; // (a side it cannot weigh: not "far weaker")
-            return Attitude(us, them) < GameBalance.DiploAiWeakenBelow ? Stance.Weakening : (Stance?)null;
+            if (Attitude(us, them) >= GameBalance.DiploAiWeakenBelow) return null;
+            if (r != null && r.WeakeningUntil > Now && r.WeakenedBy == us && !ground) return null;
+            return Stance.Weakening;
         }
 
         /// <summary>A king going at this side: declares what it chose first if they are at peace (returns that stance).</summary>
@@ -696,13 +709,18 @@ namespace BattleOfAges.AI
             Envoys();
             state.Grounds.RemoveAll(g => g.Until <= Now);
             state.Opinions.RemoveAll(o => o.FadeHours > 0f && Now - o.Since >= o.FadeHours);
+            RollRulers();
+            RollEvents();
             foreach (DiplomacyRelation r in state.Relations.ToArray())
             {
                 if (r.Stance == 0) continue;
                 bool aiA = r.A != UnitSpatialGrid.TeamPlayer, aiB = r.B != UnitSpatialGrid.TeamPlayer;
                 if (r.Stance == (int)Stance.Weakening && r.By >= 0 && r.By != UnitSpatialGrid.TeamPlayer && r.Raids >= GameBalance.DiploWeakeningRaids)
                 {
+                    int declarer = r.By;
                     MakePeace(r.A, r.B, truce: false);
+                    r.WeakenedBy = declarer;
+                    r.WeakeningUntil = Now + GameBalance.DiploWeakeningCooldownHours;
                     continue;
                 }
                 if (aiA && aiB && Now - r.Since >= GameBalance.DiploAiMinWarHours
@@ -711,6 +729,79 @@ namespace BattleOfAges.AI
             }
             KingsOffer();
             KingsBuildEmbassies();
+        }
+
+        /// <summary>A new king took the throne: clear ruler affinity involving this side and re-roll against living sides.</summary>
+        public static void OnNewRuler(int team)
+        {
+            team = P(team);
+            state.Opinions.RemoveAll(o => (o.Reason == (int)OpinionReason.RulerSympathy || o.Reason == (int)OpinionReason.RulerAntipathy) && (o.From == team || o.To == team));
+            foreach (DiplomacyRelation r in state.Relations)
+                if (r.A == team || r.B == team) r.RulersMet = false;
+            if (state.Neutral) RollRulers();
+        }
+
+        private static void RollRulers()
+        {
+            if (!state.Neutral) return;
+            List<Side> sides = Sides();
+            int me = UnitSpatialGrid.TeamPlayer;
+            for (int i = 0; i < sides.Count; i++)
+            {
+                if (sides[i].Free) continue;
+                for (int j = i + 1; j < sides.Count; j++)
+                {
+                    if (sides[j].Free) continue;
+                    int a = sides[i].Team, b = sides[j].Team;
+                    DiplomacyRelation r = Relation(a, b, true);
+                    if (r == null || r.RulersMet) continue;
+                    r.RulersMet = true;
+                    if (a != me) RollRulerAffinity(a, b);
+                    if (b != me) RollRulerAffinity(b, a);
+                }
+            }
+        }
+
+        private static void RollRulerAffinity(int from, int to)
+        {
+            int rounded = Mathf.RoundToInt(UnityEngine.Random.Range(-GameBalance.DiploRulerAffinityMax, GameBalance.DiploRulerAffinityMax));
+            if (rounded != 0) AddOpinion(from, to, rounded > 0 ? OpinionReason.RulerSympathy : OpinionReason.RulerAntipathy, rounded, 0f);
+        }
+
+        private static void RollEvents()
+        {
+            if (!state.Neutral) return;
+            List<Side> sides = Sides();
+            int me = UnitSpatialGrid.TeamPlayer;
+            for (int i = 0; i < sides.Count; i++)
+            {
+                if (sides[i].Free) continue;
+                for (int j = i + 1; j < sides.Count; j++)
+                {
+                    if (sides[j].Free) continue;
+                    int a = sides[i].Team, b = sides[j].Team;
+                    if (StanceOf(a, b) != Stance.Peace) continue;
+                    if (UnityEngine.Random.value >= GameBalance.DiploEventChancePerHour) continue;
+                    DiplomacyRelation r = Relation(a, b);
+                    float goodChance = 0.5f;
+                    if (r != null && (r.PactUntil > Now || r.Embassies || r.Alliance)) goodChance += 0.15f;
+                    float d = Vector2.Distance(new Vector2(sides[i].Home.x, sides[i].Home.z), new Vector2(sides[j].Home.x, sides[j].Home.z));
+                    if (d < GameBalance.DiploBorderMetres * 0.5f) goodChance -= 0.1f;
+                    float val = UnityEngine.Random.Range(GameBalance.DiploEventMin, GameBalance.DiploEventMax);
+                    bool good = UnityEngine.Random.value < goodChance;
+                    OpinionReason reason = good ? OpinionReason.BorderTrade : OpinionReason.BorderFriction;
+                    float delta = good ? val : -val;
+                    AddOpinion(a, b, reason, delta, GameBalance.DiploEventHours);
+                    AddOpinion(b, a, reason, delta, GameBalance.DiploEventHours);
+                    if (a == me || b == me)
+                    {
+                        int other = a == me ? b : a;
+                        StrategyHud.Notify(good
+                            ? Loc.Pick($"Прикордонна торгівля з «{NameOf(other)}» поліпшила стосунки", $"Border trade with “{NameOf(other)}” improved relations")
+                            : Loc.Pick($"Прикордонна суперечка з «{NameOf(other)}» зіпсувала стосунки", $"A border dispute with “{NameOf(other)}” soured relations"));
+                    }
+                }
+            }
         }
 
         // ------------------------------------------------------------------ embassies (buildings)
@@ -778,26 +869,67 @@ namespace BattleOfAges.AI
         }
 
         /// <summary>
-        /// Kings send the player their envoys (§22.12) while its reception hall stands: peace when they would take it
-        /// themselves by a margin, else (at peace) an alliance, a pact or embassies, the first one they would sign.
+        /// Kings send envoys (§22.12) to the player (while its reception hall stands) and to each other: peace (or with
+        /// payment) when they want it, else (at peace) an alliance, a pact or embassies; and break treaties when soured.
         /// </summary>
         private static void KingsOffer()
         {
-            if (!Building.ReceptionHallNode.Stands) return;
             int me = UnitSpatialGrid.TeamPlayer;
-            foreach (Side s in Sides())
+            List<Side> sides = Sides();
+            foreach (Side s in sides)
             {
-                if (s.Team == me || s.Free || EnvoyOnWay(s.Team, me) != null) continue;
-                if (UnityEngine.Random.value >= GameBalance.DiploAiOfferChancePerHour) continue;
-                OfferKind? offer = null;
-                if (StanceOf(s.Team, me) != Stance.Peace)
+                if (s.Team == me || s.Free) continue;
+                foreach (Side t in sides)
                 {
-                    if (Acceptance(s.Team, me, OfferKind.Peace, 0, 0) > GameBalance.DiploAiOfferMargin) offer = OfferKind.Peace;
+                    if (t.Team == s.Team || t.Free) continue;
+                    if (t.Team == me && !Building.ReceptionHallNode.Stands) continue;
+                    Stance st = StanceOf(s.Team, t.Team);
+                    if (st == Stance.Peace)
+                    {
+                        DiplomacyRelation rel = Relation(s.Team, t.Team);
+                        if (rel != null && rel.Alliance && Attitude(s.Team, t.Team) < GameBalance.DiploAiBreakAllianceBelow)
+                        {
+                            EndTreaty(s.Team, t.Team, OfferKind.Alliance);
+                            continue;
+                        }
+                        if (rel != null && rel.Embassies && Attitude(s.Team, t.Team) < GameBalance.DiploAiBreakEmbassyBelow)
+                        {
+                            EndTreaty(s.Team, t.Team, OfferKind.Embassies);
+                            continue;
+                        }
+                    }
+                    if (EnvoyOnWay(s.Team, t.Team) != null || EnvoyOnWay(t.Team, s.Team) != null) continue;
+                    if (UnityEngine.Random.value >= GameBalance.DiploAiOfferChancePerHour) continue;
+                    OfferKind? offer = null;
+                    int wood = 0, ore = 0;
+                    if (st != Stance.Peace)
+                    {
+                        if (Acceptance(s.Team, t.Team, OfferKind.Peace, 0, 0) > GameBalance.DiploAiOfferMargin)
+                        {
+                            if (t.Team == me || Acceptance(t.Team, s.Team, OfferKind.Peace, 0, 0) > 0)
+                                offer = OfferKind.Peace;
+                            else if (Acceptance(t.Team, s.Team, OfferKind.PeaceWithPayment, GameBalance.DiploPaymentWood, GameBalance.DiploPaymentOre) > 0)
+                            {
+                                offer = OfferKind.PeaceWithPayment;
+                                wood = GameBalance.DiploPaymentWood;
+                                ore = GameBalance.DiploPaymentOre;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        foreach (OfferKind k in new[] { OfferKind.Alliance, OfferKind.Pact, OfferKind.Embassies })
+                        {
+                            if (!CanOffer(s.Team, t.Team, k, out _)) continue;
+                            if (Acceptance(s.Team, t.Team, k, 0, 0) > GameBalance.DiploAiOfferMargin)
+                            {
+                                offer = k;
+                                break;
+                            }
+                        }
+                    }
+                    if (offer.HasValue) SendEnvoy(s.Team, t.Team, offer.Value, wood, ore, out _);
                 }
-                else
-                    foreach (OfferKind k in new[] { OfferKind.Alliance, OfferKind.Pact, OfferKind.Embassies })
-                        if (Acceptance(s.Team, me, k, 0, 0) > GameBalance.DiploAiOfferMargin) { offer = k; break; }
-                if (offer.HasValue) SendEnvoy(s.Team, me, offer.Value, 0, 0, out _);
             }
         }
 

@@ -17,7 +17,10 @@ namespace BattleOfAges.Building
     [DisallowMultipleComponent]
     public sealed class TownHall : MonoBehaviour
     {
-        public const int MaxLevel = 5;
+        /// <summary>The highest level the world's epoch opens (V at the start, VI after the first fall of the empire, §10.4).</summary>
+        public static int MaxLevel => CentralEmpire.OpenLevel;
+        /// <summary>The absolute cap (a saved hall keeps its level whatever order the save comes back in).</summary>
+        public const int TopLevel = CentralEmpire.TopLevel;
         /// <summary>Population cap without a town hall.</summary>
         public static int CapWithoutHall => GameBalance.TownHallCaps[0];
 
@@ -206,8 +209,8 @@ namespace BattleOfAges.Building
             StrategyHud.Notify("Нове поселення! Робітників сюди посилайте наказом; склад у нього свій");
         }
 
-        [SerializeField, Range(1, MaxLevel)] private int level = 1;
-        public int Level { get => level; set { level = Mathf.Clamp(value, 1, MaxLevel); ApplyLevelHealth(); } }
+        [SerializeField, Range(1, TopLevel)] private int level = 1;
+        public int Level { get => level; set { level = Mathf.Clamp(value, 1, TopLevel); ApplyLevelHealth(); } }
 
         /// <summary>The hall's HP follows its level (GameBalance.TownHallHealth); the same share of it is kept.</summary>
         private void ApplyLevelHealth()
@@ -219,7 +222,7 @@ namespace BattleOfAges.Building
             hp.SetCurrentHealth(Mathf.Max(1, Mathf.RoundToInt(share * hp.MaxHealth)));
         }
 
-        public static int CapForLevel(int lvl) => GameBalance.TownHallCaps[Mathf.Clamp(lvl, 0, MaxLevel)];
+        public static int CapForLevel(int lvl) => GameBalance.TownHallCaps[Mathf.Clamp(lvl, 0, TopLevel)];
         /// <summary>All the halls' caps together: each settlement is limited by its own (Cap).</summary>
         public static int PopulationCap
         {
@@ -238,7 +241,7 @@ namespace BattleOfAges.Building
         /// <summary>Wood and ore (count, minimum tier) for raising the hall to toLevel.</summary>
         public static void UpgradeCost(int toLevel, out int wood, out int ore, out int tier)
         {
-            int l = Mathf.Clamp(toLevel, 2, MaxLevel);
+            int l = Mathf.Clamp(toLevel, 2, TopLevel);
             wood = GameBalance.TownHallWood[l];
             ore = GameBalance.TownHallOre[l];
             tier = l - 1;
@@ -248,7 +251,7 @@ namespace BattleOfAges.Building
         public bool CanUpgrade(out string reason)
         {
             reason = null;
-            if (level >= MaxLevel) { reason = "Найвищий рівень"; return false; }
+            if (level >= MaxLevel) { reason = CentralEmpire.ShutReason(level + 1); return false; }
             UpgradeCost(level + 1, out int wood, out int ore, out int tier);
             SettlementStock rm = Stock;
             if (rm == null) return true;

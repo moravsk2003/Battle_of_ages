@@ -37,7 +37,7 @@ namespace BattleOfAges.Crafting
             return task;
         }
 
-        /// <summary>An ore tier as the HUD writes it (0, I .. V, then digits).</summary>
+        /// <summary>An ore tier as the HUD writes it (0, I .. XX, then digits).</summary>
         public static string Tier(int tier) { string r = ItemTypeNames.Roman(tier); return r.Length > 0 ? r : tier.ToString(); }
 
         public override string ToString() =>

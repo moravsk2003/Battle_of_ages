@@ -10,6 +10,7 @@ using BattleOfAges.RTS;
 using BattleOfAges.UI;
 using BattleOfAges.Utils;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -47,13 +48,11 @@ namespace BattleOfAges.PlayModeTests
             WorldSettings.Set(0, 0f);
         }
 
-        private static Vector3 Ground(Vector3 at) { at.y = RtsUnit.GetTerrainHeight(at); return at; }
-
         [UnityTest, Timeout(60000)]
         public IEnumerator TheHall_IsOneAKingdom_FromHallTwo_OpenInside_AndLetsEnvoysGo()
         {
             GameObject hallGo = TownHall.CreatePrefab("Recv_Town");
-            hallGo.transform.position = Ground(Base + new Vector3(-30f, 0f, 0f));
+            hallGo.transform.position = OnGround(Base + new Vector3(-30f, 0f, 0f));
             spawned.Add(hallGo);
             TownHall town = hallGo.GetComponent<TownHall>();
             town.Level = 1;
@@ -65,7 +64,7 @@ namespace BattleOfAges.PlayModeTests
 
             GameObject hall = BuildingPlacementSystem.CreateBuilding(BuildingType.ReceptionHall);
             Assert.IsNotNull(hall.GetComponent<ReceptionHallNode>());
-            hall.transform.position = Ground(Base);
+            hall.transform.position = OnGround(Base);
             spawned.Add(hall);
             yield return new WaitForFixedUpdate();
             yield return null;
@@ -101,10 +100,10 @@ namespace BattleOfAges.PlayModeTests
         public IEnumerator AKingsEnvoy_WalksIntoTheHall_WaitsForAnAnswer_ThenLeaves()
         {
             GameObject town = TownHall.CreatePrefab("Envoy_Town");
-            town.transform.position = Ground(Base + new Vector3(-30f, 0f, 0f));
+            town.transform.position = OnGround(Base + new Vector3(-30f, 0f, 0f));
             spawned.Add(town);
             GameObject hall = BuildingPlacementSystem.CreateBuilding(BuildingType.ReceptionHall);
-            hall.transform.position = Ground(Base);
+            hall.transform.position = OnGround(Base);
             spawned.Add(hall);
             yield return null;
 
@@ -123,8 +122,7 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsNotNull(u, "a person stands for it");
             spawned.Add(u.gameObject);
             Time.timeScale = 10f;
-            float t = 0f;
-            while (!u.Waiting && t < 20f) { t += Time.unscaledDeltaTime; yield return null; }
+            yield return UntilReal(() => u.Waiting, 20f);
             Time.timeScale = 1f;
             Assert.IsTrue(u.Waiting, "it walked in");
             Assert.IsTrue(ReceptionHallNode.IsHallAt(u.transform.position.x, u.transform.position.z), "and stands inside the hall");
@@ -139,7 +137,7 @@ namespace BattleOfAges.PlayModeTests
         public IEnumerator AKingsEmbassy_StandsByThePlayersHall_ClearOfIt_AndGoesInWar()
         {
             GameObject town = TownHall.CreatePrefab("Embassy_Town");
-            town.transform.position = Ground(Base + new Vector3(-30f, 0f, 0f));
+            town.transform.position = OnGround(Base + new Vector3(-30f, 0f, 0f));
             spawned.Add(town);
             NpcKingdom k = NpcKingdom.Found(Base + new Vector3(600f, 0f, 0f), "Embassy_King", 2, 10);
             spawned.Add(k.gameObject);

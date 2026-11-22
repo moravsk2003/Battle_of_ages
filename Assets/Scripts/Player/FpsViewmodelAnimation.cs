@@ -100,6 +100,13 @@ namespace BattleOfAges.Player
         private Transform swordMarker;
         private float shotTime = -1f, shotDraw = 0.5f;
 
+        // Crossbow (two hands, the stock to the shoulder): up to the aim over the wind-up, a kick on release, then down to
+        // span it again (the slow reload, GameBalance.CrossbowCooldown) and back up to ready. Grip targets in root space.
+        private static readonly Vector3 CrossAimGrip = new Vector3(0.05f, -0.115f, 0.3f), CrossReadyGrip = new Vector3(0.15f, -0.175f, 0.32f);
+        private const float CrossAimIn = 0.2f, CrossKick = 0.18f, CrossReload = 0.9f;
+        private const float CrossSupport = 0.2f; // the left fist this far along the stock from the right one
+        private float crossTime = -1f, crossAim = 0.5f;
+
         private void Awake() => CacheRest();
         private void OnEnable() => CacheRest();
 
@@ -144,6 +151,27 @@ namespace BattleOfAges.Player
         }
 
         private bool Bow { get { if (held == null) held = GetComponent<FpsViewmodelGear>(); return held != null && held.HoldsBow; } } // (the gear is bound after Awake)
+        private bool Crossbow { get { if (held == null) held = GetComponent<FpsViewmodelGear>(); return held != null && held.HoldsCrossbow; } }
+
+        /// <summary>Starts a crossbow shot: up to the aim over aimSeconds (the wind-up), the bolt leaves with a kick, then the reload.</summary>
+        public void PlayCrossbowShot(float aimSeconds)
+        {
+            crossTime = 0f;
+            crossAim = Mathf.Max(0.05f, aimSeconds);
+            swingTime = -1f;
+        }
+
+        /// <summary>Freezes the arms at a crossbow-shot moment (seconds from the start; negative = ready) for previews.</summary>
+        public void PoseCrossbow(float seconds, float aimSeconds = 0.5f)
+        {
+            if (rightPivot == null) CacheRest();
+            posedManually = true;
+            crossAim = aimSeconds;
+            ApplyCrossbow(seconds);
+        }
+
+        /// <summary>How long a whole crossbow shot shows (aim, kick, reload) with this wind-up.</summary>
+        public static float CrossbowShotSeconds(float aimSeconds) => Mathf.Max(0.05f, aimSeconds) + CrossKick + CrossReload;
 
         /// <summary>Freezes the arms at a bow-shot moment (seconds from the start; negative = rest) for previews.</summary>
         public void PoseShot(float seconds, float drawSeconds = 0.5f)
@@ -203,7 +231,12 @@ namespace BattleOfAges.Player
                 shotTime += Time.deltaTime;
                 if (shotTime >= shotDraw + BowRecover + BowRenock) shotTime = -1f;
             }
-            if (Bow) ApplyBow(shotTime); else ApplySwing(swingTime);
+            if (crossTime >= 0f)
+            {
+                crossTime += Time.deltaTime;
+                if (crossTime >= CrossbowShotSeconds(crossAim)) crossTime = -1f;
+            }
+            if (Bow) ApplyBow(shotTime); else if (Crossbow) ApplyCrossbow(crossTime); else ApplySwing(swingTime);
 
             float dt = Time.deltaTime;
             float speed = BodySpeed(dt, out bool grounded, out float vertical);
@@ -319,6 +352,42 @@ namespace BattleOfAges.Player
             Vector3 grip = onString - turn * hand;
             rightPivot.localRotation = turn;
             rightPivot.localPosition = Vector3.Lerp(lowered, grip, aim);
+        }
+
+        /// <summary>
+        /// The crossbow at this moment of a shot (seconds; negative: held ready, lower and to the right). The right fist
+        /// turns from its rest only as far as the stock needs to point ahead; the left fist holds the stock further along.
+        /// </summary>
+        private void ApplyCrossbow(float t)
+        {
+            if (rightPivot == null || leftPivot == null) return;
+            swingAtRest = false;
+            float aim, kick = 0f, span = 0f;
+            if (t < 0f) aim = 0f;
+            else if (t < crossAim) aim = Smooth(t / Mathf.Min(CrossAimIn, crossAim));
+            else
+            {
+                float r = t - crossAim;
+                kick = r < CrossKick ? Mathf.Sin(r / CrossKick * Mathf.PI) * (1f - 0.4f * r / CrossKick) : 0f;
+                float reload = Mathf.Clamp01((r - CrossKick) / CrossReload);
+                span = Mathf.Sin(reload * Mathf.PI);           // down to span the string and back up
+                // off the shoulder at once to half way (in sight while it is spanned), then down to ready by the end
+                aim = reload < 0.15f ? Mathf.Lerp(1f, 0.5f, Smooth(reload / 0.15f)) : Mathf.Lerp(0.5f, 0f, Smooth((reload - 0.15f) / 0.85f));
+            }
+
+            Vector3 hand = swordMarker != null ? swordMarker.localPosition : new Vector3(0.02f, 0.13f, 0.47f);
+            Quaternion ahead = Quaternion.FromToRotation(rightRestRot * Vector3.forward, Vector3.forward) * rightRestRot;
+            Quaternion ready = Quaternion.Slerp(rightRestRot, ahead, 0.75f) * Quaternion.Euler(8f, 0f, 0f);
+            Quaternion turn = Quaternion.Slerp(ready, ahead, aim) * Quaternion.Euler(-9f * kick + 16f * span, 0f, 0f);
+            Vector3 grip = Vector3.Lerp(CrossReadyGrip, CrossAimGrip, aim) + new Vector3(0f, 0.012f, -0.05f) * kick + new Vector3(-0.02f, -0.04f, -0.01f) * span;
+            rightPivot.localRotation = turn;
+            rightPivot.localPosition = grip - turn * hand;
+
+            // Left fist under the stock, ahead of the right one
+            Vector3 support = rightPivot.localPosition + turn * (hand + new Vector3(0f, -0.035f, CrossSupport));
+            Quaternion leftTurn = Quaternion.Slerp(leftRestRot, Quaternion.FromToRotation(leftRestRot * Vector3.forward, turn * Vector3.forward) * leftRestRot, 0.8f);
+            leftPivot.localRotation = leftTurn;
+            leftPivot.localPosition = support - leftTurn * ViewmodelArmsBuilder.BowPos;
         }
 
         /// <summary>Piecewise eased interpolation between the swing keys (fast in the strike segment).</summary>

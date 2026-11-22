@@ -48,8 +48,7 @@ namespace BattleOfAges.PlayModeTests
             remote = new GameObject("RemoteUnitsTest").AddComponent<RemoteUnits>();
             remote.WithModels = false;
             client.Received += (_, channel, data, length) => { if (channel == NetChannel.Fast) remote.Apply(data, length); };
-            float end = Time.realtimeSinceStartup + 5f;
-            while (!joined && Time.realtimeSinceStartup < end) { host.Poll(); client.Poll(); yield return null; }
+            yield return TestKit.UntilReal(() => joined, 5f, () => { host.Poll(); client.Poll(); });
             Assert.IsTrue(joined);
         }
 

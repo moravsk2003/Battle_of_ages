@@ -89,6 +89,44 @@ namespace BattleOfAges.PlayModeTests
             Assert.Greater(Resources.ResourceManager.Instance.OreCount, before, "the load reached the chest");
         }
 
+        /// <summary>One load for all (author's word, 2026-11-22): 4 a trip from the mine, a backpack II makes it 6.</summary>
+        [UnityTest, Timeout(120000)]
+        public IEnumerator Hauler_CarriesFour_ABackpackItsLevelMore()
+        {
+            GameObject chest = Resources.StorageChestNode.CreateStorageChestPrefab("TestChest");
+            chest.transform.position = Far;
+            spawned.Add(chest);
+            if (Resources.ResourceManager.Instance == null) spawned.Add(new GameObject("Resources", typeof(Resources.ResourceManager)));
+            MineNode mine = Mine(Far + new Vector3(9f, 0f, 0f));
+            mine.Produce(60);
+            NpcResourceGatherer hauler = Worker(mine.GetOutputDepositPosition() + new Vector3(1f, 0f, 1f), "NPC_Hauler_Test");
+            yield return null;
+            hauler.SetGatherDirective(GatherDirective.HaulOreFromMineToChest);
+            Time.timeScale = 4f;
+            int first, second;
+            try
+            {
+                int before = Resources.ResourceManager.Instance.OreCount;
+                float end = Time.time + 60f;
+                while (Time.time < end && Resources.ResourceManager.Instance.OreCount == before) yield return null;
+                first = Resources.ResourceManager.Instance.OreCount - before;
+
+                hauler.GetComponent<Crafting.Equipment>().Equip(new Crafting.Item(Crafting.ItemType.Backpack, 2));
+                Assert.AreEqual(6, hauler.Capacity);
+                // the next trip after the one under way (it may have taken its load before the backpack)
+                for (int trip = 0; trip < 2; trip++)
+                {
+                    before = Resources.ResourceManager.Instance.OreCount;
+                    end = Time.time + 60f;
+                    while (Time.time < end && Resources.ResourceManager.Instance.OreCount == before) yield return null;
+                }
+                second = Resources.ResourceManager.Instance.OreCount - before;
+            }
+            finally { Time.timeScale = 1f; }
+            Assert.AreEqual(4, first, "4 ore a trip");
+            Assert.AreEqual(6, second, "a backpack II: 4 + 2");
+        }
+
         [UnityTest, Timeout(120000)]
         public IEnumerator HaulerWithNoOre_WaitsByTheMine()
         {

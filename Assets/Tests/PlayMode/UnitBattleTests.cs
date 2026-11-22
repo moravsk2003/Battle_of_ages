@@ -7,6 +7,7 @@ using BattleOfAges.AI;
 using BattleOfAges.Combat;
 using BattleOfAges.RTS;
 using BattleOfAges.Utils;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -41,7 +42,7 @@ namespace BattleOfAges.PlayModeTests
 
             knight.GetComponent<NpcResourceGatherer>().SetGatherDirective(GatherDirective.Idle); // (as a move order on the map does)
             knight.IssueMoveCommand(tree.transform.position);
-            yield return Wait(4f);
+            yield return Run(4f);
 
             float d = Flat(knight.transform.position, tree.transform.position);
             Assert.Greater(d, 0.7f, $"Soldier walked into the trunk (centre distance {d:0.00} m).");
@@ -84,7 +85,7 @@ namespace BattleOfAges.PlayModeTests
             Assert.AreEqual(UnitRanks.Strength(UnitRank.Person), villager.GetComponent<CombatUnit>().Strength, 1e-4f);
 
             villager.GetComponent<RtsUnit>().IssueAttackCommand(raider);
-            yield return Wait(8f);
+            yield return Run(8f);
             Assert.Less(raider.CurrentHealth, raider.MaxHealth, "A worker ordered to attack fights instead of working.");
         }
 
@@ -117,7 +118,7 @@ namespace BattleOfAges.PlayModeTests
 
             victim.GetComponent<HealthComponent>().SetCurrentHealth(1);
             Assert.IsTrue(heroObj.GetComponent<CombatUnit>().TryAttack(victim.GetComponent<HealthComponent>()));
-            yield return Wait(0.5f); // the swing lands after its wind-up
+            yield return Run(0.5f); // the swing lands after its wind-up
             Assert.AreEqual(4, hero.Xp, "Killing a warrior is worth 4 XP.");
         }
 
@@ -142,7 +143,7 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsTrue(hero.TryAttack(warriorHp), "The hero swings first...");
             yield return null;
             Assert.IsTrue(warrior.TryAttack(heroHp), "... the warrior reacts a frame later, during the wind-up.");
-            yield return Wait(1f);
+            yield return Run(1f);
             Assert.IsFalse(warriorHp.IsAlive);
             Assert.AreEqual(heroHp.MaxHealth - warrior.AttackDamage, heroHp.CurrentHealth, "Its swing still landed: a trade.");
         }
@@ -164,7 +165,7 @@ namespace BattleOfAges.PlayModeTests
 
             int each = Mathf.RoundToInt(heroObj.GetComponent<CombatUnit>().AttackDamage * GameBalance.MageBoltShare);
             Assert.IsTrue(heroObj.GetComponent<CombatUnit>().TryAttack(weak));
-            yield return Wait(2f);
+            yield return Run(2f);
             Assert.IsFalse(weak.IsAlive, "The first bolt kills the weak target...");
             Assert.AreEqual(10000 - (GameBalance.MageBolts - 1) * each, next.CurrentHealth, "... the other four fly on to the next enemy.");
         }
@@ -199,7 +200,7 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsTrue(mob.IsProvoked);
 
             shooterObj.transform.position = new Vector3(-20f, 0f, 0f); // 50 m: past the usual 29 m leash
-            yield return Wait(2f);
+            yield return Run(2f);
             Assert.AreEqual(shooterObj.GetComponent<HealthComponent>(), mob.CurrentCombatTarget, "A provoked enemy does not give up at the leash.");
         }
 
@@ -223,7 +224,7 @@ namespace BattleOfAges.PlayModeTests
             int damage = heroObj.GetComponent<CombatUnit>().AttackDamage;
             Assert.IsTrue(heroObj.GetComponent<CombatUnit>().TryAttack(target), "10 m is within the mage's range.");
             Assert.AreEqual(target.MaxHealth, target.CurrentHealth, "Bolts take time to fly.");
-            yield return Wait(1.5f);
+            yield return Run(1.5f);
             Assert.AreEqual(target.MaxHealth - 5 * Mathf.RoundToInt(damage * 0.2f), target.CurrentHealth,
                 "Five bolts of 20% each, armour ignored.");
         }
@@ -271,7 +272,7 @@ namespace BattleOfAges.PlayModeTests
             hero.GetComponent<HealthComponent>().TakeDamage(100000);
             Assert.IsTrue(hero.InInterregnum, "with someone left the interregnum runs");
             heir.GetComponent<HealthComponent>().TakeDamage(100000);
-            yield return new WaitForSeconds(1f);
+            yield return Until(() => hero.IsGameOver, 1f);
             Assert.IsTrue(hero.IsGameOver, "the last one fell: lost now, not when the time runs out");
             Assert.IsFalse(hero.InInterregnum);
         }
@@ -362,7 +363,7 @@ namespace BattleOfAges.PlayModeTests
             yield return null;
 
             knight.IssueAttackCommand(raider);
-            yield return Wait(8f);
+            yield return Run(8f);
 
             Assert.Less(raider.CurrentHealth, raider.MaxHealth, "An ordered attack must reach and hurt the target.");
         }
@@ -373,7 +374,7 @@ namespace BattleOfAges.PlayModeTests
             CreateGround();
             CreateKnight(Vector3.zero);
             HealthComponent raider = CreateRaider(new Vector3(8f, 0f, 0f), thinking: true);
-            yield return Wait(6f);
+            yield return Run(6f);
 
             Assert.Less(raider.CurrentHealth, raider.MaxHealth, "Idle soldiers should fight raiders within reach on their own.");
         }
@@ -391,7 +392,7 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsFalse(knight.GetComponent<CharacterController>().enabled, "Corpses must not block the living.");
             Assert.IsFalse(knight.enabled, "A fallen unit no longer moves or fights.");
 
-            yield return Wait(UnitCorpse.SinkAfter + UnitCorpse.SinkDuration + 1f);
+            yield return Run(UnitCorpse.SinkAfter + UnitCorpse.SinkDuration + 1f);
             Assert.IsTrue(knight == null, "The body is removed after it has sunk into the ground.");
         }
 
@@ -421,25 +422,8 @@ namespace BattleOfAges.PlayModeTests
             return mob.GetComponent<HealthComponent>();
         }
 
-        /// <summary>On the real ground surface: a previous test may have left a scene with the world terrain loaded.</summary>
-        private static Vector3 OnGround(Vector3 p) { p.y = RtsUnit.GetTerrainHeight(p); return p; }
-
         private GameObject Track(GameObject go) { spawned.Add(go); return go; }
 
-        private void CreateGround()
-        {
-            GameObject ground = Track(new GameObject("Ground"));
-            BoxCollider box = ground.AddComponent<BoxCollider>();
-            box.center = new Vector3(0f, -0.5f, 0f);
-            box.size = new Vector3(400f, 1f, 400f);
-        }
-
-        private static IEnumerator Wait(float gameSeconds)
-        {
-            float end = Time.time + gameSeconds;
-            while (Time.time < end) yield return null;
-        }
-
-        private static float Flat(Vector3 a, Vector3 b) { a.y = b.y = 0f; return Vector3.Distance(a, b); }
+        private void CreateGround() => GroundBox(400f, spawned: spawned);
     }
 }

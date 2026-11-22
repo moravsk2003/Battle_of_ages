@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using BattleOfAges.Building;
 using BattleOfAges.Combat;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -149,17 +150,7 @@ namespace BattleOfAges.PlayModeTests
             Assert.Less(Mathf.Min(gap.magnitude, gap2.magnitude), 0.5f, "the ring closes");
         }
 
-        private void Ground()
-        {
-            var ground = new GameObject("Ground");
-            BoxCollider box = ground.AddComponent<BoxCollider>();
-            box.center = new Vector3(Far.x, -0.5f, Far.z);
-            box.size = new Vector3(200f, 1f, 200f);
-            spawned.Add(ground);
-        }
-
-        /// <summary>p on the ground (the world of an earlier test may still be loaded: its terrain, not the test box).</summary>
-        private static Vector3 OnGround(Vector3 p) { p.y = RTS.RtsUnit.GetTerrainHeight(p); return p; }
+        private void Ground() => GroundBox(200f, Far, spawned);
 
         /// <summary>A wall from x -2 to 2 and the gate from 2 to 8 (outside +z), on the ground.</summary>
         private IEnumerator WallWithGate()

@@ -47,7 +47,7 @@ namespace BattleOfAges.Utils
         public void Show(List<Item> worn)
         {
             HoldsBow = false;
-            foreach (Item item in worn) if (!item.IsEmpty && item.Type == ItemType.Bow) HoldsBow = true;
+            foreach (Item item in worn) if (!item.IsEmpty && (item.Type == ItemType.Bow || item.Type == ItemType.Crossbow)) HoldsBow = true;
             if (!DrawsGear) return;
             Key.Clear();
             foreach (Item item in worn)
@@ -75,7 +75,7 @@ namespace BattleOfAges.Utils
 
         public void Show(Equipment equipment)
         {
-            HoldsBow = equipment != null && equipment.HasBow;
+            HoldsBow = equipment != null && equipment.HasShooter;
             if (!DrawsGear) return;
             Worn.Clear();
             Key.Clear();

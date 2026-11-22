@@ -251,7 +251,7 @@ namespace BattleOfAges.UI
                                 : hp != null && hp.Class == HeroClass.Archer ? ItemType.Bow
                                 : hp != null && hp.Class == HeroClass.Mage ? ItemType.Staff
                                 : hp != null && hp.Class == HeroClass.Tank ? ItemType.Shield : ItemType.Sword;
-                int lvl = gear != null && !gear[EquipSlot.Weapon].IsEmpty ? Mathf.Clamp(gear[EquipSlot.Weapon].Level, 1, 5) : 5;
+                int lvl = gear != null && !gear[EquipSlot.Weapon].IsEmpty ? Mathf.Clamp(gear[EquipSlot.Weapon].Level, 1, ItemStatCalculator.MAX_LEVEL) : 5;
                 img.sprite = UiTheme.ItemSprite(weapon, lvl);
             }
             else if (rank == UnitRank.General) img.sprite = UiTheme.ItemSprite(ItemType.Helmet, 5);

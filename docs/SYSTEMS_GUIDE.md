@@ -1,7 +1,7 @@
 # Battle of Ages — довідник розробника
 
 > Як додати річ, споруду, модель, роль персонажа, наказ чи мережеве повідомлення так, щоб нічого не загубилось.
-> Що гра робить — [GAME_DESIGN.md](GAME_DESIGN.md), карта коду — [ARCHITECTURE.md](ARCHITECTURE.md). Оновлено 2026-11-15.
+> Що гра робить — [GAME_DESIGN.md](GAME_DESIGN.md), карта коду — [ARCHITECTURE.md](ARCHITECTURE.md), моделі в Blender — [MODELS.md](MODELS.md). Оновлено 2026-11-22.
 > Тут лише точки входу: деталі — у коментарях `///` самих класів.
 
 ## 0. Загальні правила
@@ -65,8 +65,9 @@
 
 - Ролі — `HumanoidModelBuilder.HumanType`; модель будує `RiggedCharacterBuilder.TryCreate` на FBX-ригу
   (`CharacterModelLibrary`): колір ролі (`LookFor`), спорядження злите в меш (`CharacterGear`, `GearMeshBuilder`).
-- **Ліплені ролі** (`RiggedCharacterBuilder.IsSculpted`: лицар, генерал, герой) будує `KnightModelBuilder` за стилем
-  (`KnightStyle`, `GeneralStyle`, `HeroStyle`: сюрко, обробка, щит, плащ, плюмаж, корона). Після змін:
+- **Ліплені ролі** (`RiggedCharacterBuilder.IsSculpted`): лицаря, генерала й героя будує `KnightModelBuilder` за стилем
+  (`KnightStyle`, `GeneralStyle`, `HeroStyle`: сюрко, обробка, щит, плащ, плюмаж, корона); селянина, воїна й розбійника —
+  `PeasantModelBuilder` (спорядження підганяється до їхнього тіла через `CharacterGear.OwnFit`). Після змін:
   `BakeCreatureMeshesTool.Bake` (меші в `Resources/Creatures`, список `index.txt`), потім
   `RebuildCharacterVisualsTool.Rebuild` (герой і персонажі сцени). Лук у руках — інша модель (`RankModel`).
 - Кліпи — `Editor/CharacterClipTool` (`Assets/Characters/*Clips`), огляд — `AnimationReview` (`CAPTURE_ROLES`,
@@ -83,19 +84,19 @@
 - Тест понад 3 с — `[Category("Slow")]`. PlayMode-тести йдуть одне за одним у тому самому світі: ставити об'єкти на
   `RtsUnit.GetTerrainHeight`, після створення й пересування колайдерів — `Physics.SyncTransforms()`.
 - Знімки (`[Explicit]`, `CAPTURE_DIR`): `ObjectCapture`, `ModelCapture`, `KnightCapture` (`CAPTURE_ROLE`), `GearCapture`,
-  `RankCapture`, `AnimalCapture`, `ViewmodelCapture`, `AnimationReview`, `UiCapture`, `MenuCapture`, `GraphicsCapture`,
+  `ImportedModelCapture`, `HallCapture`, `MarkerCapture`, `RankCapture`, `AnimalCapture`, `ViewmodelCapture`, `AnimationReview`, `UiCapture`, `MenuCapture`, `GraphicsCapture`,
   `GpuSkinCapture`. Змінні середовища `CAPTURE_*` чистити між запусками.
-- Заміри: `PerformanceProbe`, `StressTest`, `MassProbe`, `KingdomLoadProbe`, `PaceSim`, `PushProbe`, `BalanceProbe`.
+- Заміри: `PerformanceProbe`, `StressTest`, `MassProbe`, `PathProbe`, `KingdomLoadProbe`, `PaceSim`, `PushProbe`, `BalanceProbe`.
   Порівнювати з базою того самого дня, на вільній відеокарті.
 
 ## 7. Мережа
 
-- Нове повідомлення: номер у кінець констант `NetSession` (`…Message`, зараз до 21), відправка `Send` / `BroadcastText`,
+- Нове повідомлення: номер у кінець констант `NetSession` (`…Message`, зараз до 23), відправка `Send` / `BroadcastText`,
   обробка в перемикачі прийому. Велике (десятки КБ і більше) — каналом `NetChannel.Bulk`, щоб не тримати удари й накази;
   ще краще — слати лише змінене, як `GuestSaveParts`. Що міняє стан гри — через хоста. Не зупиняти сесію всередині `NetLink.Poll`
   (відкласти на після опитування).
 - Перевірка двома процесами — у збірці (`BUILD_DIR` у тимчасову теку): `-netdemo sessionhost|sessionjoin
-  -netdemoport <не 7777> -netdemostep fight|leave|back|knights|duel|lobby` (`Net/NetDemo`).
+  -netdemoport <не 7777> -netdemostep fight|leave|back|knights|duel|lobby|diplomacy` (`Net/NetDemo`).
 - Формат удару, знімка чи повідомлення змінився — гравці різних збірок не зіграють: підняти версію гри, хост відмовляє гравцеві іншої версії (`NetSession.SameVersion`).
 
 ## 8. Випуск

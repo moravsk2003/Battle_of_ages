@@ -8,6 +8,7 @@ using BattleOfAges.Building;
 using BattleOfAges.Combat;
 using BattleOfAges.RTS;
 using BattleOfAges.Utils;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -64,12 +65,6 @@ namespace BattleOfAges.PlayModeTests
             return mob;
         }
 
-        private static IEnumerator Until(System.Func<bool> done, float seconds)
-        {
-            float end = Time.time + seconds;
-            while (Time.time < end && !done()) yield return null;
-        }
-
         [Category("Slow")]
         [UnityTest, Timeout(300000)]
         public IEnumerator EnemyNearTheHall_RaisesTheAlarm_PeopleFightIt_ThenGoBackToWork()
@@ -84,12 +79,8 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsTrue(SettlementAlarm.Active, "an enemy within 40 m of the hall raises the alarm");
             int hits = 0, fighters = 0;
             bandit.Health.OnTakeDamage += d => hits++;
-            float end = Time.time + 30f;
-            while (Time.time < end && (hits == 0 || fighters < 3))
-            {
-                fighters = Mathf.Max(fighters, people.FindAll(p => p != null && p.HasAttackTarget).Count);
-                yield return null;
-            }
+            yield return Until(() => hits > 0 && fighters >= 3, 30f,
+                () => fighters = Mathf.Max(fighters, people.FindAll(p => p != null && p.HasAttackTarget).Count));
             Assert.GreaterOrEqual(fighters, 3, "the people dropped their work and went for the enemy");
             Assert.Greater(hits, 0, "and hit it");
             // (A geared warrior can beat four people with axes, as the ranks go; here it simply falls)

@@ -14,10 +14,12 @@ namespace BattleOfAges.Crafting
         Helmet,   // Шолом
         Gloves,   // Рукавиці
         Boots,    // Чоботи
-        Staff     // Посох (the mage's weapon; added last so saved items keep their numbers)
+        Staff,    // Посох (the mage's weapon; added last so saved items keep their numbers)
+        Backpack, // Рюкзак (in the chest slot instead of armour: a worker carries its level more, GameBalance.CarryBase)
+        Crossbow  // Арбалет (opened by the first world epoch; no levels: GameBalance.CrossbowDamage whoever shoots)
     }
 
-    /// <summary>Where an item is worn. Weapon holds the sword, bow, staff, axe or pickaxe; Armor is the chest piece.</summary>
+    /// <summary>Where an item is worn. Weapon holds the sword, bow, crossbow, staff, axe or pickaxe; Chest the armour or a backpack.</summary>
     public enum EquipSlot { Weapon, Shield, Helmet, Chest, Gloves, Boots }
 
     /// <summary>An item: type + level (0..5; level 0 is the hero's plain starting sword). default(Item) = an empty slot.</summary>
@@ -35,13 +37,24 @@ namespace BattleOfAges.Crafting
         public bool Equals(Item o) => Present == o.Present && (!Present || (Type == o.Type && Level == o.Level));
         public override bool Equals(object o) => o is Item i && Equals(i);
         public override int GetHashCode() => Present ? (int)Type * 16 + Level + 1 : 0;
-        public override string ToString() => IsEmpty ? "—" : ItemTypeNames.Display(Type) + " " + ItemTypeNames.Roman(Level);
+        public override string ToString() => IsEmpty ? "—" : ItemTypeNames.HasLevels(Type) ? ItemTypeNames.Display(Type) + " " + ItemTypeNames.Roman(Level) : ItemTypeNames.Display(Type);
     }
 
     public static class ItemTypeNames
     {
         public static readonly ItemType[] All =
-            { ItemType.Sword, ItemType.Bow, ItemType.Staff, ItemType.Axe, ItemType.Pickaxe, ItemType.Shield, ItemType.Helmet, ItemType.Armor, ItemType.Gloves, ItemType.Boots };
+            { ItemType.Sword, ItemType.Bow, ItemType.Staff, ItemType.Axe, ItemType.Pickaxe, ItemType.Shield, ItemType.Helmet, ItemType.Armor, ItemType.Gloves, ItemType.Boots, ItemType.Backpack, ItemType.Crossbow };
+
+        /// <summary>A crossbow is one item with no levels (it is always made and kept at level I).</summary>
+        public static bool HasLevels(ItemType t) => t != ItemType.Crossbow;
+
+        /// <summary>The workbench can make it now: the crossbow from the first world epoch (§10.4), the rest always.</summary>
+        public static bool Open(ItemType t) => t != ItemType.Crossbow || Combat.CentralEmpire.WorldEpoch >= Combat.GameBalance.CrossbowEpoch;
+
+        /// <summary>The item's name as cards and tips write it: material, type and level (a crossbow just its name).</summary>
+        public static string FullName(ItemType t, int level) => HasLevels(t)
+            ? $"{MaterialName(t, level)} {Display(t).ToLowerInvariant()} {Roman(level)}"
+            : Display(t);
         public static readonly EquipSlot[] Slots =
             { EquipSlot.Weapon, EquipSlot.Shield, EquipSlot.Helmet, EquipSlot.Chest, EquipSlot.Gloves, EquipSlot.Boots };
 
@@ -59,6 +72,8 @@ namespace BattleOfAges.Crafting
                 case ItemType.Shield: return UI.Loc.Pick("Щит", "Shield");
                 case ItemType.Helmet: return UI.Loc.Pick("Шолом", "Helmet");
                 case ItemType.Gloves: return UI.Loc.Pick("Рукавиці", "Gloves");
+                case ItemType.Backpack: return UI.Loc.Pick("Рюкзак", "Backpack");
+                case ItemType.Crossbow: return UI.Loc.Pick("Арбалет", "Crossbow");
                 default: return UI.Loc.Pick("Чоботи", "Boots");
             }
         }
@@ -82,22 +97,24 @@ namespace BattleOfAges.Crafting
             {
                 case ItemType.Shield: return EquipSlot.Shield;
                 case ItemType.Helmet: return EquipSlot.Helmet;
-                case ItemType.Armor: return EquipSlot.Chest;
+                case ItemType.Armor: case ItemType.Backpack: return EquipSlot.Chest;
                 case ItemType.Gloves: return EquipSlot.Gloves;
                 case ItemType.Boots: return EquipSlot.Boots;
                 default: return EquipSlot.Weapon;
             }
         }
 
-        public static string Roman(int level)
-        {
-            switch (level) { case 0: return "0"; case 1: return "I"; case 2: return "II"; case 3: return "III"; case 4: return "IV"; case 5: return "V"; default: return ""; }
-        }
+        private static readonly string[] RomanNumerals =
+            { "0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX" };
+
+        /// <summary>A level (and an ore tier) in Roman numerals, 0 .. XX (the levels world epochs can open); empty above (callers write digits).</summary>
+        public static string Roman(int level) => level >= 0 && level < RomanNumerals.Length ? RomanNumerals[level] : "";
 
         /// <summary>What a level is made of (the look on the model follows it).</summary>
         public static string MaterialName(ItemType t, int level)
         {
-            bool wood = t == ItemType.Bow || t == ItemType.Shield || t == ItemType.Staff;
+            bool wood = t == ItemType.Bow || t == ItemType.Shield || t == ItemType.Staff || t == ItemType.Crossbow;
+            if (t == ItemType.Backpack) return BackpackMaterial(level);
             int lvl = Mathf.Clamp(level, 0, ItemStatCalculator.MAX_LEVEL);
             if (UI.Loc.En)
             {
@@ -108,7 +125,9 @@ namespace BattleOfAges.Crafting
                     case 2: return "Iron";
                     case 3: return "Steel";
                     case 4: return "Blackened Steel";
-                    default: return "Gilded";
+                    case 5: return "Gilded";
+                    case 6: return "Adamantite";
+                    default: return "Runic";
                 }
             }
             string stem;
@@ -119,17 +138,32 @@ namespace BattleOfAges.Crafting
                 case 2: stem = "Залізн"; break;
                 case 3: stem = "Сталев"; break;
                 case 4: stem = "Воронован"; break;
-                default: stem = "Позолочен"; break;
+                case 5: stem = "Позолочен"; break;
+                case 6: stem = "Адамантитов"; break; // level VI: ore V, adamantite (the first new epoch)
+                default: stem = "Рунічн"; break;
             }
             // agrees with the noun: сокира (f), кайло (n), рукавиці / чоботи (pl), the rest (m)
             string ending = t == ItemType.Axe ? "а" : t == ItemType.Pickaxe ? "е" : t == ItemType.Gloves || t == ItemType.Boots ? "і" : "ий";
             return stem + ending;
         }
 
+        /// <summary>A backpack is sewn, not forged: canvas, leather, then leather bound in the level's metal.</summary>
+        private static string BackpackMaterial(int level)
+        {
+            if (UI.Loc.En) return level <= 1 ? "Canvas" : level == 2 ? "Leather" : level == 3 ? "Iron-bound" : level == 4 ? "Steel-bound" : level == 5 ? "Gilded" : level == 6 ? "Adamantite" : "Runic";
+            return level <= 1 ? "Полотняний" : level == 2 ? "Шкіряний" : level == 3 ? "Окутий" : level == 4 ? "Сталевий" : level == 5 ? "Позолочений" : level == 6 ? "Адамантитовий" : "Рунічний";
+        }
+
         /// <summary>One line of what the item gives, for tooltips and recipe cards.</summary>
         public static string Describe(Item item)
         {
             int l = ItemStatCalculator.ClampLevel(item.Level);
+            if (item.Type == ItemType.Backpack)
+                return UI.Loc.Pick($"робітник носить {ItemStatCalculator.CarryCapacity(item)} замість {Combat.GameBalance.CarryBase} (дерево, руда); замість нагрудника",
+                                   $"a worker carries {ItemStatCalculator.CarryCapacity(item)} instead of {Combat.GameBalance.CarryBase} (wood, ore); worn instead of a chestplate");
+            if (item.Type == ItemType.Crossbow)
+                return UI.Loc.Pick($"завжди {Combat.GameBalance.CrossbowDamage} шкоди, хоч би хто стріляв; дальність {ItemStatCalculator.BOW_RANGE:0} м, перезарядка повільна",
+                                   $"always {Combat.GameBalance.CrossbowDamage} damage whoever shoots; range {ItemStatCalculator.BOW_RANGE:0} m, slow to reload");
             if (UI.Loc.En)
             {
                 switch (item.Type)
@@ -167,7 +201,10 @@ namespace BattleOfAges.Crafting
     public static class ItemStatCalculator
     {
         public const int MIN_LEVEL = 1;
-        public const int MAX_LEVEL = 5;
+        /// <summary>The absolute cap of item levels; what can be made now is Combat.CentralEmpire.OpenLevel (V, +1 an epoch).</summary>
+        public const int MAX_LEVEL = 20;
+        /// <summary>The highest level the world's epoch lets anyone make (§10.4).</summary>
+        public static int OpenMaxLevel => Combat.CentralEmpire.OpenLevel;
 
         // Sword: +20% damage per level (+0.20 * level)
         public const float SWORD_BASE_DAMAGE = 25.0f;
@@ -223,6 +260,8 @@ namespace BattleOfAges.Crafting
                 case ItemType.Sword: case ItemType.Armor: baseCost = 3; break;
                 case ItemType.Helmet: case ItemType.Gloves: case ItemType.Boots: baseCost = 2; break;
                 case ItemType.Shield: baseCost = 6; break;
+                case ItemType.Backpack: baseCost = 3; break;
+                case ItemType.Crossbow: return Combat.GameBalance.CrossbowWood;
                 default: baseCost = 5; break; // axe, pickaxe
             }
             return (baseCost + (lvl - 1) * 2) * Combat.GameBalance.WoodPrice; // (wood doubled for everything, GameBalance.WoodPrice)
@@ -239,9 +278,49 @@ namespace BattleOfAges.Crafting
                 case ItemType.Shield: return 2;
                 case ItemType.Armor: return 6;
                 case ItemType.Gloves: case ItemType.Boots: return 4;
+                case ItemType.Backpack: return 2;
+                case ItemType.Crossbow: return Combat.GameBalance.CrossbowOre1; // (and CrossbowOre0 of any tier: Recipe)
                 default: return 3; // axe, pickaxe
             }
         }
+
+        /// <summary>
+        /// What making the item takes: wood, ore pieces of a minimum tier, and for the crossbow a second line of ore
+        /// (author's word 2026-11-22: 5 wood, 3 ore of tier I+, 2 ore of any tier). Pay the higher tier first.
+        /// </summary>
+        public struct Cost { public int Wood, Ore, Tier, Ore2, Tier2; }
+
+        public static Cost Recipe(ItemType type, int level)
+        {
+            if (type == ItemType.Crossbow)
+                return new Cost { Wood = Combat.GameBalance.CrossbowWood, Ore = Combat.GameBalance.CrossbowOre1, Tier = 1, Ore2 = Combat.GameBalance.CrossbowOre0, Tier2 = 0 };
+            return new Cost { Wood = CalculateWoodCost(type, level), Ore = CalculateOreCost(type, level), Tier = CalculateRequiredOreTier(level), Ore2 = 0, Tier2 = 0 };
+        }
+
+        /// <summary>The stock covers the cost (the second line may also be paid with ore left of the first's tier).</summary>
+        public static bool Covers(Resources.ResourceManager rm, Cost c) =>
+            rm == null || (rm.WoodCount >= c.Wood && rm.GetOreCountAtLeast(c.Tier) >= c.Ore
+                           && (c.Ore2 <= 0 || rm.GetOreCountAtLeast(c.Tier2) >= c.Ore2 + (c.Tier2 <= c.Tier ? c.Ore : 0)));
+
+        public static void Pay(Resources.ResourceManager rm, Cost c)
+        {
+            if (rm == null) return;
+            rm.ConsumeResource(Resources.ResourceType.Wood, c.Wood);
+            rm.ConsumeOreAtLeast(c.Tier, c.Ore);
+            if (c.Ore2 > 0) rm.ConsumeOreAtLeast(c.Tier2, c.Ore2);
+        }
+
+        public static void Refund(Resources.ResourceManager rm, Cost c)
+        {
+            if (rm == null) return;
+            rm.AddResource(Resources.ResourceType.Wood, c.Wood);
+            rm.AddOre(c.Tier, c.Ore);
+            if (c.Ore2 > 0) rm.AddOre(c.Tier2, c.Ore2);
+        }
+
+        /// <summary>Wood or ore a worker carries per trip: GameBalance.CarryBase, a backpack its level more.</summary>
+        public static int CarryCapacity(Item chest) =>
+            Combat.GameBalance.CarryBase + (!chest.IsEmpty && chest.Type == ItemType.Backpack ? Mathf.Max(1, chest.Level) : 0);
 
         /// <summary>A bow costs 1.5 swords, a staff 2 (GameBalance.BowCostFactor / StaffCostFactor).</summary>
         private static bool PricedAsSword(ItemType type, out float factor)
@@ -280,6 +359,7 @@ namespace BattleOfAges.Crafting
             {
                 case ItemType.Sword: return 0.85f;
                 case ItemType.Bow: return 1.7f; // twice as slow as a sword for everyone (docs/GAME_DESIGN.md §8.1)
+                case ItemType.Crossbow: return Combat.GameBalance.CrossbowCooldown; // twice the bow's: slow to reload
                 case ItemType.Gloves: return 1f - 0.03f * l;
                 default: return 1f;
             }

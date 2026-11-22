@@ -8,6 +8,7 @@ using BattleOfAges.Combat;
 using BattleOfAges.Resources;
 using BattleOfAges.RTS;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -79,12 +80,7 @@ namespace BattleOfAges.PlayModeTests
             yield return null;
             unit.IssueMoveCommand(to);
             bool routed = false;
-            float end = Time.time + 20f;
-            while (Time.time < end && unit.HasMoveTarget)
-            {
-                routed |= unit.LocalRoute.Active;
-                yield return null;
-            }
+            yield return Until(() => !unit.HasMoveTarget, 20f, () => routed |= unit.LocalRoute.Active);
             Vector3 p = unit.transform.position;
             Assert.Less(new Vector2(p.x - to.x, p.z - to.z).magnitude, 1.5f, $"it got there (stands at {p - gap} from the gap)");
             Assert.IsTrue(routed, "by a way round");

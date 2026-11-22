@@ -9,6 +9,7 @@ using BattleOfAges.Combat;
 using BattleOfAges.Net;
 using BattleOfAges.RTS;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -220,8 +221,7 @@ namespace BattleOfAges.PlayModeTests
             u.QueueMove(second);
             Assert.AreEqual(1, u.WaypointsLeft);
             Time.timeScale = 4f;
-            float end = Time.time + 10f;
-            while (Time.time < end && (u.HasMoveTarget || u.WaypointsLeft > 0)) yield return null;
+            yield return Until(() => !u.HasMoveTarget && u.WaypointsLeft == 0, 10f);
             Vector3 left = u.transform.position - second;
             left.y = 0f;
             Assert.Less(left.magnitude, 1.5f, "at the last of them");
@@ -246,11 +246,9 @@ namespace BattleOfAges.PlayModeTests
             u.IssueAttackMove(goal);
             Assert.IsTrue(u.AttackMoving);
             Time.timeScale = 4f;
-            float end = Time.time + 25f;
-            while (Time.time < end && enemy.Health.IsAlive) yield return null;
+            yield return Until(() => !enemy.Health.IsAlive, 25f);
             Assert.IsFalse(enemy.Health.IsAlive, $"it turned on the enemy by its road: at {u.transform.position - enemy.transform.position} from it, marching {u.AttackMoving}, target {u.HasAttackTarget}, moving {u.HasMoveTarget}, enemy health {enemy.Health.CurrentHealth}/{enemy.Health.MaxHealth}, team {enemy.Combat.Team}, damage {u.GetComponent<CombatUnit>().AttackDamage}, range {u.GetComponent<CombatUnit>().AttackRange}, in the grid nearby {UnitSpatialGrid.FindNearestEnemy(enemy.transform.position, 5f, UnitSpatialGrid.TeamPlayer)}");
-            end = Time.time + 15f;
-            while (Time.time < end && u.HasMoveTarget) yield return null;
+            yield return Until(() => !u.HasMoveTarget, 15f);
             Vector3 left = u.transform.position - goal;
             left.y = 0f;
             Assert.Less(left.magnitude, 2f, "and went on to where it was going, not back");

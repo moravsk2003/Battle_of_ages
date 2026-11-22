@@ -19,6 +19,8 @@ namespace BattleOfAges.Player
 
         /// <summary>The worn weapon is a bow: it is in the left fist (no shield), the right hand draws.</summary>
         public bool HoldsBow { get; private set; }
+        /// <summary>The worn weapon is a crossbow: two hands on it (no shield), shot from the shoulder.</summary>
+        public bool HoldsCrossbow { get; private set; }
         private static readonly Dictionary<string, Mesh> Cache = new Dictionary<string, Mesh>();
 
         public void Bind(Equipment equipment)
@@ -62,15 +64,16 @@ namespace BattleOfAges.Player
             Item w = gear != null ? gear[EquipSlot.Weapon] : Item.None;
             Item s = gear != null ? gear[EquipSlot.Shield] : Item.None;
             HoldsBow = !w.IsEmpty && w.Type == ItemType.Bow;
+            HoldsCrossbow = !w.IsEmpty && w.Type == ItemType.Crossbow;
             if (weapon != null)
             {
-                weapon.sharedMesh = w.IsEmpty || HoldsBow ? null : Get("W" + (int)w.Type + ":" + w.Level, () => ViewmodelArmsBuilder.BuildWeapon(w.Type, w.Level));
+                weapon.sharedMesh = w.IsEmpty || HoldsBow ? null : Get("W" + (int)w.Type + ":" + w.Level, () => w.Type == ItemType.Crossbow ? ViewmodelCrossbow.Build() : ViewmodelArmsBuilder.BuildWeapon(w.Type, w.Level));
                 weapon.GetComponent<MeshRenderer>().enabled = !w.IsEmpty && !HoldsBow;
             }
             if (shield != null)
             {
                 shield.sharedMesh = s.IsEmpty ? null : Get("S" + s.Level, () => ViewmodelArmsBuilder.BuildShield(s.Level));
-                shield.GetComponent<MeshRenderer>().enabled = !s.IsEmpty && !HoldsBow; // the bow needs the left hand
+                shield.GetComponent<MeshRenderer>().enabled = !s.IsEmpty && !HoldsBow && !HoldsCrossbow; // the bow (and the crossbow) needs the left hand
             }
             if (bow != null)
             {

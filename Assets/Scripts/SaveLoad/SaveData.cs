@@ -45,6 +45,8 @@ namespace BattleOfAges.SaveLoad
         public WorldSave World = new WorldSave();
         public List<ArtifactSave> Pickups = new List<ArtifactSave>(); // artifacts and shards on the ground
         public int WorldEpoch;
+        public int EmpireConquests;      // kingdoms the empire of now has destroyed (§9.1.1: 20% opens an epoch)
+        public bool EpochByConquest;     // ... and they opened its epoch already
         public List<KingdomState> KingdomStates = new List<KingdomState>(); // NPC kings (§12), near and far
         public List<KingdomSave> Kingdoms = new List<KingdomSave>(); // the same in a save of version 1: read, no longer written
         public bool KingdomsFounded;  // false in saves from before the NPC kings: they are founded on load

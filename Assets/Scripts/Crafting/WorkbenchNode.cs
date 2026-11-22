@@ -194,21 +194,14 @@ namespace BattleOfAges.Crafting
                 rm.AddOre(task.SmeltTier, task.SmeltCount * Combat.GameBalance.SmeltRatio);
                 rm.AddResource(ResourceType.Wood, task.SmeltCount * Combat.GameBalance.SmeltWood(task.SmeltTier + 1));
             }
-            else if (rm != null)
-            {
-                rm.AddResource(ResourceType.Wood, ItemStatCalculator.CalculateWoodCost(task.Type, task.Level));
-                rm.AddOre(ItemStatCalculator.CalculateRequiredOreTier(task.Level), ItemStatCalculator.CalculateOreCost(task.Type, task.Level));
-            }
+            else if (rm != null) ItemStatCalculator.Refund(rm, ItemStatCalculator.Recipe(task.Type, task.Level));
             return true;
         }
 
         /// <summary>Whether the stock covers the item (wood, and ore of the required tier or better).</summary>
         public static bool CanAfford(ItemType type, int level)
         {
-            ResourceManager rm = ResourceManager.Instance;
-            if (rm == null) return true;
-            return rm.WoodCount >= ItemStatCalculator.CalculateWoodCost(type, level)
-                && rm.GetOreCountAtLeast(ItemStatCalculator.CalculateRequiredOreTier(level)) >= ItemStatCalculator.CalculateOreCost(type, level);
+            return ItemTypeNames.Open(type) && ItemStatCalculator.Covers(ResourceManager.Instance, ItemStatCalculator.Recipe(type, ItemTypeNames.HasLevels(type) ? level : 1));
         }
 
         /// <summary>Two places in front of the bench and two behind it (the sides have the vise and the anvil).</summary>
@@ -249,23 +242,25 @@ namespace BattleOfAges.Crafting
 
         public bool TryEnqueueItem(ItemType type, int level)
         {
-            int woodCost = ItemStatCalculator.CalculateWoodCost(type, level);
-            int oreCost = ItemStatCalculator.CalculateOreCost(type, level);
-            int oreTier = ItemStatCalculator.CalculateRequiredOreTier(level);
-
-            ResourceManager rm = ResourceManager.Instance;
-            if (rm != null)
+            if (!ItemTypeNames.HasLevels(type)) level = 1; // the crossbow: one item, no levels
+            if (!ItemTypeNames.Open(type))
             {
-                if (rm.WoodCount < woodCost || rm.GetOreCountAtLeast(oreTier) < oreCost)
-                {
-                    Debug.Log($"[Workbench] Недостатньо ресурсів для створення {type} Lvl {level}! Потрібно: {woodCost} Дерева, {oreCost} руди рів. {oreTier}+.");
-                    return false;
-                }
-
-                rm.ConsumeResource(ResourceType.Wood, woodCost);
-                rm.ConsumeOreAtLeast(oreTier, oreCost);
+                Debug.Log($"[Workbench] {type}: opens with the first world epoch");
+                return false;
             }
-
+            if (level > ItemStatCalculator.OpenMaxLevel)
+            {
+                Debug.Log($"[Workbench] {type} Lvl {level}: {Combat.CentralEmpire.ShutReason(level)}");
+                return false;
+            }
+            ItemStatCalculator.Cost cost = ItemStatCalculator.Recipe(type, level);
+            ResourceManager rm = ResourceManager.Instance;
+            if (!ItemStatCalculator.Covers(rm, cost))
+            {
+                Debug.Log($"[Workbench] Недостатньо ресурсів для створення {type} Lvl {level}! Потрібно: {cost.Wood} Дерева, {cost.Ore} руди рів. {cost.Tier}+" + (cost.Ore2 > 0 ? $", {cost.Ore2} руди рів. {cost.Tier2}+." : "."));
+                return false;
+            }
+            ItemStatCalculator.Pay(rm, cost);
             craftingQueue.EnqueueItem(type, level);
             return true;
         }

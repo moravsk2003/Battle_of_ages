@@ -130,6 +130,7 @@ namespace BattleOfAges.Net
             float feet = heroBody != null ? Hero.transform.TransformPoint(heroBody.center).y - heroBody.height * 0.5f * Hero.transform.lossyScale.y : p.y;
             row.Team = LiftByte(feet - RtsUnit.GetTerrainHeight(p));
             if (heroCombat != null && (heroCombat.AttacksStarted & 1) != 0) row.Rank |= SwingBit;
+            row.Rank |= PackOf(heroWorn, row.Rank);
             bool same = row.X == heroLast.X && row.Z == heroLast.Z && row.Yaw == heroLast.Yaw && row.Health == heroLast.Health && row.Rank == heroLast.Rank && row.Team == heroLast.Team;
             if (same && now - heroSentAt < RefreshSeconds) return false;
             row.Gear = GearOf(heroWorn);
@@ -142,12 +143,33 @@ namespace BattleOfAges.Net
         public const byte MobLook = 16, AnimalLook = 64;
         /// <summary>The Rank byte's top bit: flips with each swing the unit begins, so that a swing shows on the other machines.</summary>
         public const byte SwingBit = 128;
+        /// <summary>
+        /// A person's Rank byte (below MobLook: ranks 0..3 take two bits) with this set: what is on its chest is a backpack,
+        /// not armour (the Gear byte has one bit for the chest and no room for more). Rows stay 11 bytes.
+        /// </summary>
+        public const byte PackBit = 8;
+
+        /// <summary>PackBit when a person wears a backpack (rank: the Rank byte so far; animals and camp raiders wear none).</summary>
+        public static byte PackOf(Equipment worn, byte rank)
+        {
+            if (worn == null || (rank & ~SwingBit) >= MobLook) return 0;
+            Item chest = worn[EquipSlot.Chest];
+            return !chest.IsEmpty && chest.Type == ItemType.Backpack ? PackBit : (byte)0;
+        }
+
+        /// <summary>Takes PackBit out of a person's Rank byte (SwingBit already out): whether it wears a backpack.</summary>
+        public static bool TakePack(ref UnitRow row)
+        {
+            if (row.Rank >= MobLook || (row.Rank & PackBit) == 0) return false;
+            row.Rank = (byte)(row.Rank & ~PackBit);
+            return true;
+        }
         /// <summary>A gone row's Yaw: it fell in battle (else it only left, a far army folding up).</summary>
         public const byte FellYaw = 1;
 
         // The Gear byte: the weapon in the low three bits, then a bit for each other slot
         private const int WeaponMask = 7, ShieldBit = 8, HelmetBit = 16, ChestBit = 32, GlovesBit = 64, BootsBit = 128;
-        private static readonly ItemType[] Weapons = { ItemType.Sword, ItemType.Bow, ItemType.Staff, ItemType.Axe, ItemType.Pickaxe };
+        private static readonly ItemType[] Weapons = { ItemType.Sword, ItemType.Bow, ItemType.Staff, ItemType.Axe, ItemType.Pickaxe, ItemType.Crossbow };
         /// <summary>A level for what is shown: the level changes the stats, which stay with the owner.</summary>
         private const int ShownLevel = 1;
 
@@ -167,14 +189,14 @@ namespace BattleOfAges.Net
         }
 
         /// <summary>The same byte read: the pieces to show.</summary>
-        public static void ReadGear(byte gear, bool withHelmet, List<Item> into)
+        public static void ReadGear(byte gear, bool withHelmet, List<Item> into, bool backpack = false)
         {
             into.Clear();
             int weapon = gear & WeaponMask;
             if (weapon > 0 && weapon <= Weapons.Length) into.Add(new Item(Weapons[weapon - 1], ShownLevel));
             if ((gear & ShieldBit) != 0) into.Add(new Item(ItemType.Shield, ShownLevel));
             if ((gear & HelmetBit) != 0 || withHelmet) into.Add(new Item(ItemType.Helmet, ShownLevel));
-            if ((gear & ChestBit) != 0) into.Add(new Item(ItemType.Armor, ShownLevel));
+            if ((gear & ChestBit) != 0) into.Add(new Item(backpack ? ItemType.Backpack : ItemType.Armor, ShownLevel));
             if ((gear & GlovesBit) != 0) into.Add(new Item(ItemType.Gloves, ShownLevel));
             if ((gear & BootsBit) != 0) into.Add(new Item(ItemType.Boots, ShownLevel));
         }
@@ -227,7 +249,7 @@ namespace BattleOfAges.Net
             k.X = x; k.Z = z; k.Yaw = yaw; k.Health = health; k.Swing = swing; k.SentAt = now; k.GoneLeft = GoneRepeats;
             k.Hp = hp;
             k.Gear = GearOf(k.Worn);
-            row = new UnitRow { Id = (ushort)id, X = x, Z = z, Yaw = yaw, Health = health, Rank = (byte)(k.Rank | swing), Team = k.Team, Gear = k.Gear };
+            row = new UnitRow { Id = (ushort)id, X = x, Z = z, Yaw = yaw, Health = health, Rank = (byte)(k.Rank | swing | PackOf(k.Worn, k.Rank)), Team = k.Team, Gear = k.Gear };
             return true;
         }
 
@@ -313,6 +335,7 @@ namespace BattleOfAges.Net
             public Vector3 From, To;
             public float FromAt, ToAt, FromYaw, ToYaw, LastHeard;
             public byte Rank, Team, Health, Gear, Swing;
+            public bool Pack; // a backpack on its chest (UnitSnapshotWriter.PackBit)
             public RemoteBody Mark;
             public CharacterAnimationDriver Driver;
             public int GridId = -1;
@@ -370,7 +393,8 @@ namespace BattleOfAges.Net
             int key = Key(owner, row.Id);
             byte swing = (byte)(row.Rank & UnitSnapshotWriter.SwingBit);
             row.Rank &= unchecked((byte)~UnitSnapshotWriter.SwingBit);
-            UnitRow raw = row; // (a hero's lift still in it, for its spawn)
+            UnitRow raw = row; // (a hero's lift and its backpack still in it, for its spawn)
+            bool pack = UnitSnapshotWriter.TakePack(ref row);
             float lift = LiftOf(ref row);
             if (row.Health == 0)
             {
@@ -388,9 +412,10 @@ namespace BattleOfAges.Net
                     b.Swing = swing;
                     if (b.Driver != null) b.Driver.PlaySwing();
                 }
-                if (row.Gear != b.Gear)
+                if (row.Gear != b.Gear || pack != b.Pack)
                 {
                     b.Gear = row.Gear;
+                    b.Pack = pack;
                     Wear(b, row.Id);
                 }
             }
@@ -427,11 +452,12 @@ namespace BattleOfAges.Net
         private void Spawn(int key, UnitRow row)
         {
             // Each a root of its own: a thousand moving children of one parent all go through one hierarchy
+            bool pack = UnitSnapshotWriter.TakePack(ref row);
             float lift = LiftOf(ref row);
             var go = new GameObject("Remote_" + row.Id);
             go.transform.SetPositionAndRotation(PlaceOf(row, lift), Quaternion.Euler(0f, row.Yaw / 255f * 360f, 0f));
             if (WithModels) DressBody(go, row);
-            var b = new Body { Root = go.transform, Rank = row.Rank, Team = row.Team, Health = row.Health, Gear = row.Gear, LastHeard = Time.time };
+            var b = new Body { Root = go.transform, Rank = row.Rank, Team = row.Team, Health = row.Health, Gear = row.Gear, Pack = pack, LastHeard = Time.time };
             b.Driver = go.GetComponentInChildren<CharacterAnimationDriver>();
             int who = key >> 16;
             int rank = row.Rank < UnitSnapshotWriter.MobLook ? Mathf.Clamp(row.Rank, 0, GameBalance.RankHealth.Length - 1) : 1;
@@ -456,7 +482,7 @@ namespace BattleOfAges.Net
         {
             CharacterGear gear = b.Root != null ? b.Root.GetComponentInChildren<CharacterGear>() : null;
             if (gear == null) return;
-            UnitSnapshotWriter.ReadGear(b.Gear, id == UnitSnapshotWriter.HeroId, worn);
+            UnitSnapshotWriter.ReadGear(b.Gear, id == UnitSnapshotWriter.HeroId, worn, b.Pack);
             gear.Show(worn);
             if (!gear.WrongSculpt) return;
             // A knight took a bow (or put it down): his sculpt holds the other weapon

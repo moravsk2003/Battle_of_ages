@@ -382,6 +382,144 @@ namespace BattleOfAges.Tests
             Assert.Less(b.Subjects.Count, 40, "some at work fell");
         }
 
+        [Test]
+        public void TwoNpcKings_ExchangeEnvoys_BuildEmbassies_SignPactAndAlliance_AndBreakWhenSoured()
+        {
+            NpcKingdom k1 = NpcKingdom.Found(Vector3.zero, "K1", 4, 200);
+            NpcKingdom k2 = NpcKingdom.Found(new Vector3(2000f, 0f, 0f), "K2", 4, 200);
+            k1.Economy.Ore = 50f;
+            k2.Economy.Ore = 50f;
+            DiplomacyRelation rel = Diplomacy.Relation(k1.Team, k2.Team, true);
+            rel.RulersMet = true; // deterministic starting attitude = 0
+
+            // Envoys between NPCs sign Embassies and build them automatically
+            for (int h = 0; h < 200 && !rel.Embassies; h++)
+            {
+                WorldClock.GameHours += 1.0;
+                Diplomacy.Tick();
+            }
+            Assert.IsTrue(rel.Embassies, "NPC kings should exchange embassies on their own");
+            Assert.IsNotNull(Diplomacy.EmbassyOf(k1.Team, k2.Team));
+            Assert.IsNotNull(Diplomacy.EmbassyOf(k2.Team, k1.Team));
+
+            // Once embassies stand and warm relations, kings sign Pact, and with goodwill an Alliance
+            WorldClock.GameHours += GameBalance.EmbassyBuildHours + 10 * 24.0;
+            for (int h = 0; h < 200 && !Diplomacy.InPact(k1.Team, k2.Team); h++)
+            {
+                WorldClock.GameHours += 1.0;
+                Diplomacy.Tick();
+            }
+            Assert.IsTrue(Diplomacy.InPact(k1.Team, k2.Team), "NPC kings should sign a pact as relations grow");
+
+            Diplomacy.AddOpinion(k1.Team, k2.Team, OpinionReason.Peace, 30f, 1000f);
+            Diplomacy.AddOpinion(k2.Team, k1.Team, OpinionReason.Peace, 30f, 1000f);
+            for (int h = 0; h < 200 && !Diplomacy.Allied(k1.Team, k2.Team); h++)
+            {
+                WorldClock.GameHours += 1.0;
+                Diplomacy.Tick();
+            }
+            Assert.IsTrue(Diplomacy.Allied(k1.Team, k2.Team), "friendly NPC kings should form an alliance");
+
+            // Soured attitude breaks alliance and then embassies
+            Diplomacy.AddOpinion(k1.Team, k2.Team, OpinionReason.Raided, -100f, 200f);
+            Diplomacy.AddOpinion(k1.Team, k2.Team, OpinionReason.BrokenTreaty, -50f, 200f);
+            WorldClock.GameHours += 1.0;
+            Diplomacy.Tick();
+            Assert.IsFalse(Diplomacy.Allied(k1.Team, k2.Team), "soured king breaks the alliance");
+            WorldClock.GameHours += 1.0;
+            Diplomacy.Tick();
+            Assert.IsFalse(rel.Embassies, "deeply soured king closes the embassies");
+
+            // War peace with payment between NPCs
+            Diplomacy.Reset(neutral: true);
+            DiplomacyRelation warRel = Diplomacy.Relation(k1.Team, k2.Team, true);
+            warRel.RulersMet = true;
+            Diplomacy.Declare(k1.Team, k2.Team, Stance.War);
+            k1.Economy.Wood = 200f; k1.Economy.Ore = 50f;
+            float k2OreBefore = k2.Economy.Ore;
+            Diplomacy.AddOpinion(k1.Team, k2.Team, OpinionReason.Peace, 80f, 200f); // k1 wants peace strongly
+            Diplomacy.AddOpinion(k2.Team, k1.Team, OpinionReason.Peace, 15f, 200f); // k2 needs a payment to accept (+20 from 50 wood + 10 ore)
+            Assert.LessOrEqual(Diplomacy.Acceptance(k2.Team, k1.Team, OfferKind.Peace, 0, 0), 0);
+            Assert.Greater(Diplomacy.Acceptance(k2.Team, k1.Team, OfferKind.PeaceWithPayment, GameBalance.DiploPaymentWood, GameBalance.DiploPaymentOre), 0);
+
+            float oldChance = GameBalance.DiploAiOfferChancePerHour;
+            GameBalance.DiploAiOfferChancePerHour = 1f;
+            try
+            {
+                for (int h = 0; h < 250 && Diplomacy.StanceOf(k1.Team, k2.Team) != Stance.Peace; h++)
+                {
+                    WorldClock.GameHours += 1.0;
+                    Diplomacy.Tick();
+                }
+            }
+            finally { GameBalance.DiploAiOfferChancePerHour = oldChance; }
+            Assert.AreEqual(Stance.Peace, Diplomacy.StanceOf(k1.Team, k2.Team), "NPC king buys peace with payment");
+            Assert.AreEqual(k2OreBefore + GameBalance.DiploPaymentOre, k2.Economy.Ore, 1e-3f);
+        }
+
+        [Test]
+        public void RealKingdoms_CanStartWeakeningAgainstEachOther_AndCooldownStopsLoop()
+        {
+            NpcKingdom k1 = NpcKingdom.Found(Vector3.zero, "K1", 6, 10);
+            NpcKingdom k2 = NpcKingdom.Found(new Vector3(400f, 0f, 0f), "K2", 6, 10);
+            for (int i = 0; i < 6; i++)
+            {
+                k1.AddSubject(UnitRank.Warrior, k1.Spot(), withModel: false);
+                k2.AddSubject(UnitRank.Warrior, k2.Spot(), withModel: false);
+            }
+            UnitSpatialGrid.Refresh();
+            Diplomacy.AddOpinion(k1.Team, k2.Team, OpinionReason.Raided, -25f, 500f);
+
+            Assert.IsTrue(k1.ConsiderRaid(), "real kingdom starts weakening despite enemy king at home");
+            Assert.AreEqual(Stance.Weakening, Diplomacy.StanceOf(k1.Team, k2.Team));
+            Assert.IsTrue(k1.RaidIsWeakening);
+            k1.EndRaid(retreat: false);
+
+            for (int i = 1; i < GameBalance.DiploWeakeningRaids; i++) Diplomacy.CountRaid(k1.Team, k2.Team);
+            WorldClock.GameHours += 1.0;
+            Diplomacy.Tick();
+            Assert.AreEqual(Stance.Peace, Diplomacy.StanceOf(k1.Team, k2.Team), "weakening ends after max raids");
+            Assert.IsNull(Diplomacy.AiStance(k1.Team, k2.Team, 100f, 100f, false), "cooldown stops immediate re-weakening");
+
+            WorldClock.GameHours += GameBalance.DiploWeakeningCooldownHours + 1.0;
+            Assert.AreEqual(Stance.Weakening, Diplomacy.AiStance(k1.Team, k2.Team, 100f, 100f, false), "after cooldown can weaken again if still angry");
+        }
+
+        [Test]
+        public void Rulers_RollPersonalAffinity_AndSuccessionRerollsIt()
+        {
+            Random.InitState(42);
+            NpcKingdom k1 = NpcKingdom.Found(Vector3.zero, "K1", 2, 10);
+            NpcKingdom k2 = NpcKingdom.Found(new Vector3(2000f, 0f, 0f), "K2", 2, 10);
+            WorldClock.GameHours += 1.0;
+            Diplomacy.Tick();
+
+            DiplomacyRelation rel = Diplomacy.Relation(k1.Team, k2.Team);
+            Assert.IsNotNull(rel);
+            Assert.IsTrue(rel.RulersMet);
+            int rulerOps = 0;
+            foreach (DiplomacyOpinion o in Diplomacy.State.Opinions)
+                if (o.Reason == (int)OpinionReason.RulerSympathy || o.Reason == (int)OpinionReason.RulerAntipathy)
+                {
+                    rulerOps++;
+                    Assert.AreEqual(0f, o.FadeHours, "ruler affinity lasts while the king lives");
+                }
+            Assert.Greater(rulerOps, 0, "rulers should roll personal affinity");
+
+            WorldClock.GameHours += 500.0;
+            Diplomacy.Tick();
+            int afterWait = 0;
+            foreach (DiplomacyOpinion o in Diplomacy.State.Opinions)
+                if (o.Reason == (int)OpinionReason.RulerSympathy || o.Reason == (int)OpinionReason.RulerAntipathy) afterWait++;
+            Assert.AreEqual(rulerOps, afterWait, "ruler affinity does not fade over time");
+
+            Random.InitState(99);
+            int oldA = Diplomacy.Attitude(k1.Team, k2.Team), oldB = Diplomacy.Attitude(k2.Team, k1.Team);
+            Diplomacy.OnNewRuler(k1.Team);
+            Assert.IsTrue(rel.RulersMet, "new ruler re-rolls against neighbors");
+            Assert.IsTrue(Diplomacy.Attitude(k1.Team, k2.Team) != oldA || Diplomacy.Attitude(k2.Team, k1.Team) != oldB, "succession changes personal ruler affinity");
+        }
+
         private static KingdomState Far(string name, Vector3 at, int team, int warriors, int people)
         {
             var s = new KingdomState { Name = name, Home = at, Hall = 2, HallHealth = GameBalance.TownHallHealth[2], HasKing = true, Team = team };

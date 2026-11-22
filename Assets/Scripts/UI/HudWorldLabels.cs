@@ -462,7 +462,9 @@ namespace BattleOfAges.UI
                 s += "\n" + TipText.Dim(Loc.Pick("З рівня IV будинки поселення стають кам'яними.",
                                                  "Level IV upgrades settlement houses to stone."));
             if (hall.Level >= TownHall.MaxLevel)
-                s += "\n" + TipText.Good(Loc.Pick("Найвищий рівень ратуші.", "Maximum Town Hall level."));
+                s += "\n" + (hall.Level < TownHall.TopLevel
+                    ? TipText.Dim(CentralEmpire.ShutReason(hall.Level + 1) + ".")
+                    : TipText.Good(Loc.Pick("Найвищий рівень ратуші.", "Maximum Town Hall level.")));
             return s;
         }
 

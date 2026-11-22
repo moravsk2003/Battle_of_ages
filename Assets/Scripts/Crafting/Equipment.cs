@@ -68,19 +68,26 @@ namespace BattleOfAges.Crafting
         public int MaxHealth { get { EnsureBase(); return Mathf.RoundToInt(baseHealth * HealthFactor() * (Modifier != null ? Modifier.HealthFactor : 1f)); } }
         /// <summary>Strength in effect: the base, times what the hero's class gives (the archer's bow doubles it).</summary>
         public float EffectiveStrength { get { EnsureBase(); return baseDamage * (Modifier != null ? Modifier.StrengthFactor(HasBow) : 1f); } }
-        public int Damage => Mathf.Max(1, Mathf.RoundToInt(EffectiveStrength * (Modifier != null ? Modifier.WeaponMultiplier(DamageFactor()) : DamageFactor())));
+        /// <summary>Damage of a blow: strength x weapon; a crossbow's bolt always GameBalance.CrossbowDamage, whoever shoots (author's word 2026-11-22).</summary>
+        public int Damage => HasCrossbow ? Combat.GameBalance.CrossbowDamage
+            : Mathf.Max(1, Mathf.RoundToInt(EffectiveStrength * (Modifier != null ? Modifier.WeaponMultiplier(DamageFactor()) : DamageFactor())));
         public float Cooldown { get { EnsureBase(); return baseCooldown * CooldownFactor() * (Modifier != null ? Modifier.CooldownFactor(HasBow) : 1f); } }
         public float Range
         {
             get
             {
                 EnsureBase();
-                float range = HasBow ? Mathf.Max(baseRange, ItemStatCalculator.BOW_RANGE) : baseRange;
+                float range = HasBow || HasCrossbow ? Mathf.Max(baseRange, ItemStatCalculator.BOW_RANGE) : baseRange;
                 return Modifier != null ? Modifier.Range(range, HasBow, EffectiveStrength) : range;
             }
         }
 
         public bool HasBow => !this[EquipSlot.Weapon].IsEmpty && this[EquipSlot.Weapon].Type == ItemType.Bow;
+        public bool HasCrossbow => !this[EquipSlot.Weapon].IsEmpty && this[EquipSlot.Weapon].Type == ItemType.Crossbow;
+        /// <summary>A bow or a crossbow: shoots, held and drawn like a bow.</summary>
+        public bool HasShooter => HasBow || HasCrossbow;
+        /// <summary>Wood or ore its wearer carries per trip (GameBalance.CarryBase, a backpack its level more).</summary>
+        public int CarryCapacity => ItemStatCalculator.CarryCapacity(this[EquipSlot.Chest]);
         public bool HasStaff => !this[EquipSlot.Weapon].IsEmpty && this[EquipSlot.Weapon].Type == ItemType.Staff;
         /// <summary>A hero's class changes what the gear gives (none on ordinary units).</summary>
         private IStatModifier Modifier { get { Resolve(); return modifier; } }
@@ -147,7 +154,7 @@ namespace BattleOfAges.Crafting
             baseDamage = Mathf.Max(1f, (combat != null ? combat.AttackDamage : baseDamage) / DamageFactor());
             baseCooldown = (combat != null ? combat.AttackCooldown : baseCooldown) / CooldownFactor();
             baseRange = combat != null ? combat.AttackRange : baseRange;
-            if (this[EquipSlot.Weapon].Type == ItemType.Bow && !this[EquipSlot.Weapon].IsEmpty) baseRange = Mathf.Min(baseRange, 3f);
+            if (HasShooter) baseRange = Mathf.Min(baseRange, 3f);
             Apply();
         }
 

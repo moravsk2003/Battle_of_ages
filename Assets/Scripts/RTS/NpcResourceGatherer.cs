@@ -60,9 +60,26 @@ namespace BattleOfAges.RTS
         private MineNode targetMine;
         private MineNode assignedMine;
 
+        // One load for everything (author's word, 2026-11-22): wood and ore of any tiers together, up to Capacity
         private int carriedWood = 0;
-        private int carriedOreTier = -1;
+        private readonly int[] carriedOre = new int[OreTierHelper.MAX_TIERS];
         private int carriedOreAmount = 0;
+
+        /// <summary>Wood or ore this worker carries per trip: GameBalance.CarryBase, a backpack its level more.</summary>
+        public int Capacity => Gear != null ? Gear.CarryCapacity : GameBalance.CarryBase;
+        /// <summary>What it carries now, wood and ore together.</summary>
+        public int Carried => carriedWood + carriedOreAmount;
+        private int Room => Mathf.Max(0, Capacity - Carried);
+
+        private void CarryOre(int tier, int amount)
+        {
+            if (amount <= 0) return;
+            carriedOre[Mathf.Clamp(tier, 0, carriedOre.Length - 1)] += amount;
+            carriedOreAmount += amount;
+        }
+
+        /// <summary>A worker picks up another pebble this near after one, while it has room (then the load goes in).</summary>
+        private const float PebbleChainRadius = 15f;
 
         private float harvestTimer = 0f;
         private float workSoundTimer; // the axe's next blow, the twigs' next snap
@@ -417,7 +434,7 @@ namespace BattleOfAges.RTS
         }
 
         /// <summary>Has wood or ore in hand (on its way to the chest): the job distribution leaves it be.</summary>
-        public bool IsCarrying => carriedWood > 0 || carriedOreAmount > 0;
+        public bool IsCarrying => Carried > 0;
         public ResourceNodeTree TargetTree => targetTree;
 
         /// <summary>
@@ -562,6 +579,7 @@ namespace BattleOfAges.RTS
             if (!soldier && !held.IsEmpty && Crafting.GearDispenser.IsTool(held.Type) && held.Type != wanted && !Gear.IsLocked(Crafting.EquipSlot.Weapon))
                 Crafting.Armory.Instance.UnequipToStore(Gear, Crafting.EquipSlot.Weapon);
             if (wanted.HasValue) Crafting.GearDispenser.GiveTool(Gear, wanted.Value);
+            if (!soldier && assignedBench == null && assignedSite == null) Crafting.GearDispenser.GiveBackpack(Gear); // a carrier takes a backpack
         }
 
         /// <summary>How often a worker sees to its tool (seconds).</summary>
@@ -735,7 +753,7 @@ namespace BattleOfAges.RTS
         private void HandleFindingResourceState()
         {
             if (!IsWorking) return; // a soldier waits for orders
-            if (carriedWood > 0 || carriedOreAmount > 0) { currentState = GathererState.DeliveringToChest; return; } // a load from before a fight goes in first
+            if (Carried > 0) { currentState = GathererState.DeliveringToChest; return; } // a load from before a fight goes in first
             searchTimer += Time.deltaTime;
             if (searchTimer < 0.8f) return; // Stagger searches across frames
             searchTimer = 0f;
@@ -933,12 +951,15 @@ namespace BattleOfAges.RTS
 
             if (sqrDst <= 3.0f * 3.0f)
             {
-                // Arrived at Mine output: pick up ore from buffer
-                int takenOre = targetMine.TakeOre(GameBalance.HaulerCarry, out int takenTier);
-                if (takenOre > 0)
+                // Arrived at Mine output: as much ore as it has room for, the rarest tiers first
+                while (Room > 0)
                 {
-                    carriedOreAmount = takenOre;
-                    carriedOreTier = takenTier; // mines yield tiers 0..2 like pebbles
+                    int taken = targetMine.TakeOre(Room, out int takenTier);
+                    if (taken <= 0) break;
+                    CarryOre(takenTier, taken);
+                }
+                if (Carried > 0)
+                {
                     currentState = GathererState.DeliveringToChest;
                 }
                 else
@@ -956,13 +977,24 @@ namespace BattleOfAges.RTS
         {
             if (targetPebble != null)
             {
-                if (!targetPebble.IsPickedUp)
-                {
-                    carriedOreTier = targetPebble.PickupPebble();
-                    carriedOreAmount = 1;
-                }
+                if (!targetPebble.IsPickedUp) CarryOre(targetPebble.PickupPebble(), 1);
+                if (targetPebble.TargetedBy == this) targetPebble.TargetedBy = null;
                 targetPebble = null;
-                currentState = GathererState.DeliveringToChest;
+                // Room for more: the next pebble near here first, then the whole load goes in
+                OrePebbleNode next = null;
+                if (Room > 0)
+                {
+                    FindNearest(true, false, false, true, out next, out _, out float dist);
+                    if (next != null && dist > PebbleChainRadius) next = null;
+                }
+                if (next != null)
+                {
+                    targetPebble = next;
+                    next.TargetedBy = this;
+                    currentState = GathererState.MovingToResource;
+                    if (rtsUnit != null) rtsUnit.IssueMoveCommand(next.transform.position);
+                }
+                else currentState = GathererState.DeliveringToChest;
             }
             else if (targetTree != null)
             {
@@ -991,11 +1023,19 @@ namespace BattleOfAges.RTS
                     else targetTree.ChopWoodProgress(Time.deltaTime * axe);
                 }
 
+                // 2 wood every 2.5 s as before, but it stays at the tree until the load is full (or the tree is done)
                 if (harvestTimer >= 2.5f)
                 {
-                    carriedWood = 2;
-                    targetTree = null;
-                    currentState = GathererState.DeliveringToChest;
+                    harvestTimer -= 2.5f;
+                    carriedWood += Mathf.Min(2, Room);
+                    bool done = targetTree.CurrentState == TreeState.Depleted
+                                || (currentDirective == GatherDirective.WoodGatherBranchesOnly && targetTree.CurrentState != TreeState.WholeTree);
+                    if (Room <= 0 || done)
+                    {
+                        targetTree = null;
+                        harvestTimer = 0f;
+                        currentState = GathererState.DeliveringToChest;
+                    }
                 }
             }
             else
@@ -1027,11 +1067,12 @@ namespace BattleOfAges.RTS
                         carriedWood = 0;
                     }
 
-                    if (carriedOreAmount > 0 && carriedOreTier >= 0)
+                    if (carriedOreAmount > 0)
                     {
-                        ResourceManager.Instance.For(chestPos).AddOre(carriedOreTier, carriedOreAmount);
+                        var stock = ResourceManager.Instance.For(chestPos);
+                        for (int t = 0; t < carriedOre.Length; t++)
+                            if (carriedOre[t] > 0) { stock.AddOre(t, carriedOre[t]); carriedOre[t] = 0; }
                         carriedOreAmount = 0;
-                        carriedOreTier = -1;
                     }
                 }
 

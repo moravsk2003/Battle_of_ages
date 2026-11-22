@@ -145,7 +145,7 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsFalse(unit.IsSelected, "sent to work, it is let go");
             Assert.AreEqual(0, commander.SelectedUnits.Count);
             float start = (worker.transform.position - siteAt).magnitude;
-            yield return new WaitForSeconds(2f);
+            yield return TestKit.Until(() => (worker.transform.position - siteAt).magnitude < start - 2f, 2f);
             Assert.Less((worker.transform.position - siteAt).magnitude, start - 2f, "and it walks to the site straight away");
         }
     }

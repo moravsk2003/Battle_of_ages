@@ -188,6 +188,8 @@ namespace BattleOfAges.SaveLoad
                 foreach (ArtifactPickup p in ArtifactPickup.Active)
                     d.Pickups.Add(new ArtifactSave { Type = (int)p.Type, Shard = p.IsShard, Position = p.transform.position, OwnedByPlayer = p.Owner != null });
                 d.WorldEpoch = CentralEmpire.WorldEpoch;
+                d.EmpireConquests = CentralEmpire.Conquests;
+                d.EpochByConquest = CentralEmpire.EpochByConquest;
                 d.WallLevel = Fortifications.Level;
                 d.TargetPriorities = TargetPriorities.SaveJson();
                 d.Diplomacy = AI.Diplomacy.SaveJson();
@@ -562,6 +564,8 @@ namespace BattleOfAges.SaveLoad
                                                    d.Player.PierceLevel, d.Player.Meteor, d.Player.CriticalHit);
                 player.GetComponent<HeroArtifacts>()?.Restore(d.Player.Artifacts, d.Player.Shards, d.Player.StartArtifactChosen);
                 CentralEmpire.WorldEpoch = d.WorldEpoch;
+                CentralEmpire.Conquests = d.EmpireConquests;
+                CentralEmpire.EpochByConquest = d.EpochByConquest;
                 Fortifications.Level = d.WallLevel;
                 TargetPriorities.LoadJson(d.TargetPriorities);
                 AI.Diplomacy.LoadJson(d.Diplomacy);

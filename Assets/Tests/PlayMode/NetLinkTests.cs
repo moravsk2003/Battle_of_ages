@@ -22,16 +22,7 @@ namespace BattleOfAges.PlayModeTests
             client = host = null;
         }
 
-        private IEnumerator Until(System.Func<bool> done, float seconds = 5f)
-        {
-            float end = Time.realtimeSinceStartup + seconds;
-            while (!done() && Time.realtimeSinceStartup < end)
-            {
-                host?.Poll();
-                client?.Poll();
-                yield return null;
-            }
-        }
+        private IEnumerator Until(System.Func<bool> done, float seconds = 5f) => TestKit.UntilReal(done, seconds, () => { host?.Poll(); client?.Poll(); });
 
         private IEnumerator Connect()
         {

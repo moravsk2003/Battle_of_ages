@@ -108,8 +108,28 @@ namespace BattleOfAges.UI
 
         public void SetSelectedLevel(int level)
         {
-            selectedLevel = Mathf.Clamp(level, 1, 5);
+            selectedLevel = Mathf.Clamp(level, 1, ItemStatCalculator.OpenMaxLevel);
             RefreshAll();
+        }
+
+        private RectTransform tabPanel;
+
+        /// <summary>One tab per level the world's epoch opens (V at the start, one more each epoch), shared across the 800 px row.</summary>
+        private void BuildLevelTabs()
+        {
+            if (tabPanel == null) return;
+            int n = ItemStatCalculator.OpenMaxLevel;
+            if (levelTabs.Count == n) return;
+            foreach (Button b in levelTabs) if (b != null) Destroy(b.gameObject);
+            levelTabs.Clear();
+            float step = 800f / n;
+            for (int l = 1; l <= n; l++)
+            {
+                int lv = l;
+                string text = n <= 6 ? "Рівень " + ItemTypeNames.Roman(l) : ItemTypeNames.Roman(l);
+                levelTabs.Add(UiTheme.TextButton(tabPanel, "Level" + l, text, new Vector2(0f, 1f), new Vector2(24f + (l - 1) * step, -146f), new Vector2(step - 8f, 42f), () => SetSelectedLevel(lv), 18));
+            }
+            if (selectedLevel > n) selectedLevel = n;
         }
 
         // ------------------------------------------------------------------ refresh
@@ -117,26 +137,31 @@ namespace BattleOfAges.UI
         private void RefreshAll()
         {
             if (bench == null) bench = WorkbenchNode.Instance;
+            BuildLevelTabs();
             for (int i = 0; i < levelTabs.Count; i++)
                 levelTabs[i].GetComponent<Image>().color = i + 1 == selectedLevel ? Color.Lerp(Color.white, UiTheme.LevelColor(i + 1), 0.65f) : new Color(0.75f, 0.72f, 0.68f);
 
             foreach (var c in cards)
             {
-                Item item = new Item(c.type, selectedLevel);
-                c.icon.sprite = UiTheme.ItemSprite(c.type, selectedLevel);
-                c.name.text = $"{ItemTypeNames.MaterialName(c.type, selectedLevel)} {ItemTypeNames.Display(c.type).ToLowerInvariant()} {ItemTypeNames.Roman(selectedLevel)}";
-                c.name.color = UiTheme.LevelColor(selectedLevel);
+                bool open = ItemTypeNames.Open(c.type); // the crossbow from the first world epoch
+                GameObject card = c.craft.transform.parent.gameObject;
+                if (card.activeSelf != open) card.SetActive(open);
+                if (!open) continue;
+                int level = LevelFor(c.type);
+                Item item = new Item(c.type, level);
+                c.icon.sprite = UiTheme.ItemSprite(c.type, level);
+                c.name.text = ItemTypeNames.FullName(c.type, level);
+                c.name.color = UiTheme.LevelColor(ItemTypeNames.HasLevels(c.type) ? level : 6);
                 c.desc.text = ItemTypeNames.Describe(item);
-                int wood = ItemStatCalculator.CalculateWoodCost(c.type, selectedLevel), ore = ItemStatCalculator.CalculateOreCost(c.type, selectedLevel);
-                int tier = ItemStatCalculator.CalculateRequiredOreTier(selectedLevel);
+                ItemStatCalculator.Cost cost = ItemStatCalculator.Recipe(c.type, level);
                 ResourceManager rm = ResourceManager.Instance;
-                bool woodOk = rm == null || rm.WoodCount >= wood, oreOk = rm == null || rm.GetOreCountAtLeast(tier) >= ore;
-                string tierText = tier == 0
-                    ? Loc.Pick("руда", "ore")
-                    : Loc.Pick($"руда {ItemTypeNames.Roman(tier)}+", $"ore {ItemTypeNames.Roman(tier)}+");
+                bool woodOk = rm == null || rm.WoodCount >= cost.Wood;
+                bool oreOk = ItemStatCalculator.Covers(rm, new ItemStatCalculator.Cost { Ore = cost.Ore, Tier = cost.Tier, Ore2 = cost.Ore2, Tier2 = cost.Tier2 });
+                string oreText = OreText(cost.Tier, cost.Ore) + (cost.Ore2 > 0 ? " + " + OreText(cost.Tier2, cost.Ore2) : "");
+                float time = ItemStatCalculator.CalculateCraftTime(c.type, level);
                 c.cost.text = Loc.Pick(
-                    $"<color={(woodOk ? "#E8DFCB" : "#DB5242")}>дерево {wood}</color>  ·  <color={(oreOk ? "#E8DFCB" : "#DB5242")}>{tierText} ×{ore}</color>  ·  {ItemStatCalculator.CalculateCraftTime(c.type, selectedLevel):0.#} с",
-                    $"<color={(woodOk ? "#E8DFCB" : "#DB5242")}>wood {wood}</color>  ·  <color={(oreOk ? "#E8DFCB" : "#DB5242")}>{tierText} ×{ore}</color>  ·  {ItemStatCalculator.CalculateCraftTime(c.type, selectedLevel):0.#} s");
+                    $"<color={(woodOk ? "#E8DFCB" : "#DB5242")}>дерево {cost.Wood}</color>  ·  <color={(oreOk ? "#E8DFCB" : "#DB5242")}>{oreText}</color>  ·  {time:0.#} с",
+                    $"<color={(woodOk ? "#E8DFCB" : "#DB5242")}>wood {cost.Wood}</color>  ·  <color={(oreOk ? "#E8DFCB" : "#DB5242")}>{oreText}</color>  ·  {time:0.#} s");
                 c.craft.interactable = woodOk && oreOk && bench != null;
             }
 
@@ -276,7 +301,7 @@ namespace BattleOfAges.UI
         {
             if (bench == null) bench = WorkbenchNode.Instance;
             if (bench == null) return;
-            Net.CommandBus.Submit(new Net.CraftCommand { Bench = Net.WorldEntity.IdOf(bench).Value, Item = type, Level = selectedLevel });
+            Net.CommandBus.Submit(new Net.CraftCommand { Bench = Net.WorldEntity.IdOf(bench).Value, Item = type, Level = LevelFor(type) });
             RefreshAll();
         }
 
@@ -341,12 +366,9 @@ namespace BattleOfAges.UI
             RectTransform warn = UiTheme.Rect(panel, "Warning", new Vector2(0f, 1f), new Vector2(24f, -112f), new Vector2(800f, 26f));
             warningText = UiTheme.Label(warn, "Text", "Без робітника верстак стоїть — покличте когось", 16, TextAnchor.MiddleLeft, UiTheme.Bad);
 
-            // Level tabs + recipe cards
-            for (int l = 1; l <= 5; l++)
-            {
-                int lv = l;
-                levelTabs.Add(UiTheme.TextButton(panel, "Level" + l, "Рівень " + ItemTypeNames.Roman(l), new Vector2(0f, 1f), new Vector2(24f + (l - 1) * 160f, -146f), new Vector2(152f, 42f), () => SetSelectedLevel(lv), 18));
-            }
+            // Level tabs (as many as the world's epoch opens, BuildLevelTabs) + recipe cards
+            tabPanel = panel;
+            BuildLevelTabs();
             RectTransform recipes = UiTheme.Rect(panel, "Recipes", new Vector2(0f, 1f), new Vector2(24f, -198f), new Vector2(800f, 680f));
             for (int i = 0; i < ItemTypeNames.All.Length; i++) Card(recipes, ItemTypeNames.All[i], i);
 
@@ -430,17 +452,25 @@ namespace BattleOfAges.UI
         }
 
         /// <summary>The recipe at the chosen level: what it gives, what it costs and takes, and how it compares with the hero's piece.</summary>
+        /// <summary>The level a card makes: the chosen tab, or I for an item with no levels (the crossbow).</summary>
+        private int LevelFor(ItemType type) => ItemTypeNames.HasLevels(type) ? selectedLevel : 1;
+
+        private static string OreText(int tier, int count) => tier == 0
+            ? Loc.Pick($"руда ×{count}", $"ore ×{count}")
+            : Loc.Pick($"руда {ItemTypeNames.Roman(tier)}+ ×{count}", $"ore {ItemTypeNames.Roman(tier)}+ ×{count}");
+
         private string RecipeTip(ItemType type)
         {
-            Item item = new Item(type, selectedLevel);
-            int tier = ItemStatCalculator.CalculateRequiredOreTier(selectedLevel);
-            string s = TipText.Title($"{ItemTypeNames.MaterialName(type, selectedLevel)} {ItemTypeNames.Display(type).ToLowerInvariant()} {ItemTypeNames.Roman(selectedLevel)}", UiTheme.LevelColor(selectedLevel))
+            int level = LevelFor(type);
+            Item item = new Item(type, level);
+            ItemStatCalculator.Cost cost = ItemStatCalculator.Recipe(type, level);
+            string s = TipText.Title(ItemTypeNames.FullName(type, level), UiTheme.LevelColor(ItemTypeNames.HasLevels(type) ? level : 6))
                      + "\n" + ItemTypeNames.Describe(item)
                      + Loc.Pick(
-                         $"\nДеревина {ItemStatCalculator.CalculateWoodCost(type, selectedLevel)}, руда {(tier == 0 ? "будь-якого рівня" : ItemTypeNames.Roman(tier) + " і вище")} ×{ItemStatCalculator.CalculateOreCost(type, selectedLevel)}"
-                         + $"\nЧас {ItemStatCalculator.CalculateCraftTime(type, selectedLevel):0.#} с з одним робітником; більше робітників — швидше",
-                         $"\nWood {ItemStatCalculator.CalculateWoodCost(type, selectedLevel)}, ore {(tier == 0 ? "any tier" : ItemTypeNames.Roman(tier) + "+")} ×{ItemStatCalculator.CalculateOreCost(type, selectedLevel)}"
-                         + $"\nTime {ItemStatCalculator.CalculateCraftTime(type, selectedLevel):0.#} s with one worker; more workers craft faster");
+                         $"\nДеревина {cost.Wood}, {OreText(cost.Tier, cost.Ore)}" + (cost.Ore2 > 0 ? ", " + OreText(cost.Tier2, cost.Ore2) : "") + " (вищий рівень руди теж іде)"
+                         + $"\nЧас {ItemStatCalculator.CalculateCraftTime(type, level):0.#} с з одним робітником; більше робітників — швидше",
+                         $"\nWood {cost.Wood}, {OreText(cost.Tier, cost.Ore)}" + (cost.Ore2 > 0 ? ", " + OreText(cost.Tier2, cost.Ore2) : "") + " (higher ore tiers count too)"
+                         + $"\nTime {ItemStatCalculator.CalculateCraftTime(type, level):0.#} s with one worker; more workers craft faster");
             int stored = 0;
             foreach (Item it in Armory.Instance.Items) if (it.Equals(item)) stored++;
             if (stored > 0) s += "\n" + TipText.Dim(Loc.Pick($"На складі вже є: {stored}", $"Already in armory: {stored}"));

@@ -1,7 +1,8 @@
 # Battle of Ages — архітектура коду
 
 > Що гра робить і чому — у [GAME_DESIGN.md](GAME_DESIGN.md) (джерело правди). Цей файл — карта коду: де що лежить, як
-> частини знаходять одна одну, правила, яких тримаємося. Оновлено 2026-11-15. Як додати нове — [SYSTEMS_GUIDE.md](SYSTEMS_GUIDE.md).
+> частини знаходять одна одну, правила, яких тримаємося. Оновлено 2026-11-22. Як додати нове — [SYSTEMS_GUIDE.md](SYSTEMS_GUIDE.md),
+> моделі — [MODELS.md](MODELS.md).
 >
 > Unity 6 (`6000.3.6f1`), URP, C# 9. Збірки: `BattleOfAges.Runtime` (`Assets/Scripts`), редакторські інструменти
 > (`Assets/Editor`), тести `BattleOfAges.Tests` (EditMode) і PlayMode (`Assets/Tests`).
@@ -10,21 +11,21 @@
 
 | Папка | Що там |
 |---|---|
-| `AI` | вороги й звірі: `AIBaseController` (стани), `HostileMobAI` (бандити, облоги, драбини), `NpcKingdom` / `HostileSettlementLeader` (королі-ШІ, набіги), `PeacefulAnimalAI`; далекий світ даними — `KingdomRealm`, `FarWorld`, `KingdomEconomy`, `AbstractBattle`; рух усіх ШІ — `CrowdSim` (§4.1) |
-| `RTS` | свої юніти: `RtsUnit` (рух, бій, повідець, стіни), `NpcResourceGatherer` (робота), `RtsUnitCommander` (виділення, накази), `SettlementAlarm`, реєстри `UnitRegistry` / `WorkerRegistry` / `UnitSpatialGrid` |
-| `Combat` | `HealthComponent`, `CombatUnit`, ранги й прокачка (`UnitProgress`, `HeroProgress`, `HeroSkills`, `HeroClass`), артефакти, `WorldClock`, **`GameBalance`** — усі числа балансу |
-| `Building` | будівлі (`BuildingNode`, `TownHall`, `MineNode`), стіни (`WallSegment`, `WallBarriers`, `SiegeLadder`, `WallWalk`, `Fortifications`), `BuildingPlacementSystem`, `BuildGhost` |
+| `AI` | вороги й звірі: `AIBaseController` (стани), `HostileMobAI` (бандити, облоги, драбини), `NpcKingdom` / `HostileSettlementLeader` (королі-ШІ, набіги), `PeacefulAnimalAI`; дипломатія — `Diplomacy`, `EnvoyUnit` (посли), `EmbassyBuilding` (посольства); далекий світ даними — `KingdomRealm`, `FarWorld`, `KingdomEconomy`, `AbstractBattle`; рух усіх ШІ — `CrowdSim` (§4.1) |
+| `RTS` | свої юніти: `RtsUnit` (рух, бій, повідець, стіни), `LocalPaths` / `LocalRoute` (шлях в обхід перешкод), `NpcResourceGatherer` (робота), `RtsUnitCommander` (виділення, накази), `SettlementAlarm`, реєстри `UnitRegistry` / `WorkerRegistry` / `UnitSpatialGrid` |
+| `Combat` | `HealthComponent`, `CombatUnit`, `TargetPriorities` (ціна й пріоритети цілей), ранги й прокачка (`UnitProgress`, `HeroProgress`, `HeroSkills`, `HeroClass`), артефакти, `CentralEmpire` (імперія й епохи світу), `WorldClock`, **`GameBalance`** — усі числа балансу |
+| `Building` | будівлі (`BuildingNode`, `TownHall`, `MineNode`, `MilitaryHqNode` — військовий штаб, `ReceptionHallNode` — прийомний зал), стіни (`WallSegment`, `WallBarriers`, `SiegeLadder`, `WallWalk`, `Fortifications`), `BuildingPlacementSystem`, `BuildGhost` |
 | `Resources` | дерева, камінці руди, скриня, `ResourceManager` (склад), `ResourceGrid` (дерева й камінці по клітинках) |
 | `Crafting` | речі, `Equipment` (6 слотів), `Armory` (спільний склад), верстак і черга крафту |
 | `World` | скінченний світ шматками (`InfiniteWorldManager`, `ProceduralBiomeChunk`, `WorldSettings`), груба карта й стоянки (`CoarseWorldMap`, `StartSites`), озера, трава, далекий рельєф, зони (`ZoneMap`), пул дерев і каміння (`EnvironmentPoolManager`) |
-| `Player` | гравець від першої особи: рух, бій, збір, руки й зброя в кадрі |
+| `Player` | гравець від першої особи: рух, бій, збір, руки й зброя в кадрі (`ViewmodelPass`) |
 | `Managers` | `GameContext`, `GameModeManager` (перша особа / мапа), налаштування (`SettingsManager`, `DisplaySettings`, `GraphicsQuality`) |
 | `Input` | `UniversalInput` (стара й нова система вводу), `KeybindsManager` (перепризначення клавіш) |
 | `SaveLoad` | `SaveSystem` (слоти, F5/F9), `WorldPersistence` (зміни світу), `WorldState` (стан королівств, армій, героїв даними), `CampaignSetup` |
 | `Net` | мережа (§6.2) |
 | `Camera` | `RtsMapCameraController` (ортографічна камера мапи) |
 | `UI` | §5 |
-| `Utils` | будівники моделей (`MeshKit`, SDF-істоти, персонажі на ригу, ліплені лицар / генерал / герой — `KnightModelBuilder`), GPU-скінінг далеких (`GpuSkinnedCharacter`, `GpuSkinBake`), `FootIK`, допоміжне |
+| `Utils` | будівники моделей (`MeshKit`, SDF-істоти, персонажі на ригу, ліплені лицар / генерал / герой — `KnightModelBuilder`, селянин / воїн / розбійник — `PeasantModelBuilder`, імпорт моделей із Blender — `ImportedModel`, `ImportedModelConverter`), GPU-скінінг і малювання далеких (`GpuSkinnedCharacter`, `GpuSkinBake`, `CrowdDraw`), `FootIK`, допоміжне |
 
 ## 2. Як частини знаходять одна одну
 
@@ -160,11 +161,11 @@
   будівники (`Rect`, `Child`, `Label`, `TextButton`, `PanelImage`, `Divider`, `AddButton`), `CreateCanvas` (полотно з
   масштабом інтерфейсу). Нове вікно будується цими будівниками.
 - **HUD:** `StrategyHud` (полотно, панель ресурсів, підказка режиму, кнопки на мапі) збирає частини: `HudFirstPerson`,
-  `HudMinimap`, `HudWorldLabels`, `HudToasts`, `Advisor`, `CombatFeedback`. Повідомлення — `StrategyHud.Notify`.
+  `HudMinimap`, `HudWorldLabels`, `HudUnitMarkers` (шеврони своїх і чужих від першої особи, Alt), `HudToasts`, `Advisor`, `CombatFeedback`. Повідомлення — `StrategyHud.Notify`.
 - **Підказки:** `Tooltip.Set(go, text)` / `TipText` (заголовок, приглушене, клавіша, порівняння статів).
 - **Рух і звук:** `PopIn` (вікно з'являється), `ButtonFx` (кнопка відгукується; додає `UiTheme.AddButton`). Звук:
   `UiSound` (інтерфейс), `GameSound` (світ і бій), `GameMusic`, `Ambience`.
-- **Окремі вікна:** `HeroUI`, `EquipmentUI`, `WorkbenchUI`, `WorldMapUI`, `LobbyUI` (мережеве лобі), `NetPauseUI`
+- **Окремі вікна:** `HeroUI` (H), `EquipmentUI` (C), `WorkbenchUI`, `WorldMapUI` (N), `DiplomacyUI` (J), `EnvoyOfferUI` (розмова з послом у залі), `PriorityEditorUI` (військовий штаб), `LobbyUI` (мережеве лобі), `NetPauseUI`
   (пауза для всіх, F6), `DevEditorUI` (редактор тестувальника, F8, лише одиночна гра), `HelpUI` (F1).
 - **Вікна носять тему від побудови.** Меню паузи зі сцени й інвентар, зібрані частково без теми, один раз оформлюють
   себе самі (`UiTheme.RestyleTree` на собі); загального проходу по всіх полотнах (`UiRestyler`) більше немає. `UiBoot`
@@ -175,18 +176,23 @@
 
 - **EditMode** (`Assets/Tests/EditMode`) — правила й формули; **PlayMode** — поведінка в сцені. Нова система — з тестами
   обох видів.
+- **Помічники PlayMode — `TestKit`** (`Assets/Tests/PlayMode/TestKit.cs`, `using static BattleOfAges.PlayModeTests.TestKit;`):
+  `Until(умова, ігрові секунди, дія кадру?)` і `UntilReal(…)` за справжнім годинником (мережа) замість власних циклів
+  `while (Time.time < end …)`; `Run(секунди)` — просто дати грі йти; `OnGround`, `Flat`, `GroundBox`, `DestroyAll`. Очікування
+  не падає саме: воно зупиняється на межі часу, а що не так — каже `Assert` після нього. Чекати, доки щось станеться, а не
+  фіксовану паузу, якщо тест не перевіряє саме час (вікно удару, затримку підказки, «не зробив за N с»).
 - **Запуск у batch** (лише один batch Unity одночасно, проєкт закритий у редакторі): `tools\run_tests.ps1` — скорочений прогін, усі
   правила й PlayMode без тестів `[Category("Slow")]`; це звичайний запуск, у тому числі перед випуском. `-Full` — усе, лише на прохання автора; `-Filter X` — лише потрібні.
   Тест, що йде понад 3 секунди, позначаємо `Slow`, крім кількох головних для перевірки гри (збереження, новий світ, сцена без помилок).
 - **Інструменти перегляду** (Explicit, PlayMode): `UiCapture`, `MenuCapture`, `ObjectCapture`, `ModelCapture`, `KnightCapture`,
-  `RankCapture`, `AnimalCapture`, `GearCapture`, `GraphicsCapture`, `GpuSkinCapture`, `ViewmodelCapture`, `AnimationReview` — знімки в
-  `CAPTURE_DIR`; заміри — `PerformanceProbe`, `StressTest`, `MassProbe`, `KingdomLoadProbe`, `GrassProbe`, `BalanceProbe`, `PaceSim`,
+  `RankCapture`, `AnimalCapture`, `GearCapture`, `ImportedModelCapture`, `HallCapture`, `MarkerCapture`, `GraphicsCapture`, `GpuSkinCapture`, `ViewmodelCapture`, `AnimationReview` — знімки в
+  `CAPTURE_DIR`; заміри — `PerformanceProbe`, `StressTest`, `MassProbe`, `PathProbe`, `KingdomLoadProbe`, `GrassProbe`, `BalanceProbe`, `PaceSim`,
   `PushProbe`. Разові інструменти, що вже дали відповідь, видаляємо: їх легко написати знову.
-- Редакторські інструменти (`Assets/Editor`): запікання ліплених моделей (`BakeCreatureMeshesTool`), персонажі сцени
+- Редакторські інструменти (`Assets/Editor`): запікання ліплених моделей (`BakeCreatureMeshesTool`), імпорт моделей із Blender (`BlenderMeshImportTool`), персонажі сцени
   (`RebuildCharacterVisualsTool`), пропи й дерева сцени (`RebuildScenePropsTool`, `RebuildSceneTreesTool`), руки від першої
   особи (`SetupFpsViewmodelTool`), кліпи (`CharacterClipTool`), головне меню, збірки (`BuildGameTool`).
 
-## 6.1 Поселення, зони, абстрактний шар (M5, M6)
+## 6.1 Поселення, зони, абстрактний шар (M5, M6, M7a)
 
 - **Склади:** `SettlementStock` на кожну ратушу (`TownHall.Stock`). `ResourceManager` сам віддає склад поселення на екрані (`Viewed`), а робота на місці йде через `For(place)`.
 - **Належність:** усе належить до найближчої ратуші (`TownHall.Nearest`), людей рахує `People`.
@@ -194,10 +200,12 @@
 - **Зони:** `ZoneMap` (клітинки 8 м), `ZonePainter` (пензель), `ZoneToolbar` (кнопки мапи), `ZoneGrower` (ставить ділянки), `ConstructionSite` (будують робітники), `WorkPlace` (поле,
   лісопилка), `Caravans` (між поселеннями).
 - **Люди:** `SettlementLabor` (хто де працює, межі районів), вікно `NpcGatherCommandUI`, панель будівлі `SelectedBuildingUI`, снос `BuildingDemolition`; накази через `LaborCommand`, `DemolishCommand`.
-- **Рух:** `GroundMotor` (рельєф, озера, стіни, `Footprints` будівель, `SolidProps`: стовбури, валуни й руда); `GameBalance.WalkerSeparation`, `StandingSeparation`, `PressBeforeBypass`.
+- **Рух:** `GroundMotor` (рельєф, озера, стіни, `Footprints` будівель, `SolidProps`: стовбури, валуни й руда); `LocalPaths` (`LocalRoute` — A* в обхід перешкод); `GameBalance.WalkerSeparation`, `StandingSeparation`, `PressBeforeBypass`.
+- **Вибір цілі й штаб:** `Combat/TargetPriorities` (ціна цілі за відстанню, скупченням, силою й типом, таблиця «ранг × зброя»), будівля `MilitaryHqNode`, вікно `PriorityEditorUI`.
+- **Дипломатія (0.4.0):** `AI/Diplomacy` (стани мир / ослаблення / війна, підстави, розклад стосунків, угоди), `ReceptionHallNode` (прийомний зал), `EnvoyUnit` (посли), `EmbassyBuilding` (посольства), вікна `DiplomacyUI` (J) та `EnvoyOfferUI`.
 - **Абстрактний шар:** `KingdomRealm` (далекі королівства даними), `KingdomEconomy`, `AbstractBattle` / `UnitStats` (бій цифрами). Після зміни бойового балансу зіграти заново
   `AbstractBattleCalibration.PlayTheBattles`.
-- **Імперія:** `NpcKingdom.IsEmpire` у кожній кампанії, `CentralEmpire.Active` лише коли її тримає гравець.
+- **Імперія й епохи світу:** `NpcKingdom.IsEmpire` у кожній кампанії, `CentralEmpire.Active` лише коли її тримає гравець; падіння імператора піднімає `CentralEmpire.WorldEpoch` (відкриває рівні VI+).
 
 Заміри: `PaceSim` (темп зі справжнього старту; `SIM_ZONES`: що дає кожна зона), `PushProbe`.
 
@@ -206,7 +214,7 @@
 - **Транспорт:** `NetLink` на Unity Transport (`DefaultPort` 7777): надійний канал (повідомлення шматками по 16 КБ), швидкий
   і `Bulk` — окрема надійна лінія для великого (сейв гостя), шматками по 4 КБ у темпі 12,8 КБ/с, що не затримує надійний.
   Шматки одного повідомлення не перемежовуються з іншими в межах лінії: велике, що має не заважати, — лише в `Bulk`.
-- **Сесія:** `NetSession` (partial: `NetPause.cs`) — один на гру, хост або гість. Повідомлення — байт виду (`…Message`, 2–21) і
+- **Сесія:** `NetSession` (partial: `NetPause.cs`, `NetDiplomacy.cs`) — один на гру, хост або гість. Повідомлення — байт виду (`…Message`, 2–23) і
   текст JSON або байти; обробка після `NetLink.Poll`, зупиняти сесію всередині опитування не можна. Хост перевіряє версію
   (`SameVersion`), видає номер і стоянку (`SiteFor`), тримає сейви гостей (`GuestBook`).
 - **Лобі:** `NetLobby` / `LobbyHost` (місця, клас, артефакт, готовність, повернення за токеном), вікно `LobbyUI`.
@@ -214,7 +222,7 @@
 - **Юніти:** кожен рахує своє (авторитет клієнта, §14.2). `UnitSnapshotWriter` шле змінені юніти 10 разів на секунду,
   `RemoteUnits` показує чужі тіла (`RemoteBody`) з інтерполяцією; удар по чужому тілу летить власникові (`SendHit`),
   убивство повертається нападникові (`SendKill`).
-- **Спільний світ:** `Net/SharedWorld.cs` (`LifeClaims` — чиї табори й тварини, `GuestBook` — записи гостей) і `WorldPersistence`: дерева, табори, тварини, зони, час через хоста.
+- **Спільний світ і дипломатія:** `Net/SharedWorld.cs` (`LifeClaims` — чиї табори й тварини, `GuestBook` — записи гостей), `WorldPersistence` (дерева, табори, тварини, зони, час і епоха через хоста) і `NetDiplomacy` (дипломатію рахує хост, розсилає стан гостям і виконує їхні дипломатичні накази).
 - **Сейв гостя:** `GuestSaveParts` — частинами, лише змінене (`NetSession.GuestSaveInterval`, замір `GuestSaveProbe`).
 - **Гравець вийшов:** `GuestBot` (його королівство стереже бот із сейву), пауза й рішення хоста — `NetPause` / `NetPauseUI`.
 - **Перевірка двома процесами:** `NetDemo` (`-netdemo sessionhost|sessionjoin -netdemostep …`) у збірці.

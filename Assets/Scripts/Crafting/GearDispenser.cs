@@ -79,11 +79,26 @@ namespace BattleOfAges.Crafting
                     if (worn.IsEmpty || IsTool(worn.Type)) continue;
                     type = worn.Type;
                 }
+                else if (slot == EquipSlot.Chest && !worn.IsEmpty && worn.Type == ItemType.Backpack) type = ItemType.Backpack; // a carrier keeps a backpack
                 else type = TypeOf(slot);
                 Item best = BestInStore(type);
                 if (!best.IsEmpty && (worn.IsEmpty || best.Level > worn.Level) && Equip(gear, best)) changed++;
             }
             return changed;
+        }
+
+        /// <summary>
+        /// A worker going about wood or ore with nothing on its chest takes the best backpack from the store (more per
+        /// trip, GameBalance.CarryBase); a better one replaces its own. Armour is never taken off for it.
+        /// </summary>
+        public static bool GiveBackpack(Equipment gear)
+        {
+            if (gear == null || gear.IsLocked(EquipSlot.Chest)) return false;
+            Item worn = gear[EquipSlot.Chest];
+            if (!worn.IsEmpty && worn.Type != ItemType.Backpack) return false;
+            Item best = BestInStore(ItemType.Backpack);
+            if (best.IsEmpty || (!worn.IsEmpty && worn.Level >= best.Level)) return false;
+            return Equip(gear, best);
         }
 
         public static int UpgradeAll(IList<Equipment> units)

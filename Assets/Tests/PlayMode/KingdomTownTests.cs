@@ -9,6 +9,7 @@ using BattleOfAges.RTS;
 using BattleOfAges.SaveLoad;
 using BattleOfAges.Utils;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -102,16 +103,15 @@ namespace BattleOfAges.PlayModeTests
             walker.IssueMoveCommand(goal);
 
             Time.timeScale = 4f;
-            float maxDeepInWall = float.MaxValue, end = Time.time + 150f;
-            while (Time.time < end && walker.HasMoveTarget)
+            float maxDeepInWall = float.MaxValue;
+            yield return Until(() => !walker.HasMoveTarget, 150f, () =>
             {
                 Vector3 off = unit.transform.position - home;
                 off.y = 0f;
                 float angle = Mathf.Atan2(off.z, off.x) * Mathf.Rad2Deg;
                 bool atAWay = Mathf.Abs(Mathf.DeltaAngle(angle, Mathf.Round(angle / 90f) * 90f)) < 9f;
                 if (!atAWay) maxDeepInWall = Mathf.Min(maxDeepInWall, Mathf.Abs(off.magnitude - r));
-                yield return null;
-            }
+            });
             Vector3 left = unit.transform.position - goal;
             left.y = 0f;
             Object.Destroy(unit);

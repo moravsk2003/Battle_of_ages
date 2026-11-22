@@ -66,6 +66,8 @@ namespace BattleOfAges.Combat
         public static float MaxDamageReduction = 0.9f;
         /// <summary>Central Empire: gear levels of the hero, warriors and up, people.</summary>
         public static int EmpireHeroGear = 5, EmpireSoldierGear = 4, EmpirePersonGear = 3;
+        /// <summary>A new world epoch also begins once the Central Empire has destroyed this share of the world's kingdoms (§9.1.1).</summary>
+        public static float EmpireConquestShare = 0.2f;
 
         // ------------------------------------------------------------------ hero death (§7.2)
 
@@ -122,6 +124,13 @@ namespace BattleOfAges.Combat
 
         /// <summary>A bow and a staff cost this many times a sword of the same level (wood and ore alike, rounded up).</summary>
         public static float BowCostFactor = 1.5f, StaffCostFactor = 2f;
+        /// <summary>
+        /// The crossbow (author's word, 2026-11-22): opened by the first world epoch, no levels; every bolt does CrossbowDamage
+        /// whoever shoots (a person of strength 2 as a knight of 10); bow range, CrossbowCooldown x the base pace (a bow: 1.7).
+        /// Price: CrossbowWood wood, CrossbowOre0 ore of tier 0 and CrossbowOre1 of tier I.
+        /// </summary>
+        public static int CrossbowDamage = 4, CrossbowWood = 5, CrossbowOre0 = 2, CrossbowOre1 = 3, CrossbowEpoch = 1;
+        public static float CrossbowCooldown = 3.4f;
 
         // ------------------------------------------------------------------ attack recovery (§11.1)
 
@@ -174,7 +183,8 @@ namespace BattleOfAges.Combat
         public static int AutoPebbleOre = 15;
         public static float AutoPebbleShare = 0.4f;
         /// <summary>Ore a hauler carries from the mine to the chest per trip (3 left a mine of 10 full).</summary>
-        public static int HaulerCarry = 6;
+        /// <summary>What a worker carries per trip, wood or ore alike, from a tree, pebbles or a mine (author's word, 2026-11-22); a backpack adds its level.</summary>
+        public static int CarryBase = 4;
         /// <summary>
         /// The workbench melts SmeltRatio ore of a tier into one of the next (a tier is ten times rarer from the mine, so
         /// the same worth), SmeltSecondsPerPiece per piece with one worker: the common ore is worth something, and the rare
@@ -244,14 +254,24 @@ namespace BattleOfAges.Combat
 
         // ------------------------------------------------------------------ town hall (§10.4)
 
-        /// <summary>Population cap without a hall (index 0) and for hall levels I..V.</summary>
-        public static int[] TownHallCaps = { 6, 15, 25, 40, 60, 85 };
-        /// <summary>Wood to build the hall (level I) and to upgrade to levels II..V.</summary>
-        public static int[] TownHallWood = { 0, 20, 60, 120, 200, 320 };
-        /// <summary>Ore pieces for the same steps; the minimum ore tier is level - 1.</summary>
-        public static int[] TownHallOre = { 0, 5, 10, 12, 15, 20 };
-        /// <summary>HP of the hall of level I..V, the player's and an NPC king's alike (index 0: no hall; an NPC camp cannot be destroyed).</summary>
-        public static int[] TownHallHealth = { 0, 1500, 2250, 3000, 3750, 4500 };
+        /// <summary>Population cap without a hall (index 0) and for hall levels I..V; VI+ (opened by world epochs, §10.4) x1.35 each.</summary>
+        public static int[] TownHallCaps = Grow(new[] { 6, 15, 25, 40, 60, 85 }, (prev, l) => Round(prev * 1.35f, 5));
+        /// <summary>Wood to build the hall (level I) and to upgrade to levels II..V; VI+ x1.4 each (VI: 450).</summary>
+        public static int[] TownHallWood = Grow(new[] { 0, 20, 60, 120, 200, 320 }, (prev, l) => Round(prev * 1.4f, 10));
+        /// <summary>Ore pieces for the same steps; the minimum ore tier is level - 1. VI+ +5 each (VI: 25 of ore V+).</summary>
+        public static int[] TownHallOre = Grow(new[] { 0, 5, 10, 12, 15, 20 }, (prev, l) => prev + 5);
+        /// <summary>HP of the hall of level I..V, the player's and an NPC king's alike (index 0: no hall; an NPC camp cannot be destroyed); +750 a level.</summary>
+        public static int[] TownHallHealth = Grow(new[] { 0, 1500, 2250, 3000, 3750, 4500 }, (prev, l) => prev + 750);
+
+        /// <summary>The design table (levels 0..V) carried on to CentralEmpire.TopLevel by a rule for the levels the epochs open.</summary>
+        private static int[] Grow(int[] head, System.Func<int, int, int> next)
+        {
+            var all = new int[CentralEmpire.TopLevel + 1];
+            for (int l = 0; l < all.Length; l++) all[l] = l < head.Length ? head[l] : next(all[l - 1], l);
+            return all;
+        }
+
+        private static int Round(float v, int step) => (int)System.Math.Round(v / step) * step;
 
         // ------------------------------------------------------------------ walls (§10.5)
 
@@ -261,11 +281,18 @@ namespace BattleOfAges.Combat
         public static float WallMaxGroundRise = 1.6f;
         /// <summary>A new segment snaps to a free end of a wall within this of the cursor; turns go in these steps.</summary>
         public static float WallSnapRadius = 4.2f, WallTurnStep = 15f;
-        /// <summary>Wood and ore pieces to raise the settlement's walls to levels II..V; the minimum ore tier is level - 1.</summary>
-        public static int[] WallLevelWood = { 0, 0, 40, 90, 160, 260 };
-        public static int[] WallLevelOre = { 0, 0, 8, 12, 16, 24 };
-        /// <summary>Extra damage of a unit fighting from a wall of level I..V (on top of the height bonus).</summary>
-        public static float[] WallLevelDamageBonus = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f };
+        /// <summary>Wood and ore pieces to raise the settlement's walls to levels II..V; the minimum ore tier is level - 1. VI+ (epochs): wood x1.45, ore +8 (VI: 380 + 32 of ore V+).</summary>
+        public static int[] WallLevelWood = Grow(new[] { 0, 0, 40, 90, 160, 260 }, (prev, l) => Round(prev * 1.45f, 10));
+        public static int[] WallLevelOre = Grow(new[] { 0, 0, 8, 12, 16, 24 }, (prev, l) => prev + 8);
+        /// <summary>Extra damage of a unit fighting from a wall of level I..V and on, +10% a level (on top of the height bonus).</summary>
+        public static float[] WallLevelDamageBonus = WallBonuses();
+
+        private static float[] WallBonuses()
+        {
+            var all = new float[CentralEmpire.TopLevel + 1];
+            for (int l = 1; l < all.Length; l++) all[l] = 0.1f * l;
+            return all;
+        }
         /// <summary>The gate opens for own units and the player within this.</summary>
         public static float GateOpenRadius = 5f;
         /// <summary>A blow harms a wall only from this strength up (a knight); siege engines will not need it (§11.3).</summary>
@@ -401,7 +428,7 @@ namespace BattleOfAges.Combat
         /// <summary>An envoy's pace across the world (metres a game hour) and the least hours a mission takes.</summary>
         public static float EnvoyMetresPerHour = 100f, EnvoyMinHours = 2f;
         /// <summary>Treaties (§22.12): a pact's days; what a pact, embassies and an alliance ask of the attitude (an alliance: above AllianceNeed).</summary>
-        public static float DiploPactHours = 240f, DiploPactBonus = 5f, DiploEmbassyBonus = 1f, DiploAllianceNeed = 30f;
+        public static float DiploPactHours = 240f, DiploPactBonus = 5f, DiploEmbassyBonus = 8f, DiploAllianceNeed = 30f;
         /// <summary>Embassies: their good grows by PerDay up to GrowthCap more.</summary>
         public static float DiploEmbassyPerDay = 1f, DiploEmbassyGrowthCap = 10f;
         /// <summary>An envoy waits this long in the player's hall; leaving unheard costs SnubOpinion; a killed one: everyone's KilledOpinion.</summary>
@@ -437,11 +464,16 @@ namespace BattleOfAges.Combat
         public static float DiploWearinessPerDay = 8f, DiploWearinessCap = 30f, DiploPeaceRisk = 10f;
         /// <summary>
         /// Kings: war on a side they have a ground against when their whole army is WarRatioWithGround its strength, without one
-        /// at WarRatio; a weakening on a neighbour they think worse of than WeakenBelow; called off after WeakeningRaids raids;
-        /// two kings make peace no sooner than MinWarHours into a war.
+        /// at WarRatio; a weakening on a neighbour they think worse of than WeakenBelow; called off after WeakeningRaids raids
+        /// with CooldownHours pause; two kings make peace no sooner than MinWarHours into a war.
         /// </summary>
-        public static float DiploAiWarRatioWithGround = 1.2f, DiploAiWarRatio = 3f, DiploAiWeakenBelow = 0f, DiploAiMinWarHours = 48f;
+        public static float DiploAiWarRatioWithGround = 1.2f, DiploAiWarRatio = 3f, DiploAiWeakenBelow = -8f, DiploAiMinWarHours = 48f;
+        public static float DiploWeakeningCooldownHours = 72f;
         public static int DiploWeakeningRaids = 4;
+        /// <summary>Natural relations (§22): personal affinity between rulers (−max..+max), random border events and treaty-break thresholds.</summary>
+        public static float DiploRulerAffinityMax = 15f;
+        public static float DiploEventChancePerHour = 0.03f, DiploEventMin = 6f, DiploEventMax = 14f, DiploEventHours = 120f;
+        public static float DiploAiBreakAllianceBelow = 0f, DiploAiBreakEmbassyBelow = -15f;
         /// <summary>A weakening's raid: this share of the army (at least WeakeningMinParty), back after losing RetreatLosses of it or killing KillGoal times its number.</summary>
         public static float DiploWeakeningShare = 0.2f, DiploWeakeningRetreatLosses = 0.4f, DiploWeakeningKillGoal = 1f;
         public static int DiploWeakeningMinParty = 3;

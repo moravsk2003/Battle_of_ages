@@ -10,6 +10,7 @@ using BattleOfAges.Resources;
 using BattleOfAges.RTS;
 using BattleOfAges.Utils;
 using BattleOfAges.World;
+using static BattleOfAges.PlayModeTests.TestKit;
 
 namespace BattleOfAges.PlayModeTests
 {
@@ -43,15 +44,13 @@ namespace BattleOfAges.PlayModeTests
             WorldSettings.Set(0, 0f);
         }
 
-        private static Vector3 Ground(Vector3 at) { at.y = RtsUnit.GetTerrainHeight(at); return at; }
-
         [UnityTest, Timeout(60000)]
         public IEnumerator Bandits_SpreadOverTheWorkers_InsteadOfAllOnOne()
         {
             var workers = new List<HealthComponent>();
             for (int i = 0; i < 3; i++)
             {
-                GameObject w = BuildingNode.CreateWorkerNpc(Ground(Base + new Vector3(i * 3f, 0f, 0f)), "NPC_Target_" + i);
+                GameObject w = BuildingNode.CreateWorkerNpc(OnGround(Base + new Vector3(i * 3f, 0f, 0f)), "NPC_Target_" + i);
                 spawned.Add(w);
                 w.GetComponent<NpcResourceGatherer>().SetGatherDirective(GatherDirective.Idle);
                 workers.Add(w.GetComponent<HealthComponent>());
@@ -60,7 +59,7 @@ namespace BattleOfAges.PlayModeTests
             for (int i = 0; i < 3; i++)
             {
                 GameObject m = HostileCampBuilder.CreateHostileMob(HostileMobType.Bandit, "TargetBandit_" + i);
-                m.transform.position = Ground(Base + new Vector3(-1f + i * 0.2f, 0f, 7f)); // all nearest to the first worker
+                m.transform.position = OnGround(Base + new Vector3(-1f + i * 0.2f, 0f, 7f)); // all nearest to the first worker
                 spawned.Add(m);
                 bandits.Add(m.GetComponent<HostileMobAI>());
             }
@@ -85,7 +84,7 @@ namespace BattleOfAges.PlayModeTests
         public IEnumerator TheHeadquarters_IsOneAKingdom_FromTownHallTwo_AndSwitchesTheTableOn()
         {
             GameObject hallGo = TownHall.CreatePrefab("Prio_Hall");
-            hallGo.transform.position = Ground(Base + new Vector3(20f, 0f, 0f));
+            hallGo.transform.position = OnGround(Base + new Vector3(20f, 0f, 0f));
             spawned.Add(hallGo);
             TownHall hall = hallGo.GetComponent<TownHall>();
             hall.Level = 1;
@@ -97,7 +96,7 @@ namespace BattleOfAges.PlayModeTests
 
             GameObject hq = BuildingPlacementSystem.CreateBuilding(BuildingType.MilitaryHq);
             Assert.IsNotNull(hq.GetComponent<MilitaryHqNode>());
-            hq.transform.position = Ground(Base + new Vector3(30f, 0f, 0f));
+            hq.transform.position = OnGround(Base + new Vector3(30f, 0f, 0f));
             spawned.Add(hq);
             yield return null;
             Assert.IsFalse(MilitaryHqNode.MayPlace(out _), "one a kingdom");
