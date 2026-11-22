@@ -107,5 +107,87 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsFalse(route.Active, "open ground: straight on, no search");
             Assert.AreEqual(gap.x + 30f, via.x, 1e-4f);
         }
+            /// <summary>
+        /// The author's report (2026-11-22): a knight of the player's stuck among the houses of a housing zone. Houses grow on
+        /// the zone's 8 m cells; an own knight (a worker promoted, told to stay idle) is sent across the block by several ways
+        /// and must get to each spot.
+        /// </summary>
+        [UnityTest, Timeout(120000)]
+        public IEnumerator AKnight_SentAcrossAHousingBlock_GetsThere()
+        {
+            Vector3 origin = Base + new Vector3(40f, 0f, 0f);
+            for (int ix = 0; ix < 3; ix++)
+                for (int iz = 0; iz < 3; iz++)
+                {
+                    Vector3 at = origin + new Vector3(ix * ZoneMap.CellSize, 0f, iz * ZoneMap.CellSize);
+                    at.y = RtsUnit.GetTerrainHeight(at);
+                    GameObject house = BuildingPlacementSystem.CreateBuilding(BuildingType.WorkerHouse);
+                    house.transform.SetPositionAndRotation(at, Quaternion.Euler(0f, (ix + iz) % 2 == 0 ? 0f : 90f, 0f));
+                    spawned.Add(house);
+                }
+            Footprints.Refresh();
+            float s = ZoneMap.CellSize; // a house to a cell, as a housing zone grows them
+            Vector3 start = OnGround(origin + new Vector3(-8f, 0f, s * 0.5f));
+            GameObject knightObj = BattleOfAges.UI.DevTools.SpawnOwn(UnitRank.Knight, start);
+            spawned.Add(knightObj);
+            knightObj.GetComponent<NpcResourceGatherer>().SetGatherDirective(GatherDirective.Idle);
+            RtsUnit knight = knightObj.GetComponent<RtsUnit>();
+            yield return null;
+            yield return null;
+            Assert.AreEqual(UnitRank.Knight, knightObj.GetComponent<UnitProgress>().Rank);
+            var goals = new[]
+            {
+                origin + new Vector3(s * 2f + 8f, 0f, s * 0.5f),  // through the lane between the first two rows
+                origin + new Vector3(s * 0.5f, 0f, s * 1.5f),     // into the middle of the block
+                origin + new Vector3(s * 2f + 6f, 0f, s * 2f + 6f), // out past the far corner
+                origin + new Vector3(s * 1f, 0f, -6f),            // back round the near side
+                origin + new Vector3(s * 1.5f, 0f, s * 0.5f),     // into a lane from the side
+            };
+            var report = new System.Text.StringBuilder();
+            int failed = 0;
+            foreach (Vector3 g in goals)
+            {
+                Vector3 goal = OnGround(g);
+                knight.IssueMoveCommand(goal);
+                yield return Until(() => !knight.HasMoveTarget, 30f);
+                Vector3 p = knight.transform.position;
+                float off = new Vector2(p.x - goal.x, p.z - goal.z).magnitude;
+                report.AppendLine($"to {goal - origin}: stands {off:0.0} m off at {p - origin}, still moving {knight.HasMoveTarget}");
+                if (off > 1.5f) failed++;
+            }
+            Debug.Log("[HousingBlock] " + report);
+            Assert.AreEqual(0, failed, "the knight got everywhere:" + System.Environment.NewLine + report);
+        }
+            /// <summary>
+        /// The author's report (2026-11-22): "an invisible building NPCs cannot pass (I can)". A footprint was a square as wide as
+        /// the building's longest side: the reception hall (16 x 24 m) kept people 4 m off each long wall, and a sawmill or the HQ
+        /// (7 x 6 m) half a metre off their short sides. Now a footprint is the building's own rectangle, turned with it.
+        /// </summary>
+        [UnityTest, Timeout(30000)]
+        public IEnumerator AFootprint_IsTheBuildingsOwnShape_NotASquareOfItsLongestSide()
+        {
+            foreach ((BuildingType type, float yaw) in new[] { (BuildingType.ReceptionHall, 0f), (BuildingType.ReceptionHall, 90f), (BuildingType.Sawmill, 30f) })
+            {
+                Vector3 at = OnGround(Base + new Vector3(60f, 0f, 60f));
+                GameObject b = BuildingPlacementSystem.CreateBuilding(type);
+                b.transform.SetPositionAndRotation(at, Quaternion.Euler(0f, yaw, 0f));
+                spawned.Add(b);
+                Footprints.Refresh();
+                Vector3 size = BuildingData.GetDefinition(type).Size;
+                const float unit = 0.4f;
+                Vector3 Side(float lx, float lz) => b.transform.TransformPoint(new Vector3(lx, 0f, lz));
+                // A step and a half off the narrow way of it (its X side: the hall's long wall, the sawmill's short one): free
+                Vector3 beside = Side(size.x * 0.5f + 1.5f, 0f);
+                Assert.IsFalse(Footprints.Inside(beside, unit, out _), $"{type} at {yaw}: 1.5 m off its side is open ground");
+                // In the building, and just at its far ends: not
+                Assert.IsTrue(Footprints.Inside(Side(0f, 0f), unit, out _), $"{type}: its middle is solid");
+                Assert.IsTrue(Footprints.Inside(Side(0f, size.z * 0.5f - 0.2f), unit, out _), $"{type}: its end wall is solid");
+                Assert.IsTrue(Footprints.Inside(Side(size.x * 0.5f - 0.2f, size.z * 0.5f - 0.2f), unit, out _), $"{type}: its corner is solid");
+                spawned.Remove(b);
+                Object.DestroyImmediate(b);
+                yield return null;
+            }
+            Footprints.Refresh();
+        }
     }
 }

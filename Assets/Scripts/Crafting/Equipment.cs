@@ -59,7 +59,7 @@ namespace BattleOfAges.Crafting
             {
                 // The pieces worn; those under an artifact (the armour set) count as the artifact instead
                 float r = 0f;
-                for (int s = 0; s < Slots.Length; s++) if (!IsLocked((EquipSlot)s)) r += ItemStatCalculator.DamageReduction(Slots[s]);
+                for (int s = 0; s < Slots.Length; s++) if (!IsLocked((EquipSlot)s) && !IsForbidden((EquipSlot)s)) r += ItemStatCalculator.DamageReduction(Slots[s]);
                 r = Mathf.Min(r, ItemStatCalculator.MAX_DAMAGE_REDUCTION);
                 return Modifier != null ? Mathf.Min(Modifier.DamageReduction(r), Combat.GameBalance.MaxDamageReduction) : r;
             }
@@ -92,9 +92,9 @@ namespace BattleOfAges.Crafting
         /// <summary>A hero's class changes what the gear gives (none on ordinary units).</summary>
         private IStatModifier Modifier { get { Resolve(); return modifier; } }
 
-        private float HealthFactor() => 1f + ItemStatCalculator.HealthBonus(this[EquipSlot.Chest]);
+        private float HealthFactor() => IsLocked(EquipSlot.Chest) ? 1f : 1f + ItemStatCalculator.HealthBonus(this[EquipSlot.Chest]);
         private float DamageFactor() => ItemStatCalculator.WeaponDamageMultiplier(this[EquipSlot.Weapon]);
-        private float CooldownFactor() => ItemStatCalculator.CooldownMultiplier(this[EquipSlot.Weapon]) * ItemStatCalculator.CooldownMultiplier(this[EquipSlot.Gloves]);
+        private float CooldownFactor() => ItemStatCalculator.CooldownMultiplier(this[EquipSlot.Weapon]) * (IsLocked(EquipSlot.Gloves) ? 1f : ItemStatCalculator.CooldownMultiplier(this[EquipSlot.Gloves]));
 
         /// <summary>The resulting stats if this item were worn instead of what is in its slot (nothing changes).</summary>
         public (int health, int damage, float cooldown, float reduction, float range) StatsWith(Item item)
@@ -102,7 +102,7 @@ namespace BattleOfAges.Crafting
             EnsureBase();
             int s = (int)item.Slot;
             Item old = Slots[s];
-            if (!item.IsEmpty && !IsLocked(item.Slot)) Slots[s] = item;
+            if (!item.IsEmpty && !IsLocked(item.Slot) && !IsForbidden(item.Slot)) Slots[s] = item;
             var stats = (MaxHealth, Damage, Cooldown, DamageReduction, Range);
             Slots[s] = old;
             return stats;
@@ -165,7 +165,7 @@ namespace BattleOfAges.Crafting
         public void LoadSlots(Item[] items)
         {
             EnsureBase();
-            for (int s = 0; s < 6; s++) Slots[s] = items != null && s < items.Length ? items[s] : Item.None;
+            for (int s = 0; s < 6; s++) Slots[s] = items != null && s < items.Length && !IsForbidden((EquipSlot)s) ? items[s] : Item.None;
             Apply();
         }
 
@@ -176,11 +176,14 @@ namespace BattleOfAges.Crafting
             return a != null && a.LocksSlot(slot);
         }
 
-        /// <summary>Wears the item; returns what was in that slot before (Item.None if it was empty). A slot an artifact holds refuses it (it comes back).</summary>
+        /// <summary>The hero's class forbids wearing anything in this slot (e.g. a duelist cannot wear a shield).</summary>
+        public bool IsForbidden(EquipSlot slot) => slot == EquipSlot.Shield && Modifier != null && Modifier.ForbidsShield;
+
+        /// <summary>Wears the item; returns what was in that slot before (Item.None if it was empty). A locked or forbidden slot refuses it (it comes back).</summary>
         public Item Equip(Item item)
         {
             if (item.IsEmpty) return Item.None;
-            if (IsLocked(item.Slot)) return item;
+            if (IsLocked(item.Slot) || IsForbidden(item.Slot)) return item;
             EnsureBase();
             int s = (int)item.Slot;
             Item old = Slots[s];
@@ -315,6 +318,8 @@ namespace BattleOfAges.Crafting
                     return new[] { I(ItemType.Axe, 1) };
                 case HumanoidModelBuilder.HumanType.Soldier:
                     return new[] { I(ItemType.Sword, 1), I(ItemType.Armor, 1) };
+                case HumanoidModelBuilder.HumanType.Captain: // between the knight's start and the general's
+                    return new[] { I(ItemType.Sword, 2), I(ItemType.Shield, 2), I(ItemType.Helmet, 1), I(ItemType.Armor, 2) };
                 case HumanoidModelBuilder.HumanType.General:
                 case HumanoidModelBuilder.HumanType.Warlord:
                     return new[] { I(ItemType.Sword, 3), I(ItemType.Shield, 2), I(ItemType.Helmet, 2), I(ItemType.Armor, 2), I(ItemType.Boots, 1) };

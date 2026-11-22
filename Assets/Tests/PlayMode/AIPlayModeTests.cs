@@ -117,7 +117,7 @@ namespace BattleOfAges.PlayModeTests
         public IEnumerator KilledAnimal_FallsOntoItsSide_AwayFromTheKiller_OnTheGround()
         {
             CreateGround();
-            foreach (AnimalType type in new[] { AnimalType.Deer, AnimalType.Boar, AnimalType.Rabbit })
+            foreach (AnimalType type in new[] { AnimalType.Deer, AnimalType.Boar, AnimalType.Rabbit, AnimalType.Wolf })
             {
                 GameObject a = Track(AnimalModelBuilder.CreateAnimalPrefab(type, "Dying" + type));
                 Vector3 spot = new Vector3(-300f, 0f, -300f + (int)type * 10f);
@@ -149,6 +149,52 @@ namespace BattleOfAges.PlayModeTests
                 Assert.Less(bottom, 0.25f, $"{type}: not hovering");
                 Assert.Less(Top(a) - ground, standingTop * 0.85f, $"{type}: lower lying than standing");
             }
+        }
+
+        /// <summary>
+        /// The rare wolf (40 HP, bites for 8): hit, it does not flee but runs at the one who hit it and bites back, and once
+        /// its foe is down it calms. About one wild animal in sixteen of the steppe and the pine forest is a wolf.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Wolf_HitByAHunter_FightsBack()
+        {
+            CreateGround();
+            GameObject w = Track(AnimalModelBuilder.CreateAnimalPrefab(AnimalType.Wolf, "TestWolf"));
+            Vector3 spot = OnGround(new Vector3(-320f, 0f, 260f));
+            w.transform.position = spot;
+            GameObject hunter = Track(new GameObject("Hunter", typeof(HealthComponent), typeof(CombatUnit)));
+            hunter.transform.position = OnGround(spot + Vector3.right * 5f);
+            HealthComponent hunterHp = hunter.GetComponent<HealthComponent>();
+            hunterHp.InitializeHealth(100);
+            yield return null;
+
+            PeacefulAnimalAI wolf = w.GetComponent<PeacefulAnimalAI>();
+            Assert.AreEqual(AnimalType.Wolf, wolf.Type);
+            Assert.AreEqual(40, wolf.Health.MaxHealth, "a wolf has 40 HP");
+            Assert.IsNotNull(wolf.Combat, "a wolf has jaws");
+            Assert.AreEqual(8, wolf.Combat.AttackDamage, "a wolf bites for 8");
+            Assert.IsNull(wolf.FindThreatNearby(), "a wolf runs from nobody");
+
+            wolf.Health.LastAttacker = hunter.GetComponent<CombatUnit>();
+            wolf.Health.TakeDamage(5);
+            Assert.AreEqual(AIStateType.Attack, wolf.CurrentStateType, "hit, it turns on the hunter");
+            Assert.AreEqual(hunterHp, wolf.Foe);
+
+            for (float t = 0f; t < 10f && hunterHp.CurrentHealth == 100; t += 0.5f) yield return Run(0.5f);
+            string state = $"(state {wolf.CurrentStateType}, reach {hunterHp.DistanceFrom(w.transform.position):0.00} m, flat {Flat(w.transform.position, hunter.transform.position):0.00} m, "
+                           + $"bites started {wolf.Combat.AttacksStarted}, can bite {wolf.Combat.CanAttack}, pending {PendingHits.Count}, wolf at {w.transform.position}, hunter at {hunter.transform.position})";
+            Assert.AreEqual(AIStateType.Attack, wolf.CurrentStateType, "still fighting " + state);
+            Assert.Less(Flat(w.transform.position, hunter.transform.position), PeacefulAnimalAI.WolfReach + 0.5f, "it ran up to the hunter " + state);
+            Assert.LessOrEqual(hunterHp.CurrentHealth, 100 - 8, "it bit back " + state);
+
+            hunterHp.TakeDamage(1000);
+            yield return Run(2.5f);
+            Assert.AreNotEqual(AIStateType.Attack, wolf.CurrentStateType, "its foe down, it calms");
+            Assert.IsNull(wolf.Foe);
+
+            int wolves = 0;
+            for (int seed = 0; seed < 4000; seed++) if (BattleOfAges.World.ProceduralBiomeChunk.WolfRoll(seed * 7919 + 13, seed % 3) < PeacefulAnimalAI.WolfChance) wolves++;
+            Assert.That(wolves, Is.InRange(150, 340), "rare: about 6% of the animals");
         }
 
         private static float Top(GameObject g)
@@ -298,7 +344,7 @@ namespace BattleOfAges.PlayModeTests
             foreach (PeacefulAnimalAI animal in animals)
             {
                 Assert.IsTrue(animal.name.StartsWith("Wild_" + animal.Type), $"{animal.name} spawned with AI type {animal.Type}.");
-                int expectedHp = animal.Type == AnimalType.Boar ? 120 : animal.Type == AnimalType.Rabbit ? 30 : 80;
+                int expectedHp = animal.Type == AnimalType.Boar ? 120 : animal.Type == AnimalType.Rabbit ? 30 : animal.Type == AnimalType.Wolf ? 40 : 80;
                 Assert.AreEqual(expectedHp, animal.Health.MaxHealth, $"{animal.name} has wrong HP.");
                 Assert.Greater(animal.SpawnOrigin.sqrMagnitude, 1f, $"{animal.name} spawn origin is the world origin.");
             }

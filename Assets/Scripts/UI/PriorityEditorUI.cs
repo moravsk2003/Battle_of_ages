@@ -60,6 +60,7 @@ namespace BattleOfAges.UI
             UnitRank.Person => Loc.Pick("Люди", "People"),
             UnitRank.Warrior => Loc.Pick("Воїни", "Warriors"),
             UnitRank.Knight => Loc.Pick("Лицарі", "Knights"),
+            UnitRank.Captain => Loc.Pick("Капітани", "Captains"),
             _ => Loc.Pick("Генерали", "Generals")
         };
 

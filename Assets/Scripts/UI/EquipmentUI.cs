@@ -180,12 +180,25 @@ namespace BattleOfAges.UI
 
         private static readonly Color ArtifactGold = new Color(1f, 0.78f, 0.3f);
 
-        /// <summary>What an artifact-held slot shows: the sword, or the piece of the armour set.</summary>
-        private static ItemType ArtifactLook(EquipSlot s) =>
-            s == EquipSlot.Weapon ? ItemType.Sword : s == EquipSlot.Helmet ? ItemType.Helmet : s == EquipSlot.Gloves ? ItemType.Gloves : s == EquipSlot.Boots ? ItemType.Boots : ItemType.Armor;
+        /// <summary>What an artifact-held slot shows: the class weapon, shield, or piece of the armour set.</summary>
+        private static ItemType ArtifactLook(EquipSlot s, Equipment t)
+        {
+            if (s == EquipSlot.Weapon)
+            {
+                if (t != null && t.TryGetComponent(out HeroProgress hp))
+                {
+                    if (hp.Class == HeroClass.Archer) return ItemType.Bow;
+                    if (hp.Class == HeroClass.Mage) return ItemType.Staff;
+                }
+                return ItemType.Sword;
+            }
+            if (s == EquipSlot.Shield) return ItemType.Shield;
+            return s == EquipSlot.Helmet ? ItemType.Helmet : s == EquipSlot.Gloves ? ItemType.Gloves : s == EquipSlot.Boots ? ItemType.Boots : ItemType.Armor;
+        }
 
         private void OnSlotClicked(EquipSlot slot)
         {
+            if (Target != null && Target.IsForbidden(slot)) { UiSound.Play(UiSound.Kind.Error); StrategyHud.Notify(Loc.Pick("Дуелянт не носить щита", "Duelist cannot wear a shield")); return; }
             if (Target != null && Target.IsLocked(slot)) { UiSound.Play(UiSound.Kind.Error); StrategyHud.Notify(Loc.Pick("Артефакт не знімається", "Artifact cannot be unequipped")); return; }
             Net.CommandBus.Submit(new Net.EquipCommand { Units = new[] { Net.WorldEntity.IdOf(Target).Value }, TakeOff = true, Slot = slot });
             GameSound.Play2D(GameSound.Kind.EquipGear);
@@ -203,6 +216,7 @@ namespace BattleOfAges.UI
                 Refresh();
                 return;
             }
+            if (Target != null && Target.IsForbidden(item.Slot)) { UiSound.Play(UiSound.Kind.Error); StrategyHud.Notify(Loc.Pick("Дуелянт не носить щита", "Duelist cannot wear a shield")); return; }
             if (Target != null && Target.IsLocked(item.Slot)) { UiSound.Play(UiSound.Kind.Error); StrategyHud.Notify(Loc.Pick("Цей слот тримає артефакт", "This slot holds an artifact")); return; }
             Net.CommandBus.Submit(new Net.EquipCommand { Units = new[] { Net.WorldEntity.IdOf(Target).Value }, Item = item.Type, Level = item.Level });
             GameSound.Play2D(GameSound.Kind.EquipGear);
@@ -258,12 +272,21 @@ namespace BattleOfAges.UI
             {
                 var v = slotViews[s];
                 Item item = t[s];
+                if (t.IsForbidden(s))
+                {
+                    v.icon.enabled = false;
+                    v.level.text = "";
+                    v.caption.text = Loc.Pick("не носить", "no shield");
+                    v.rim.color = new Color(0.55f, 0.35f, 0.35f, 0.55f);
+                    continue;
+                }
                 if (t.IsLocked(s))
                 {
                     // The artifact sword or a piece of the artifact armour set holds the slot: shown as the artifact, it does not come off
                     v.icon.enabled = true;
-                    v.icon.sprite = UiTheme.ItemSprite(ArtifactLook(s), 5);
-                    v.level.text = s == EquipSlot.Weapon ? "×3,5" : s == EquipSlot.Chest ? "70%" : "";
+                    v.icon.sprite = UiTheme.ItemSprite(ArtifactLook(s, t), 5);
+                    string weaponTag = t.TryGetComponent(out HeroProgress hp) && (hp.Class == HeroClass.Archer || hp.Class == HeroClass.Mage) ? "×3" : "×3,4";
+                    v.level.text = s == EquipSlot.Weapon ? weaponTag : s == EquipSlot.Chest ? "70%" : "";
                     v.level.color = ArtifactGold;
                     v.caption.text = Loc.Pick("артефакт", "artifact");
                     v.rim.color = ArtifactGold;
@@ -490,6 +513,7 @@ namespace BattleOfAges.UI
             Hover(rt.gameObject, () =>
             {
                 Item worn = Target != null ? Target[slot] : Item.None;
+                if (Target != null && Target.IsForbidden(slot)) return TipText.Title(ItemTypeNames.SlotName(slot), UiTheme.Gold) + "\n" + TipText.Dim(Loc.Pick("Дуелянт не носить щита", "Duelist cannot wear a shield"));
                 if (Target != null && Target.IsLocked(slot)) return TipText.Title(Loc.Pick("Артефакт", "Artifact"), new Color(1f, 0.78f, 0.3f)) + "\n" + TipText.Dim(Loc.Pick("Тримає цей слот, не знімається", "Locked in this slot, cannot be removed"));
                 if (worn.IsEmpty) return TipText.Title(ItemTypeNames.SlotName(slot), UiTheme.Gold) + "\n" + TipText.Dim(Loc.Pick("Порожньо — оберіть річ на складі", "Empty — choose an item from the armory"));
                 return Describe(worn, false) + TipText.Compare(Target.StatsWith(worn), Target.StatsWithout(slot), Loc.Pick("Якщо зняти:", "If removed:")) + "\n" + TipText.Dim(Loc.Pick("Клік — зняти на склад", "Click — store in armory"));

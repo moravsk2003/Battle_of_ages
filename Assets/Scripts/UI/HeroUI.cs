@@ -295,6 +295,7 @@ namespace BattleOfAges.UI
                 case UnitRank.Person: return Loc.Pick("людина", "villager");
                 case UnitRank.Warrior: return Loc.Pick("воїн", "warrior");
                 case UnitRank.Knight: return Loc.Pick("лицар", "knight");
+                case UnitRank.Captain: return Loc.Pick("капітан", "captain");
                 default: return Loc.Pick("генерал", "general");
             }
         }

@@ -76,17 +76,52 @@ namespace BattleOfAges.AI
             return groups;
         }
 
-        /// <summary>Total health times total damage per second (KingdomEconomy.Power), as a real king weighs a raid.</summary>
+        /// <summary>
+        /// Discrete heterogeneous Lanchester power: 0.5 * (H_tot * D_tot + sum(H_i * D_i)), zero list/array allocations,
+        /// synced with NpcKingdom.PowerOf including the king's level/skills from KingTotalXp.
+        /// </summary>
         public static float Power(KingdomState s, List<UnitState> units, bool hero)
         {
-            float health = 0f, dps = 0f;
-            foreach (UnitGroup g in Groups(s, units, hero))
+            int c0 = 0, c1 = 0, c2 = 0, c3 = 0, c4 = 0;
+            for (int i = 0; i < units.Count; i++)
             {
-                UnitStats st = UnitStats.Of(g);
-                health += st.EffectiveHealth * g.Count;
-                dps += st.Dps * g.Count;
+                int r = units[i].Rank;
+                if (r <= 0) c0++;
+                else if (r == 1) c1++;
+                else if (r == 2) c2++;
+                else if (r == 3) c3++;
+                else c4++;
             }
-            return KingdomEconomy.Power(health, dps);
+            float health = 0f, dps = 0f, selfPower = 0f;
+            void Add(UnitRank rank, int count, bool archers = false)
+            {
+                if (count <= 0) return;
+                UnitStats.Of(new UnitGroup(rank, Gear(s, rank), count, 1f, archers)).EvaluateForPower(HeroClass.None, 1f, out float ehp, out float edps);
+                health += ehp * count;
+                dps += edps * count;
+                selfPower += ehp * edps * count;
+            }
+            Add(UnitRank.Person, c0);
+            if (c1 > 0)
+            {
+                int archers = !s.Empire && GameBalance.KingdomArcherEvery > 0 ? c1 / GameBalance.KingdomArcherEvery : 0;
+                Add(UnitRank.Warrior, c1 - archers, false);
+                Add(UnitRank.Warrior, archers, true);
+            }
+            Add(UnitRank.Knight, c2);
+            Add(UnitRank.Captain, c3);
+            Add(UnitRank.General, c4);
+            if (hero)
+            {
+                UnitRank kr = (UnitRank)Mathf.Clamp(s.King.Rank, 0, GameBalance.RankHealth.Length - 1);
+                HeroClass cls = (HeroClass)s.KingClass;
+                int level = UnitStats.HeroLevelFromXp(s.KingTotalXp);
+                UnitStats.Of(UnitGroup.Hero(kr, Gear(s, kr), cls)).EvaluateForPower(cls, 1f, level, out float ehp, out float edps);
+                health += ehp;
+                dps += edps;
+                selfPower += ehp * edps;
+            }
+            return 0.5f * (KingdomEconomy.Power(health, dps) + selfPower);
         }
 
         private static float DpsOf(KingdomState s, List<UnitState> units, bool hero)

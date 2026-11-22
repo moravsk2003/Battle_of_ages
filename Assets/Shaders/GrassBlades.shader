@@ -114,7 +114,7 @@ Shader "Custom/GrassBlades"
                 ground *= lerp(0.86, 1.08, m3);
                 float dry = smoothstep(0.80, 0.97, hash21(floor(uv * 0.9) + 0.37)) * 0.55;
                 ground = lerp(ground, _DryColor.rgb * dot(ground, float3(0.4, 0.5, 0.1)) * 2.2, dry);
-                float3 albedo = ground * lerp(0.62, 1.0, saturate(h * 1.4));                        // darker at the root (AO)
+                float3 albedo = ground * lerp(0.72, 1.0, saturate(h * 1.4));                        // darker at the root (AO)
                 albedo = lerp(albedo, _TipColor.rgb * ground * 2.0, smoothstep(0.55, 1.0, h) * 0.35);
                 albedo *= lerp(0.88, 1.12, input.color.g);                                           // per-blade variation
                 if (input.color.b > 0.25)                                                            // a flower head

@@ -83,8 +83,8 @@ namespace BattleOfAges.World
             current = this;
             if (grassShader == null) { enabled = false; return; }
             material = new Material(grassShader) { name = "MAT_GrassBlades", enableInstancing = true };
-            near.Mesh = BuildClumpMesh("GrassClump", blades: 9, segments: 3, widthScale: 1f, seed: 7);
-            far.Mesh = BuildClumpMesh("GrassClumpFar", blades: 6, segments: 2, widthScale: 1.6f, seed: 7);
+            near.Mesh = BuildClumpMesh("GrassClump", blades: 14, segments: 3, widthScale: 1f, seed: 7);
+            far.Mesh = BuildClumpMesh("GrassClumpFar", blades: 9, segments: 2, widthScale: 1.6f, seed: 7);
             flowers.Mesh = BuildFlowerMesh();
         }
 
@@ -151,7 +151,7 @@ namespace BattleOfAges.World
             lastHighAboveGround = false;
 
             material.SetColor(BiomeTintId, ProceduralBiomeChunk.GetBlendedBiomeColor(c.x, c.z, groundHere));
-            material.SetFloat(FadeStartId, DrawRadius * 0.72f);
+            material.SetFloat(FadeStartId, DrawRadius * 0.5f); // a long, soft fade: no ring where the field ends
             material.SetFloat(FadeEndId, DrawRadius);
             GeometryUtility.CalculateFrustumPlanes(cam, frustum);
 
@@ -359,7 +359,10 @@ namespace BattleOfAges.World
             p.Tris.Add(last); p.Tris.Add(last + 2); p.Tris.Add(last + 1);
         }
 
-        /// <summary>A clump of thin, curved, tapered blades, 0.3-0.7 m tall (the far one: fewer, wider, coarser).</summary>
+        /// <summary>
+        /// A clump of thin, curved, tapered blades, 0.22-0.55 m tall, rooted over a 0.24 m spot so the clumps 0.55 m apart
+        /// meet (the far one: fewer, wider, coarser). Taller and fewer, they stood as separate tufts on bare ground.
+        /// </summary>
         private static Mesh BuildClumpMesh(string name, int blades, int segments, float widthScale, int seed)
         {
             var p = new MeshParts();
@@ -369,8 +372,8 @@ namespace BattleOfAges.World
             {
                 float ang = b / (float)blades * Mathf.PI * 2f + R() * 0.8f;
                 Vector3 facing = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang));
-                Vector3 root = facing * (R() * 0.12f);
-                float height = 0.30f + R() * 0.40f;
+                Vector3 root = facing * (R() * 0.24f);
+                float height = 0.22f + R() * 0.33f;
                 float width = (0.026f + R() * 0.02f) * widthScale;
                 float lean = 0.10f + R() * 0.28f;
                 AddBlade(p, root, facing, height, width, lean, segments, R());

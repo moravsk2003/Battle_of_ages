@@ -63,6 +63,12 @@ namespace BattleOfAges.Combat
         /// <summary>Shoots from afar: the mage's bolts or a bow's reach.</summary>
         public bool IsRanged => FiresBolts || attackRange >= ItemStatCalculator.BOW_RANGE - 0.01f;
         public bool CanAttack => Time.time >= nextAttackTime;
+        /// <summary>Seconds left before the next attack or mage spell can start.</summary>
+        public float AttackCooldownLeft => Mathf.Max(0f, nextAttackTime - Time.time);
+        /// <summary>Consumes the unit's attack turn (used by mage spells so skills and auto-attack cannot fire at once).</summary>
+        public void ConsumeAttackTurn() => nextAttackTime = Time.time + attackCooldown;
+        /// <summary>Clears the attack cooldown immediately (for EditMode unit tests).</summary>
+        public void ResetAttackCooldown() => nextAttackTime = 0f;
 
         /// <summary>Raised when an attack swing starts (rigged characters play their attack clip).</summary>
         public event Action OnAttackStarted;
@@ -188,6 +194,8 @@ namespace BattleOfAges.Combat
 
         /// <summary>Share of the damage dealt that heals this unit (the Vampiric artifact).</summary>
         public float LifeSteal { get; set; }
+        /// <summary>Flat bonus HP restored per landed hit (the Vampiric artifact).</summary>
+        public int LifeStealFlat { get; set; }
 
         /// <summary>Strong enough to break a wall (GameBalance.WallBreachStrength: a knight and up).</summary>
         public bool CanHarmWalls => Strength >= GameBalance.WallBreachStrength;
@@ -200,7 +208,9 @@ namespace BattleOfAges.Combat
             target.LastAttacker = this;
             int before = target.CurrentHealth;
             target.TakeDamage(damage, ignoreArmor);
-            if (LifeSteal > 0f) GetComponent<HealthComponent>()?.Heal(Mathf.RoundToInt((before - target.CurrentHealth) * LifeSteal)); // the Vampiric artifact
+            int dealt = before - target.CurrentHealth;
+            if (dealt > 0 && (LifeSteal > 0f || LifeStealFlat > 0))
+                GetComponent<HealthComponent>()?.Heal(Mathf.RoundToInt(dealt * LifeSteal) + LifeStealFlat); // the Vampiric artifact (15% + 1)
 
             // Battle experience (docs/GAME_DESIGN.md §11.1); heroes count kills for their own levels (Killed)
             if (progress == null) progress = GetComponent<UnitProgress>();

@@ -480,6 +480,7 @@ namespace BattleOfAges.UI
                 Equipment gear = player.Gear;
                 Item worn = gear[item.Slot];
                 if (gear.IsLocked(item.Slot)) s += "\n" + TipText.Dim(Loc.Pick("У героя цей слот тримає артефакт", "Hero slot is occupied by an artifact"));
+                else if (gear.IsForbidden(item.Slot)) s += "\n" + TipText.Dim(Loc.Pick("Дуелянт не носить щита", "Duelist cannot wear a shield"));
                 else s += "\n" + TipText.Dim(worn.IsEmpty ? Loc.Pick("У героя слот вільний", "Hero slot is empty") : Loc.Pick("У героя зараз: ", "Hero currently wears: ") + worn)
                           + TipText.Compare(gear.StatsWith(worn), gear.StatsWith(item), Loc.Pick("Герою, якщо надягти:", "For hero if equipped:"));
             }

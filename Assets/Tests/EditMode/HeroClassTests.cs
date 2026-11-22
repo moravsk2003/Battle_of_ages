@@ -151,6 +151,34 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
+        public void Dd_CannotWearAShield_AndStripsWornShieldOnClassChoice()
+        {
+            var shield = new Item(ItemType.Shield, 3);
+            gear.Equip(shield);
+            Assert.AreEqual(shield, gear[EquipSlot.Shield]);
+            Assert.Greater(gear.DamageReduction, 0f);
+
+            hero.ChooseClass(HeroClass.Dd);
+            Assert.IsTrue(gear.IsForbidden(EquipSlot.Shield), "shield slot forbidden for Dd");
+            Assert.IsTrue(gear[EquipSlot.Shield].IsEmpty, "existing shield stripped on becoming Dd");
+            Assert.AreEqual(0f, gear.DamageReduction, 1e-4f, "no shield reduction left");
+
+            Item returned = gear.Equip(new Item(ItemType.Shield, 5));
+            Assert.AreEqual(new Item(ItemType.Shield, 5), returned, "shield refused and returned");
+            Assert.IsTrue(gear[EquipSlot.Shield].IsEmpty);
+
+            Armory.Instance.Clear();
+            Armory.Instance.Add(new Item(ItemType.Shield, 4));
+            Assert.IsFalse(Armory.Instance.EquipFromStore(gear, new Item(ItemType.Shield, 4)), "armory refuses shield for Dd");
+            Assert.AreEqual(0, GearDispenser.Upgrade(gear), "dispenser skips shield for Dd");
+            Armory.Instance.Clear();
+
+            AI.UnitStats ddStats = AI.UnitStats.Of(AI.UnitGroup.Hero(UnitRank.General, 3, HeroClass.Dd));
+            AI.UnitStats tankStats = AI.UnitStats.Of(AI.UnitGroup.Hero(UnitRank.General, 3, HeroClass.Tank));
+            Assert.Less(ddStats.Reduction, tankStats.Reduction, "abstract UnitStats excludes shield for Dd");
+        }
+
+        [Test]
         public void AfterAMeleeHit_TheAttackerIsSlowed()
         {
             var victim = new GameObject("Victim", typeof(HealthComponent));

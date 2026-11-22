@@ -54,7 +54,7 @@ namespace BattleOfAges.Crafting
             int given = 0;
             foreach (Equipment e in units)
             {
-                if (e == null || e.IsLocked(item.Slot) || e[item.Slot].Equals(item)) continue;
+                if (e == null || e.IsLocked(item.Slot) || e.IsForbidden(item.Slot) || e[item.Slot].Equals(item)) continue;
                 if (Armory.Instance.CountOf(item) == 0) break;
                 if (Equip(e, item)) given++;
             }
@@ -71,7 +71,7 @@ namespace BattleOfAges.Crafting
             int changed = 0;
             foreach (EquipSlot slot in ItemTypeNames.Slots)
             {
-                if (gear.IsLocked(slot)) continue;
+                if (gear.IsLocked(slot) || gear.IsForbidden(slot)) continue;
                 Item worn = gear[slot];
                 ItemType type;
                 if (slot == EquipSlot.Weapon)

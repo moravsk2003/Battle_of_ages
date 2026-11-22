@@ -42,7 +42,7 @@ namespace BattleOfAges.PlayModeTests
             yield return null;
             UnitProgress p = unit.GetComponent<UnitProgress>();
             Assert.AreEqual(HumanoidModelBuilder.HumanType.Villager, Look(unit), "a person");
-            var expected = new[] { HumanoidModelBuilder.HumanType.Soldier, HumanoidModelBuilder.HumanType.KnightGuard, HumanoidModelBuilder.HumanType.General };
+            var expected = new[] { HumanoidModelBuilder.HumanType.Soldier, HumanoidModelBuilder.HumanType.KnightGuard, HumanoidModelBuilder.HumanType.Captain, HumanoidModelBuilder.HumanType.General };
             foreach (HumanoidModelBuilder.HumanType want in expected)
             {
                 p.Promote();

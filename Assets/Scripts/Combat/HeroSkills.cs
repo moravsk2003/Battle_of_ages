@@ -205,7 +205,7 @@ namespace BattleOfAges.Combat
                     readyAt[slot] = Time.time + GameBalance.HealCooldown;
                     return true;
                 case HeroClass.Mage:
-                    if (Combat == null) return false;
+                    if (Combat == null || !Combat.CanAttack) return false;
                     if (slot == 0)
                     {
                         Vector3 dir = forward;
@@ -248,6 +248,7 @@ namespace BattleOfAges.Combat
         private void CastLikeAnAttack(System.Action effect)
         {
             float windup = GameBalance.MageWindup;
+            Combat.ConsumeAttackTurn();
             Combat.Recover(windup + GameBalance.RangedRootSeconds, rooted: true);
             Combat.TriggerAttackAnimation();
             if (windup <= 0f || !Application.isPlaying) { effect(); return; }

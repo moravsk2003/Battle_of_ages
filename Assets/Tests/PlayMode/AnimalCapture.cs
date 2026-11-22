@@ -13,7 +13,7 @@ namespace BattleOfAges.PlayModeTests
 {
     /// <summary>
     /// Visual review tool for one animal model (not a regular test): 14 views around a single specimen that faces the
-    /// sun, plus a gait strip, a grazing pose, a group and a scale comparison. CAPTURE_ANIMAL = Boar / Deer / Rabbit,
+    /// sun, plus a gait strip, a grazing pose, a group and a scale comparison. CAPTURE_ANIMAL = Boar / Deer / Rabbit / Wolf,
     /// CAPTURE_VIEWS = 1..14 (priority order), CAPTURE_FROM = first view, CAPTURE_LIST = "3,8,10" (view numbers),
     /// CAPTURE_LOD = forced LOD level of the animals, CAPTURE_DIR = output folder.
     /// </summary>

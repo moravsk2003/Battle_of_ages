@@ -5,8 +5,8 @@ using BattleOfAges.Crafting;
 namespace BattleOfAges.Combat
 {
     /// <summary>
-    /// A hero's level (docs/GAME_DESIGN.md §8): experience only from kills, by the victim's rank (person 2, warrior 4,
-    /// knight 10, general 50; a hero victim x (1 + its level)). Going from level n to n + 1 costs 100 x n. Each level
+    /// A hero's level (docs/GAME_DESIGN.md §8): experience only from kills, by the victim's rank (person 3, warrior 5,
+    /// knight 15, general 50; a hero victim x (1 + its level)). Going from level n to n + 1 costs 100 x n. Each level
     /// gives one attribute point (+5 strength or +50 HP) and one skill point. The hero's rank never changes (UnitProgress).
     /// </summary>
     [DisallowMultipleComponent]
@@ -102,6 +102,12 @@ namespace BattleOfAges.Combat
             // The mage strikes only with a staff: the hero's plain starting sword becomes a plain staff
             Equipment gear = GetComponent<Equipment>();
             if (c == HeroClass.Mage && gear != null && gear[EquipSlot.Weapon].Equals(new Item(ItemType.Sword, 0))) gear.Equip(new Item(ItemType.Staff, 0));
+            if (HeroClassRules.ForbidsShield(c) && gear != null && !gear[EquipSlot.Shield].IsEmpty)
+            {
+                Item oldShield = gear.Unequip(EquipSlot.Shield);
+                if (!oldShield.IsEmpty && (combat == null || combat.Team == RTS.UnitSpatialGrid.TeamPlayer))
+                    Armory.Instance?.Add(oldShield);
+            }
             ApplyStats();
             if (combat == null || combat.Team == RTS.UnitSpatialGrid.TeamPlayer) UI.GameSound.Play2D(UI.GameSound.Kind.Promote);
             Changed?.Invoke(this);
@@ -112,7 +118,7 @@ namespace BattleOfAges.Combat
         float IStatModifier.StrengthFactor(bool bow) => HeroClassRules.StrengthFactor(heroClass, bow);
         float IStatModifier.CooldownFactor(bool bow) => HeroClassRules.CooldownFactor(heroClass, bow);
 
-        float IStatModifier.WeaponMultiplier(float worn) { HeroArtifacts a = GetComponent<HeroArtifacts>(); return a != null ? a.WeaponMultiplier(worn) : worn; }
+        float IStatModifier.WeaponMultiplier(float worn) { HeroArtifacts a = GetComponent<HeroArtifacts>(); return a != null ? a.WeaponMultiplier(worn, heroClass) : worn; }
         float IStatModifier.DamageReduction(float worn) { HeroArtifacts a = GetComponent<HeroArtifacts>(); return a != null ? a.DamageReduction(worn) : worn; }
 
         /// <summary>The mage runs like 70% of its rank's strength (a hero general: 35) and of its HP; its strength points go into its spells only.</summary>
@@ -125,6 +131,7 @@ namespace BattleOfAges.Combat
 
         float IStatModifier.SpeedHealth(float health) => heroClass == HeroClass.Mage ? health * GameBalance.MageBodyStrengthShare : health;
         bool IStatModifier.CastsWithStaff => heroClass == HeroClass.Mage;
+        bool IStatModifier.ForbidsShield => HeroClassRules.ForbidsShield(heroClass);
 
         float IStatModifier.Range(float range, bool bow, float strength)
         {
@@ -202,6 +209,7 @@ namespace BattleOfAges.Combat
             skillPoints = Mathf.Max(0, freeSkills);
             strengthPoints = Mathf.Max(0, strengthSpent);
             healthPoints = Mathf.Max(0, healthSpent);
+            if (HeroClassRules.ForbidsShield(heroClass)) GetComponent<Equipment>()?.Unequip(EquipSlot.Shield);
             ApplyStats();
             Changed?.Invoke(this);
         }

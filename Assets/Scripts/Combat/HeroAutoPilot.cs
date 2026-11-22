@@ -37,6 +37,17 @@ namespace BattleOfAges.Combat
             }
         }
 
+        /// <summary>Triggers consumable artifacts (FullHeal below 30% HP, Lightning when an enemy is in range).</summary>
+        public static void UseArtifacts(CombatUnit me, HealthComponent self, HealthComponent target)
+        {
+            if (me == null || self == null || !self.IsAlive || !me.TryGetComponent(out HeroArtifacts bag)) return;
+            if (bag.Has(ArtifactType.FullHeal) && self.CurrentHealth <= Mathf.Max(1, Mathf.RoundToInt(self.MaxHealth * 0.30f)))
+                bag.Use(ArtifactType.FullHeal);
+            if (bag.Has(ArtifactType.Lightning) && target != null && target.IsAlive
+                && (target.transform.position - me.transform.position).sqrMagnitude <= GameBalance.LightningRange * GameBalance.LightningRange)
+                bag.Use(ArtifactType.Lightning);
+        }
+
         /// <summary>
         /// The class's active skill when it pays, against this target: the tank heals below half HP, the mage casts at a
         /// target in range (the meteor, else the fan), the archer makes its next shot a piercing one, the DD dashes at a
@@ -45,6 +56,7 @@ namespace BattleOfAges.Combat
         public static void UseSkills(CombatUnit me, HealthComponent self, HealthComponent target)
         {
             if (me == null || target == null || !target.IsAlive) return;
+            UseArtifacts(me, self, target);
             HeroSkills skills = me.GetComponent<HeroSkills>();
             HeroProgress hero = me.GetComponent<HeroProgress>();
             if (skills == null || hero == null || !skills.HasActive) return;
@@ -53,7 +65,7 @@ namespace BattleOfAges.Combat
             switch (hero.Class)
             {
                 case HeroClass.Tank: if (self != null && self.CurrentHealth < self.MaxHealth / 2) skills.UseActive(0, to); break;
-                case HeroClass.Mage: if (d <= reach && !skills.UseActive(1, to)) skills.UseActive(0, to); break;
+                case HeroClass.Mage: if (d <= reach && me.CanAttack && !skills.UseActive(1, to)) skills.UseActive(0, to); break;
                 case HeroClass.Archer: if (d <= reach + 0.5f && me.CanAttack) skills.UseActive(0, to); break;
                 case HeroClass.Dd:
                     if (d > reach + 3f) skills.UseActive(0, to);

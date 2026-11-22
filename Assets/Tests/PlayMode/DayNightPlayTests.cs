@@ -32,6 +32,7 @@ namespace BattleOfAges.PlayModeTests
             yield return null; yield return null;
             Assert.AreEqual(1f, cycle.Brightness, 0.02f, "noon: the scene's full light");
             Assert.AreEqual(1f, cycle.AmbientShare, 0.05f);
+            float noonReflection = RenderSettings.reflectionIntensity;
             cap?.Shoot(0, "noon", eye.transform.position, eye.transform.position + eye.transform.forward * 10f);
 
             WorldClock.GameHours = 18.5 - WorldClock.DayStartHour;
@@ -42,6 +43,7 @@ namespace BattleOfAges.PlayModeTests
             yield return null; yield return null;
             Assert.AreEqual(DayNightCycle.MoonShare, cycle.Brightness, 0.02f, "midnight of the first night: a full moon's light");
             Assert.That(cycle.AmbientShare, Is.InRange(0.25f, 0.5f), "darker, but one still sees (a full moon)");
+            Assert.Less(RenderSettings.reflectionIntensity, noonReflection * 0.55f, "the sky's reflection dims too (eyes shone white at night)");
             Assert.Greater(RenderSettings.sun.transform.forward.y, -1f);
             Assert.Less(RenderSettings.sun.transform.forward.y, 0f, "the moonlight comes from above");
             cap?.Shoot(2, "midnight", eye.transform.position, eye.transform.position + eye.transform.forward * 10f);

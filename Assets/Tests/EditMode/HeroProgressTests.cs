@@ -47,12 +47,12 @@ namespace BattleOfAges.Tests
             CombatUnit combat = heroObj.GetComponent<CombatUnit>();
             HealthComponent hp = heroObj.GetComponent<HealthComponent>();
             Assert.AreEqual(8f + 2f, combat.Strength, 1e-4f, "Hero warrior: x2 of strength 4, and +1 for each of its two levels.");
-            Assert.AreEqual(80 + 20, hp.MaxHealth, "and +10 HP for each");
+            Assert.AreEqual(100 + 20, hp.MaxHealth, "x2 of HP 50, and +10 HP for each");
 
             Assert.IsTrue(hero.SpendOnStrength());
             Assert.AreEqual(15f, combat.Strength, 1e-4f, "+5 strength.");
             Assert.IsTrue(hero.SpendOnHealth());
-            Assert.AreEqual(150, hp.MaxHealth, "+50 HP.");
+            Assert.AreEqual(170, hp.MaxHealth, "+50 HP.");
             Assert.IsFalse(hero.SpendOnHealth(), "No points left.");
         }
 
@@ -64,9 +64,11 @@ namespace BattleOfAges.Tests
             try
             {
                 UnitProgress.Setup(victim, UnitRank.Person);
-                Assert.AreEqual(2, HeroProgress.KillXp(victim));
+                Assert.AreEqual(3, HeroProgress.KillXp(victim));
+                UnitProgress.Setup(victim, UnitRank.Warrior);
+                Assert.AreEqual(5, HeroProgress.KillXp(victim));
                 UnitProgress.Setup(victim, UnitRank.Knight);
-                Assert.AreEqual(10, HeroProgress.KillXp(victim));
+                Assert.AreEqual(15, HeroProgress.KillXp(victim));
 
                 UnitProgress.Setup(victim, UnitRank.General, hero: true);
                 HeroProgress enemyHero = victim.AddComponent<HeroProgress>();

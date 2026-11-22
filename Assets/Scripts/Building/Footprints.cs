@@ -63,8 +63,11 @@ namespace BattleOfAges.Building
                 }
                 else
                 {
+                    // Its own rectangle, as its collider (ZoneBuildingBuilder: Size.x along its X): a square of the longest side
+                    // kept people 4 m off the reception hall's long walls - "an invisible building NPCs cannot pass, I can"
                     Vector3 size = BuildingData.GetDefinition(b.Type).Size;
-                    halfX = halfZ = Mathf.Max(size.x, size.z) * 0.5f;
+                    halfX = size.x * 0.5f;
+                    halfZ = size.z * 0.5f;
                 }
                 var rect = new Rect { X = p.x, Z = p.z, HalfX = halfX, HalfZ = halfZ, Cos = cos, Sin = sin };
                 float reach = Mathf.Max(halfX, halfZ) * 1.42f + 1f;

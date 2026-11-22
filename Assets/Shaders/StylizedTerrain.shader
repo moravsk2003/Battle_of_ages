@@ -158,10 +158,14 @@ Shader "Custom/StylizedTerrain"
                 float m4 = noise2D(uv * 2.6 + float2(1.7, 3.3)); // fine speckle
 
                 // ---- Grass: biome colour (vertex colour), white vertex colour = fall back to material colours
+                // The biome colour is written as an sRGB colour (ProceduralBiomeChunk.GetBlendedBiomeColor) and vertex colours
+                // are not converted in a linear project, as material colours are: read raw, the ground was a pale khaki under
+                // blades of the same colour taken as a material colour (GrassBlades' _BiomeTint), and the field's edge showed.
                 float3 vc = input.vertexColor.rgb;
+                float3 vcLinear = vc * (vc * (vc * 0.305306011 + 0.682171111) + 0.012522878); // sRGB -> linear
                 float isWhite = step(2.9, vc.r + vc.g + vc.b);
                 float3 materialGrass = lerp(_GrassDeep.rgb, _GrassMid.rgb, m1);
-                float3 biome = lerp(vc, materialGrass, isWhite);
+                float3 biome = lerp(vcLinear, materialGrass, isWhite);
 
                 float aa = length(fwidth(uv));
                 float keep = 1.0 - _SurfaceDetailCut;
@@ -184,9 +188,9 @@ Shader "Custom/StylizedTerrain"
                 grass *= lerp(1.0, lerp(0.80, 1.14, m4), detailFade);              // blade speckle up close
                 // Up close: tufts and gaps, soil between the tufts, straw and last year's dead blades
                 grass *= lerp(0.82, 1.1, f1) * lerp(0.86, 1.1, f2) * lerp(0.88, 1.08, f3);
-                float soilShows = smoothstep(0.6, 0.85, f1 * 0.55 + f2 * 0.45) * fade31;
-                float straw = smoothstep(0.68, 0.9, f3 * 0.6 + f2 * 0.4) * fade31;
-                grass = lerp(grass, float3(0.52, 0.47, 0.30) * lerp(0.8, 1.1, f3), straw * 0.3);
+                float soilShows = smoothstep(0.66, 0.88, f1 * 0.55 + f2 * 0.45) * fade31;
+                float straw = smoothstep(0.72, 0.92, f3 * 0.6 + f2 * 0.4) * fade31;
+                grass = lerp(grass, float3(0.52, 0.47, 0.30) * lerp(0.8, 1.1, f3), straw * 0.2);
 
                 // Sparse wildflowers up close
                 float flowers = detailFade > 0.0 ? smoothstep(0.80, 0.93, m3 * noise2D(uv * 1.7 + 4.4)) * detailFade : 0.0;
@@ -218,7 +222,7 @@ Shader "Custom/StylizedTerrain"
                     dirt = lerp(dirt, float3(0.52, 0.49, 0.45) * lerp(0.75, 1.1, f2), max(pebble * 0.8, stone * 0.9));
                     dirt *= 1.0 - crack * 0.4;
                 }
-                grass = lerp(grass, dirt * 0.85, soilShows * 0.45);
+                grass = lerp(grass, dirt * 0.85, soilShows * 0.3);
 
                 // ---- Rock: strata, grain on the face's own plane (the view from above stretched it into streaks down a
                 // cliff), lichen; only on rock
@@ -272,7 +276,8 @@ Shader "Custom/StylizedTerrain"
                 surface.albedo = albedo;
                 surface.metallic = 0.0;
                 surface.specular = half3(0, 0, 0);
-                surface.smoothness = lerp(lerp(0.08, 0.18, rockSlope), 0.38, snow);
+                // Grass ground is matte (no sky sheen: seen low across a meadow it greyed the ground under the blades); dirt a little, rock and snow more
+                surface.smoothness = lerp(lerp(lerp(0.0, 0.08, max(bare, soilShows)), 0.18, rockSlope), 0.38, snow);
                 surface.occlusion = lerp(0.82, 1.0, m3) * lerp(0.8, 1.0, f1) * (1.0 - crack * 0.3);
                 surface.alpha = 1.0;
                 surface.normalTS = half3(0, 0, 1);

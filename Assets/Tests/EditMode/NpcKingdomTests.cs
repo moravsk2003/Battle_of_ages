@@ -263,5 +263,101 @@ namespace BattleOfAges.Tests
             CollectionAssert.AreEqual(new[] { KingdomTown.RuinCode(KingdomTown.Kind.House, 2) }, rich.Ruins, "the wall first, in its turn");
             Assert.AreEqual(100f - KingdomTown.RepairWood(KingdomTown.Kind.Wall), rich.Wood, 1e-3f, "for its wood");
         }
+
+        [Test]
+        public void CraftGearFor_EquipsFullWeaponsAndArmor_SpendsResources_AndRaisesPower()
+        {
+            NpcKingdom k = NpcKingdom.Found(Vector3.zero, "Smithy", 0, 10, HeroClass.Tank);
+            k.SetHallLevel(3); // GearLevel = 2
+            k.AddSubject(UnitRank.Knight, k.Spot(), withModel: false);
+            for (int i = 0; i < 3; i++) k.AddSubject(UnitRank.Warrior, k.Spot(), withModel: false); // 1 becomes archer
+            for (int i = 0; i < 4; i++) k.AddSubject(UnitRank.Person, k.Spot(), withModel: false); // 2 stay in garrison, 2 join raid
+
+            k.Economy.Wood = 1000f;
+            k.Economy.Ore = 500f;
+            List<HostileMobAI> party = k.RaidParty();
+            float powerBefore = NpcKingdom.PowerOf(party.ConvertAll(m => m.Health));
+
+            int crafted = k.CraftGearFor(party, reserveHallUpgrade: false);
+            float powerAfter = NpcKingdom.PowerOf(party.ConvertAll(m => m.Health));
+
+            Assert.Greater(crafted, 0);
+            Assert.Less(k.Economy.Wood, 1000f);
+            Assert.Less(k.Economy.Ore, 500f);
+            Assert.Greater(powerAfter, powerBefore);
+
+            Equipment kingGear = k.King.GetComponent<Equipment>();
+            Assert.AreEqual(new Item(ItemType.Sword, 2), kingGear[EquipSlot.Weapon]);
+            Assert.AreEqual(new Item(ItemType.Shield, 2), kingGear[EquipSlot.Shield]);
+            Assert.AreEqual(new Item(ItemType.Helmet, 2), kingGear[EquipSlot.Helmet]);
+            Assert.AreEqual(new Item(ItemType.Armor, 2), kingGear[EquipSlot.Chest]);
+            Assert.AreEqual(new Item(ItemType.Gloves, 2), kingGear[EquipSlot.Gloves]);
+            Assert.AreEqual(new Item(ItemType.Boots, 2), kingGear[EquipSlot.Boots]);
+
+            bool checkedPerson = false, checkedArcher = false;
+            foreach (HostileMobAI m in party)
+            {
+                if (m == k.King) continue;
+                Equipment gear = m.GetComponent<Equipment>();
+                UnitProgress up = m.GetComponent<UnitProgress>();
+                if (up.Rank == UnitRank.Person)
+                {
+                    checkedPerson = true;
+                    Assert.AreEqual(new Item(ItemType.Sword, 2), gear[EquipSlot.Weapon]);
+                    Assert.AreEqual(new Item(ItemType.Armor, 2), gear[EquipSlot.Chest]);
+                    Assert.AreEqual(new Item(ItemType.Shield, 2), gear[EquipSlot.Shield]);
+                    Assert.AreEqual(new Item(ItemType.Helmet, 2), gear[EquipSlot.Helmet]);
+                    Assert.AreEqual(new Item(ItemType.Gloves, 2), gear[EquipSlot.Gloves]);
+                    Assert.AreEqual(new Item(ItemType.Boots, 2), gear[EquipSlot.Boots]);
+                }
+                else if (gear.HasBow)
+                {
+                    checkedArcher = true;
+                    Assert.AreEqual(new Item(ItemType.Bow, 2), gear[EquipSlot.Weapon]);
+                    Assert.IsTrue(gear[EquipSlot.Shield].IsEmpty);
+                    Assert.AreEqual(new Item(ItemType.Armor, 2), gear[EquipSlot.Chest]);
+                    Assert.AreEqual(new Item(ItemType.Helmet, 2), gear[EquipSlot.Helmet]);
+                    Assert.AreEqual(new Item(ItemType.Gloves, 2), gear[EquipSlot.Gloves]);
+                    Assert.AreEqual(new Item(ItemType.Boots, 2), gear[EquipSlot.Boots]);
+                }
+            }
+            Assert.IsTrue(checkedPerson, "at least one drafted person should be in the raid party");
+            Assert.IsTrue(checkedArcher, "an archer warrior should be in the raid party");
+        }
+
+        [Test]
+        public void CraftGearFor_RespectsDuelistNoShield_LockedArtifacts_AndHallReserve()
+        {
+            NpcKingdom k = NpcKingdom.Found(Vector3.zero, "Duelist", 0, 10, HeroClass.Dd);
+            k.SetHallLevel(3); // GearLevel = 2
+            Equipment kingGear = k.King.GetComponent<Equipment>();
+            kingGear.Unequip(EquipSlot.Helmet);
+            kingGear.Unequip(EquipSlot.Chest);
+            kingGear.Unequip(EquipSlot.Gloves);
+            kingGear.Unequip(EquipSlot.Boots);
+            HeroArtifacts bag = k.King.gameObject.AddComponent<HeroArtifacts>();
+            bag.Add(ArtifactType.Armor90);
+
+            k.Economy.Wood = 300f;
+            k.Economy.Ore = 100f;
+            k.CraftGearFor(new List<HostileMobAI> { k.King }, reserveHallUpgrade: false);
+
+            Assert.AreEqual(new Item(ItemType.Sword, 2), kingGear[EquipSlot.Weapon]);
+            Assert.IsTrue(kingGear[EquipSlot.Shield].IsEmpty, "duelist cannot wear a shield");
+            Assert.IsTrue(kingGear[EquipSlot.Helmet].IsEmpty, "locked by Armor90");
+            Assert.IsTrue(kingGear[EquipSlot.Chest].IsEmpty, "locked by Armor90");
+            Assert.IsTrue(kingGear[EquipSlot.Gloves].IsEmpty, "locked by Armor90");
+            Assert.IsTrue(kingGear[EquipSlot.Boots].IsEmpty, "locked by Armor90");
+
+            NpcKingdom r = NpcKingdom.Found(new Vector3(100f, 0f, 0f), "Reserve", 0, 10);
+            r.SetHallLevel(1); // Cap = 15, Hall II costs 60 wood, 10 ore
+            for (int i = 0; i < 13; i++) r.AddSubject(UnitRank.Person, r.Spot(), withModel: false);
+            r.Economy.Wood = 70f;
+            r.Economy.Ore = 15f;
+            r.CraftGearFor(r.RaidParty(), reserveHallUpgrade: true);
+            Assert.GreaterOrEqual(r.Economy.Wood, 60f, "hall upgrade wood stays reserved");
+            Assert.GreaterOrEqual(r.Economy.Ore, 10f, "hall upgrade ore stays reserved");
+            Assert.IsTrue(r.TryUpgradeHall(), "can still upgrade hall right after gearing");
+        }
     }
 }

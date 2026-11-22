@@ -38,6 +38,12 @@ namespace BattleOfAges.Utils
             /// <summary>The plume's feathers turn to this at their tips.</summary>
             public Color PlumeTip = new Color(0.62f, 0.06f, 0.08f);
             public bool Crown;
+            /// <summary>Where the cape's hem hangs (character height): mid-thigh by default, the captain's short one at the waist.</summary>
+            public float CapeBottom = 0.56f;
+            /// <summary>A crest of horsehair along the helm from the brow over the top to the nape (clear: none).</summary>
+            public Color Crest;
+            /// <summary>A sash over the shoulder to the other hip in place of the cross on the surcoat (clear: the cross).</summary>
+            public Color Sash;
         }
 
         public static readonly Style KnightStyle = new Style { Key = "Knight", Surcoat = Surcoat, Trim = Gold, Field = ShieldField };
@@ -58,6 +64,17 @@ namespace BattleOfAges.Utils
         {
             Key = "Hero", Surcoat = new Color(0.11f, 0.20f, 0.52f), Trim = Gold, Field = new Color(0.12f, 0.23f, 0.58f),
             Cape = new Color(0.07f, 0.11f, 0.32f), Plume = new Color(0.95f, 0.94f, 0.90f), PlumeTip = new Color(0.10f, 0.22f, 0.62f)
+        };
+
+        /// <summary>
+        /// The captain (§11.1, between knight and general): the knight's plate under a forest green surcoat with a gold sash
+        /// over the right shoulder to the left hip instead of the cross, a short dark green cape to the waist, and a crest of
+        /// red horsehair over the helm from brow to nape (no crown, no plume: those are the general's and the hero's).
+        /// </summary>
+        public static readonly Style CaptainStyle = new Style
+        {
+            Key = "Captain", Surcoat = new Color(0.11f, 0.28f, 0.15f), Trim = new Color(0.80f, 0.80f, 0.76f), Field = new Color(0.12f, 0.30f, 0.16f),
+            Cape = new Color(0.07f, 0.17f, 0.09f), CapeBottom = 0.88f, Crest = new Color(0.55f, 0.06f, 0.05f), Sash = Gold
         };
 
         private static Style style = KnightStyle; // the one being built (Paint reads it)
@@ -264,7 +281,15 @@ namespace BattleOfAges.Utils
                 float faces = Mathf.Max(Mathf.InverseLerp(0.0f, 0.05f, p.z), Mathf.InverseLerp(-0.07f, -0.12f, p.z));
                 float upright = Band(p.x, 0.04f) * Mathf.Clamp01((1.19f - p.y) / 0.004f) * Mathf.Clamp01((p.y - 0.40f) / 0.004f);
                 float arm = Band(p.y - 1.0f, 0.04f) * Band(p.x, 0.15f);
-                c = Color.Lerp(c, style.Trim, Mathf.Max(upright, arm) * faces);
+                if (style.Sash.a > 0f)
+                {
+                    // The sash: from the top of one shoulder down to the other hip, front and back alike (it goes over the shoulder)
+                    float across = (p.x + 0.16f) * 0.81f + (p.y - 1.22f) * 0.59f; // along the line's normal, (0.59, -0.81) its direction
+                    float sash = Band(across, 0.042f) * Mathf.Clamp01((1.26f - p.y) / 0.004f) * Mathf.Clamp01((p.y - 0.72f) / 0.004f);
+                    c = Color.Lerp(c, style.Sash * (0.9f + 0.15f * Mathf.Sin(across * 300f)), sash); // a ribbed silk weave
+                    c = Color.Lerp(c, style.Sash * 0.55f, Band(Mathf.Abs(across) - 0.042f, 0.004f) * Mathf.Clamp01((1.26f - p.y) / 0.004f) * Mathf.Clamp01((p.y - 0.72f) / 0.004f)); // its edges
+                }
+                else c = Color.Lerp(c, style.Trim, Mathf.Max(upright, arm) * faces);
                 c = Color.Lerp(c, style.Trim, Mathf.Clamp01((0.365f - p.y) / 0.004f) * Mathf.Clamp01((p.y - 0.343f) / 0.004f + 1f) * (n.y > -0.5f ? 1f : 0f));
                 if (p.y < 0.64f)
                 {
@@ -311,13 +336,15 @@ namespace BattleOfAges.Utils
         {
             var kit = new MeshKit();
             int rows = near ? 14 : 4, cols = near ? 24 : 6;
-            const float Top = 1.27f, Bottom = 0.56f, T = 0.008f;
+            const float Top = 1.27f, T = 0.008f;
+            float Bottom = style.CapeBottom, length = (Top - Bottom) / (Top - 0.56f); // a short cape flares and folds less
             var outer = new Vector3[rows + 1, cols + 1];
             var inner = new Vector3[rows + 1, cols + 1];
             for (int i = 0; i <= rows; i++)
             {
                 float t = i / (float)rows, y = Mathf.Lerp(Top, Bottom, t);
-                float half = Mathf.Lerp(0.2f, 0.31f, t), depth = Mathf.Lerp(0.07f, 0.13f, t), centre = Mathf.Lerp(-0.105f, -0.16f, t);
+                float half = Mathf.Lerp(0.2f, Mathf.Lerp(0.2f, 0.31f, length), t), depth = Mathf.Lerp(0.07f, Mathf.Lerp(0.07f, 0.13f, length), t),
+                      centre = Mathf.Lerp(-0.105f, Mathf.Lerp(-0.105f, -0.16f, length), t);
                 for (int j = 0; j <= cols; j++)
                 {
                     float a = Mathf.Lerp(-1.25f, 1.25f, j / (float)cols);
@@ -396,6 +423,7 @@ namespace BattleOfAges.Utils
             // Dark cap inside the open bottom
             kit.Lathe(Matrix4x4.TRS(o + Vector3.up * 0.012f, Quaternion.identity, new Vector3(Rx * 0.97f, 1f, Rz * 0.97f)), new[] { V2(0f, 0f), V2(1f, 0f) }, near ? 24 : 8, DarkS, (i, a) => Slit);
 
+            if (style.Crest.a > 0f) Crest(kit, o, H, Scale, Keel, near);
             if (!near)
             {
                 if (style.Plume.a > 0f) Plume(kit, o + Vector3.up * (H - 0.01f), false);
@@ -449,6 +477,31 @@ namespace BattleOfAges.Utils
             kit.Lathe(Matrix4x4.TRS(o + Vector3.up * (H - 0.006f), Quaternion.identity, Vector3.one),
                       new[] { V2(0f, 0f), V2(0.012f, 0.002f), V2(0.01f, 0.012f), V2(0.006f, 0.02f), V2(0f, 0.023f) }, 16, BrassS, (i, a) => Brass);
             return kit;
+        }
+
+        /// <summary>
+        /// The captain's crest: horsehair standing up in a ridge along the helm's middle from above the brow band, over the
+        /// point, down to the nape; each tuft leans out from the helm, the hair darker at the root and tipped lighter.
+        /// </summary>
+        private static void Crest(MeshKit kit, Vector3 o, float H, Func<float, float> scale, Func<float, float, float> keel, bool near)
+        {
+            const float Rx = 0.121f, Rz = 0.132f;
+            Vector3 On(float a, float h) => o + new Vector3(Mathf.Sin(a) * Rx * scale(h), h, Mathf.Cos(a) * Rz * scale(h) * keel(a, h));
+            Vector3 middle = o + Vector3.up * (H * 0.4f);
+            int n = near ? 56 : 9;
+            for (int k = 0; k < n; k++)
+            {
+                // From the front (angle 0) at 0.26 up over the point and down the back (angle pi) to 0.14
+                float u = k / (float)(n - 1);
+                Vector3 p = u < 0.5f ? On(0f, Mathf.Lerp(0.26f, H * 0.985f, u * 2f)) : On(Mathf.PI, Mathf.Lerp(H * 0.985f, 0.14f, (u - 0.5f) * 2f));
+                Vector3 outward = (p - middle).normalized;
+                float tall = Mathf.Lerp(0.035f, 0.075f, Mathf.Sin(u * Mathf.PI)); // highest over the top
+                Vector3 along = Vector3.Cross(outward, Vector3.right).normalized;
+                Matrix4x4 m = Matrix4x4.TRS(p + outward * (tall * 0.5f - 0.004f), Quaternion.LookRotation(along, outward), Vector3.one);
+                float shade = near && k % 2 == 1 ? 0.85f : 1f;
+                kit.Box(m, new Vector3(0.018f, tall, near ? 0.026f : 0.06f), near ? 0.005f : 0.008f, ClothS,
+                        q => Color.Lerp(style.Crest * 0.55f, style.Crest * 1.2f, Mathf.Clamp01(Vector3.Dot(q - p, outward) / tall + 0.5f)) * shade);
+            }
         }
 
         /// <summary>

@@ -194,7 +194,12 @@ namespace BattleOfAges.Tests
             Assert.Less(target.CurrentHealth, 1000, "The fan hits (edit mode: at once; in play after the wind-up).");
             Assert.AreEqual(0f, combat.MoveSpeed, 1e-5f, "The mage stands while casting and a moment after.");
             Assert.Greater(speed, 0f);
-            Assert.IsTrue(skills.UseActive(1, Vector3.forward), "The meteor has a target in range.");
+            Assert.IsFalse(combat.CanAttack, "Casting a spell consumes the mage's attack turn.");
+            Assert.IsFalse(combat.TryAttack(target), "Cannot auto-attack right after casting a skill.");
+            Assert.IsFalse(skills.UseActive(1, Vector3.forward), "Cannot cast Meteor in the same turn right after Fire Fan.");
+            combat.ResetAttackCooldown();
+            Assert.IsTrue(skills.UseActive(1, Vector3.forward), "After cooldown the meteor casts and targets in range.");
+            Assert.IsFalse(combat.CanAttack, "Meteor also consumes the mage's attack turn.");
             foreach (MeteorStrike m in Object.FindObjectsByType<MeteorStrike>(FindObjectsSortMode.None)) extra.Add(m.gameObject);
         }
 

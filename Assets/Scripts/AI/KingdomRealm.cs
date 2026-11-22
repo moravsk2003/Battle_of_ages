@@ -100,6 +100,7 @@ namespace BattleOfAges.AI
                     state.Empire = true;
                     state.Hall = 1;
                     state.HallHealth = GameBalance.TownHallHealth[1];
+                    foreach (UnitState u in state.Subjects) u.Rank = (int)UnitRank.Person;
                 }
                 far.Add(state);
             }
@@ -133,7 +134,7 @@ namespace BattleOfAges.AI
                 KingClass = rng.Next((int)HeroClass.Tank, (int)HeroClass.Dd + 1),
                 King = new UnitState { Rank = (int)UnitRank.General, Position = Around(site, rng) }
             };
-            for (int i = 0; i < GameBalance.KingdomStartPeople; i++) s.Subjects.Add(new UnitState { Rank = (int)UnitRank.Person, Position = Around(site, rng) });
+            foreach (UnitRank r in NpcKingdom.RandomStartSquad(rng)) s.Subjects.Add(new UnitState { Rank = (int)r, Position = Around(site, rng) });
             return s.EnsureIds();
         }
 
@@ -372,7 +373,7 @@ namespace BattleOfAges.AI
 
         /// <summary>
         /// A far kingdom over these game hours, by the rules a real one lives by: everyone works at home, births up to the
-        /// hall's cap, people become warriors from work, the hall is raised when the room runs out (not a free hero's),
+        /// hall's cap, units rise a rank from work and the hall's training, the hall is raised when the room runs out (not a free hero's),
         /// an interregnum runs out into the strongest one's reign.
         /// </summary>
         public static void Advance(KingdomState s, float hours)
@@ -391,16 +392,11 @@ namespace BattleOfAges.AI
             int born = economy.Tick(hours, s.Empire ? 0 : s.Subjects.Count, s.Subjects.Count);
             var rng = new System.Random(s.Name.GetHashCode() ^ Mathf.FloorToInt(s.Age * 7f)); // (the same hour's draws: births, work, training)
             for (int i = 0; i < born; i++) s.Subjects.Add(new UnitState { Rank = (int)UnitRank.Person, Position = Around(s.Home, rng) });
-            double chance = 1.0 - System.Math.Pow(1.0 - GameBalance.WorkPromotionPerHour, hours);
-            if (!s.Empire) foreach (UnitState u in s.Subjects) if (u.Rank == (int)UnitRank.Person && rng.NextDouble() < chance) u.Rank = (int)UnitRank.Warrior;
-            // Training, as a real one's (NpcKingdom.PromoteWorkers)
-            int hall = Mathf.Clamp(s.Hall, 0, GameBalance.KingdomKnightTraining.Length - 1);
-            double knight = 1.0 - System.Math.Pow(1.0 - GameBalance.KingdomKnightTraining[hall], hours), general = 1.0 - System.Math.Pow(1.0 - GameBalance.KingdomGeneralTraining[hall], hours);
+            // Work and training, as a real one's (NpcKingdom.PromoteWorkers): at most one rank per unit per tick
+            var chances = new double[(int)UnitRank.General];
+            for (int r = 0; r < chances.Length; r++) chances[r] = NpcKingdom.PromotionChance((UnitRank)r, s.Hall, s.Empire, hours);
             foreach (UnitState u in s.Subjects)
-            {
-                if (u.Rank == (int)UnitRank.Warrior && rng.NextDouble() < knight) u.Rank = (int)UnitRank.Knight;
-                else if (u.Rank == (int)UnitRank.Knight && rng.NextDouble() < general) u.Rank = (int)UnitRank.General;
-            }
+                if (u.Rank >= 0 && u.Rank < chances.Length && rng.NextDouble() < chances[u.Rank]) u.Rank++;
             if (!s.Free && (economy.HallLevel == 0 || s.Subjects.Count >= economy.Cap - GameBalance.KingdomHallRoom) && economy.TryUpgrade())
                 s.HallHealth = GameBalance.TownHallHealth[economy.HallLevel];
             s.Wood = economy.Wood; s.Ore = economy.Ore; s.Hall = economy.HallLevel; s.Births = economy.BirthCarry;

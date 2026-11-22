@@ -26,11 +26,11 @@ namespace BattleOfAges.Combat
         /// <summary>Used once, then gone (and never dropped).</summary>
         public static bool IsConsumable(ArtifactType a) => a == ArtifactType.FullHeal || a == ArtifactType.Lightning;
 
-        /// <summary>The name for a bearer of this class: the ×3,5 weapon is its class's own.</summary>
+        /// <summary>The name for a bearer of this class: the weapon takes its class's form and multiplier (×3.4 melee, ×3 archer/mage).</summary>
         public static string Name(ArtifactType a, HeroClass cls)
         {
-            if (a == ArtifactType.SwordX5 && cls == HeroClass.Archer) return UI.Loc.Pick("Лук ×3,5", "Bow ×3.5");
-            if (a == ArtifactType.SwordX5 && cls == HeroClass.Mage) return UI.Loc.Pick("Посох ×3,5", "Staff ×3.5");
+            if (a == ArtifactType.SwordX5 && cls == HeroClass.Archer) return UI.Loc.Pick("Лук ×3", "Bow ×3");
+            if (a == ArtifactType.SwordX5 && cls == HeroClass.Mage) return UI.Loc.Pick("Посох ×3", "Staff ×3");
             return Name(a);
         }
 
@@ -39,7 +39,7 @@ namespace BattleOfAges.Combat
             switch (a)
             {
                 case ArtifactType.Vampiric: return UI.Loc.Pick("Вампірський", "Vampiric");
-                case ArtifactType.SwordX5: return UI.Loc.Pick("Меч ×3,5", "Sword ×3.5");
+                case ArtifactType.SwordX5: return UI.Loc.Pick("Меч ×3,4", "Sword ×3.4");
                 case ArtifactType.Armor90: return UI.Loc.Pick("Броня 70%", "Armor 70%");
                 case ArtifactType.FullHeal: return UI.Loc.Pick("Повне зцілення", "Full Heal");
                 case ArtifactType.Lightning: return UI.Loc.Pick("Блискавка", "Lightning");
@@ -54,9 +54,9 @@ namespace BattleOfAges.Combat
             {
                 switch (a)
                 {
-                    case ArtifactType.Vampiric: return "10% of damage dealt is restored as HP";
-                    case ArtifactType.SwordX5: return "×3.5 damage (occupies weapon slot, cannot be removed)";
-                    case ArtifactType.Armor90: return "armor set: −70% incoming damage (helmet, chest, gloves, boots; locked; shield separate; magic pierces it)";
+                    case ArtifactType.Vampiric: return "15% of damage dealt + 1 HP restored on hit";
+                    case ArtifactType.SwordX5: return "×3.4 damage for melee, ×3 for archer/mage (occupies weapon slot, cannot be removed)";
+                    case ArtifactType.Armor90: return "armor set: −70% incoming damage (helmet, chest, gloves, boots, shield; locked, no extra shield; magic pierces it)";
                     case ArtifactType.FullHeal: return "consumable: restores full HP + 1 s invulnerability";
                     case ArtifactType.Lightning: return "consumable: 250 magic damage to nearest enemy (ignores armor)";
                     case ArtifactType.Wisdom: return "+20% experience";
@@ -65,9 +65,9 @@ namespace BattleOfAges.Combat
             }
             switch (a)
             {
-                case ArtifactType.Vampiric: return "10% завданої шкоди повертається як HP";
-                case ArtifactType.SwordX5: return "шкода ×3,5 (займає слот зброї, не знімається)";
-                case ArtifactType.Armor90: return "комплект броні: вхідна шкода −70% (шолом, нагрудник, рукавиці, чоботи; не знімається; щит — окремо; магія крізь неї)";
+                case ArtifactType.Vampiric: return "15% завданої шкоди + 1 HP повертається за удар";
+                case ArtifactType.SwordX5: return "шкода ×3,4 у ближньому бою, ×3 для лучника й мага (займає слот зброї, не знімається)";
+                case ArtifactType.Armor90: return "комплект броні: вхідна шкода −70% (шолом, нагрудник, рукавиці, чоботи й щит; не знімається, окремий щит не вдягається; магія крізь неї)";
                 case ArtifactType.FullHeal: return "одноразовий: миттєво все HP і 1 с невразливості";
                 case ArtifactType.Lightning: return "одноразовий: 250 магічної шкоди найближчому ворогу (крізь броню)";
                 case ArtifactType.Wisdom: return "+20% досвіду";

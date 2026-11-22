@@ -45,6 +45,7 @@ namespace BattleOfAges.Net
             if (guest == null || string.IsNullOrEmpty(guest.Save) || Has(guest.Token)) return null;
             SaveData save = JsonUtility.FromJson<SaveData>(guest.Save);
             if (save == null) return null;
+            BattleOfAges.SaveLoad.SaveSystem.Migrate(save); // (a guest's save from before the captain: its ranks move up)
             KingdomState s = FromSave(save, guest);
             KingdomRealm.AddFar(s);
             return s;
@@ -66,6 +67,7 @@ namespace BattleOfAges.Net
             if (string.IsNullOrEmpty(guest.Save)) return true;
             SaveData save = JsonUtility.FromJson<SaveData>(guest.Save);
             if (save == null) return true;
+            BattleOfAges.SaveLoad.SaveSystem.Migrate(save);
             Patch(save, kept);
             guest.Save = JsonUtility.ToJson(save);
             return true;

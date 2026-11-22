@@ -109,7 +109,33 @@ namespace BattleOfAges.SaveLoad
                 foreach (KingdomSave old in d.Kingdoms) d.KingdomStates.Add(KingdomState.FromOldSave(old));
                 d.Kingdoms.Clear();
             }
+            if (d.Version < 3) MoveRanksForCaptain(d);
             d.Version = SaveData.CurrentVersion;
+        }
+
+        /// <summary>
+        /// Version 3 put the captain between the knight and the general: every rank saved as 3 (the general) is 4 now. Units,
+        /// kingdoms (heroes, garrisons, armies) and the target priorities' cells.
+        /// </summary>
+        private static void MoveRanksForCaptain(SaveData d)
+        {
+            int Up(int rank) => rank >= 3 ? rank + 1 : rank;
+            void UpAll(List<UnitState> units) { if (units != null) foreach (UnitState u in units) if (u != null) u.Rank = Up(u.Rank); }
+            if (d.Units != null) foreach (UnitSave u in d.Units) if (u != null) u.Rank = Up(u.Rank);
+            if (d.KingdomStates != null)
+                foreach (KingdomState k in d.KingdomStates)
+                {
+                    if (k == null) continue;
+                    if (k.Hero?.Unit != null) k.Hero.Unit.Rank = Up(k.Hero.Unit.Rank);
+                    if (k.Settlements != null) foreach (SettlementState s in k.Settlements) UpAll(s?.Garrison?.Units);
+                    if (k.Armies != null) foreach (ArmyState a in k.Armies) UpAll(a?.Units);
+                }
+            if (!string.IsNullOrEmpty(d.TargetPriorities))
+            {
+                PriorityTable t = PriorityTable.FromJson(d.TargetPriorities);
+                foreach (PriorityTable.Cell c in t.Cells) c.Rank = Up(c.Rank);
+                d.TargetPriorities = JsonUtility.ToJson(t);
+            }
         }
 
         /// <summary>Saves to the slot. title: the player's name for it; null keeps the one the slot has.</summary>
@@ -408,6 +434,41 @@ namespace BattleOfAges.SaveLoad
                 Crafting.StartingKits.GiveClassWeapon(player.GetComponent<Crafting.Equipment>(), setup.Class);
             }
             if (setup.HasArtifact) player.GetComponent<HeroArtifacts>()?.ChooseStart(setup.Artifact);
+            SpawnPlayerStartSquad(player, World.WorldSettings.Seed);
+        }
+
+        private static void SpawnPlayerStartSquad(GameObject player, int seed)
+        {
+            foreach (RtsUnit u in UnityEngine.Object.FindObjectsByType<RtsUnit>(FindObjectsSortMode.None))
+            {
+                if (u == null || u.GetComponent<FirstPersonController>() != null) continue;
+                u.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(u.gameObject);
+            }
+            var rng = new System.Random(seed ^ 0x504C);
+            List<UnitRank> squad = AI.NpcKingdom.RandomStartSquad(rng);
+            Vector3 center = player.transform.position;
+            int warriorsMade = 0;
+            for (int i = 0; i < squad.Count; i++)
+            {
+                float angle = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float radius = 10f + (float)rng.NextDouble() * 6f;
+                Vector3 pos = center + new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius);
+                pos.y = RtsUnit.GetTerrainHeight(pos);
+                UnitRank rank = squad[i];
+                GameObject go = BuildingNode.CreateWorkerNpc(pos, BuildingNode.NextVillagerName());
+                Equipment gear = go.GetComponent<Equipment>() ?? go.AddComponent<Equipment>();
+                Item[] kit = AI.UnitStats.Kit(rank, 1);
+                if (rank == UnitRank.Warrior && GameBalance.KingdomArcherEvery > 0 && ++warriorsMade % GameBalance.KingdomArcherEvery == 0)
+                    kit = AI.UnitStats.ArcherKit(kit);
+                gear.LoadSlots(kit);
+                UnitProgress.Setup(go, rank);
+                HealthComponent hp = go.GetComponent<HealthComponent>();
+                if (hp != null) hp.InitializeHealth(hp.MaxHealth);
+                BattleOfAges.Utils.RankModel rm = go.GetComponent<BattleOfAges.Utils.RankModel>() ?? go.AddComponent<BattleOfAges.Utils.RankModel>();
+                rm.Sync();
+                CentralEmpire.ApplyTo(go);
+            }
         }
 
         private static IEnumerator FoundKingdomsLater()

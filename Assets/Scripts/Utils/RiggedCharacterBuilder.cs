@@ -121,17 +121,20 @@ namespace BattleOfAges.Utils
         /// <summary>Roles with a sculpted body (KnightModelBuilder): their armour and arms are the model, made again for a bow.</summary>
         public static bool IsSculpted(HumanoidModelBuilder.HumanType type) =>
             type == HumanoidModelBuilder.HumanType.KnightGuard ||
+            type == HumanoidModelBuilder.HumanType.Captain ||
             type == HumanoidModelBuilder.HumanType.General ||
             type == HumanoidModelBuilder.HumanType.HeroPlayer;
 
         private static KnightModelBuilder.Style SculptStyle(HumanoidModelBuilder.HumanType type) =>
             type == HumanoidModelBuilder.HumanType.General ? KnightModelBuilder.GeneralStyle :
+            type == HumanoidModelBuilder.HumanType.Captain ? KnightModelBuilder.CaptainStyle :
             type == HumanoidModelBuilder.HumanType.HeroPlayer ? KnightModelBuilder.HeroStyle : KnightModelBuilder.KnightStyle;
 
         public static bool IsKnight(HumanoidModelBuilder.HumanType type) =>
             type == HumanoidModelBuilder.HumanType.HeroPlayer ||
             type == HumanoidModelBuilder.HumanType.KnightGuard ||
             type == HumanoidModelBuilder.HumanType.Warlord ||
+            type == HumanoidModelBuilder.HumanType.Captain ||
             type == HumanoidModelBuilder.HumanType.General;
 
         /// <summary>Scales the rig so the top of the head is at HeadTopHeight and moves the lowest bone to y = 0.</summary>

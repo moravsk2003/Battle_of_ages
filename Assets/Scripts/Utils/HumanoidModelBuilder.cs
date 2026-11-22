@@ -19,7 +19,9 @@ namespace BattleOfAges.Utils
             /// <summary>The general rank (§11.1): the knight's sculpted plate in the general's colours, cape, crown and plume.</summary>
             General,
             /// <summary>The warrior rank on the villager rig: a padded gambeson instead of the peasant's shirt.</summary>
-            Soldier
+            Soldier,
+            /// <summary>The captain rank (§11.1): the knight's sculpted plate in green with a gold sash, a short cape and a horsehair crest.</summary>
+            Captain
         }
 
         /// <param name="bow">A sculpted knight or general holding a bow instead of sword and shield (CharacterGear.Sculpted).</param>
@@ -29,7 +31,7 @@ namespace BattleOfAges.Utils
             GameObject rigged = RiggedCharacterBuilder.TryCreate(type, name, bow);
             if (rigged != null) return rigged;
             if (type == HumanType.Bandit || type == HumanType.Goblin || type == HumanType.Soldier) type = HumanType.Villager;
-            else if (type == HumanType.Warlord || type == HumanType.General) type = HumanType.KnightGuard;
+            else if (type == HumanType.Warlord || type == HumanType.General || type == HumanType.Captain) type = HumanType.KnightGuard;
 
             GameObject root = new GameObject(name);
 

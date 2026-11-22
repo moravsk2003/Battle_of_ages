@@ -61,11 +61,12 @@ namespace BattleOfAges.PlayModeTests
             KingdomState target = KingdomRealm.Far[0];
             foreach (KingdomState s in KingdomRealm.Far) if (s.Home.magnitude > target.Home.magnitude) target = s;
             string name = target.Name;
+            int expectedPeople = target.Subjects.Count;
             Teleport(hero, target.Home + new Vector3(60f, 0f, 0f));
             yield return new WaitForSeconds(2.5f);
             NpcKingdom real = NpcKingdom.All.FirstOrDefault(k => k.KingdomName == name);
             Assert.IsNotNull(real, "it is real with the hero by it");
-            Assert.AreEqual(GameBalance.KingdomStartPeople, real.Population, "with its people from the state");
+            Assert.AreEqual(expectedPeople, real.Population, "with its people from the state");
             Assert.IsNotNull(real.King, "and its king");
             Teleport(hero, Vector3.zero + new Vector3(5f, 0f, 5f));
             yield return new WaitForSeconds(2.5f);

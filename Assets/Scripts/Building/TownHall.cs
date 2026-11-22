@@ -337,23 +337,41 @@ namespace BattleOfAges.Building
         private float promotionClock;
 
         /// <summary>
-        /// Once per game hour every working person may become a warrior (docs/GAME_DESIGN.md §11.1): the same as
-        /// Binomial(working people, p) promotions, one cheap roll per worker per hour, never per frame.
+        /// Once per game hour every working unit may move up one rank (docs/GAME_DESIGN.md §11.1), by its rank's chance
+        /// (GameBalance.WorkPromotionPerHour): the same as Binomial(working units, p) promotions, one cheap roll per
+        /// worker per hour, never per frame. Returns how many rose; <paramref name="highest"/> is the highest new rank.
         /// </summary>
-        public static int PromoteWorkers(float chance)
+        public static int PromoteWorkers(float[] chanceByRank, out UnitRank highest)
         {
             int promoted = 0;
+            highest = UnitRank.Person;
             var workers = WorkerRegistry.ActiveWorkers;
             for (int i = workers.Count - 1; i >= 0; i--)
             {
                 NpcResourceGatherer w = workers[i];
                 if (w == null || !w.IsWorking) continue;
                 UnitProgress p = w.GetComponent<UnitProgress>();
-                if (p == null || p.Rank != UnitRank.Person || Random.value >= chance) continue;
+                if (p == null || p.IsHero || p.Rank == UnitRank.General) continue;
+                float chance = (int)p.Rank < chanceByRank.Length ? chanceByRank[(int)p.Rank] : 0f;
+                if (Random.value >= chance) continue;
                 p.Promote();
                 promoted++;
+                if (p.Rank > highest) highest = p.Rank;
             }
             return promoted;
+        }
+
+        public static int PromoteWorkers(float[] chanceByRank) => PromoteWorkers(chanceByRank, out _);
+
+        private static string WorkPromotionNote(UnitRank rank)
+        {
+            switch (rank)
+            {
+                case UnitRank.General: return "Робота загартувала: новий генерал";
+                case UnitRank.Captain: return "Робота загартувала: новий капітан";
+                case UnitRank.Knight: return "Робота загартувала: новий лицар";
+                default: return "Робота загартувала: новий воїн";
+            }
         }
 
         private float starveClock;
@@ -388,7 +406,7 @@ namespace BattleOfAges.Building
             {
                 promotionClock -= 1f;
                 ZoneWork.Hour();
-                if (PromoteWorkers(GameBalance.WorkPromotionPerHour) > 0) StrategyHud.Notify("Робота загартувала: новий воїн");
+                if (PromoteWorkers(GameBalance.WorkPromotionPerHour, out UnitRank risen) > 0) StrategyHud.Notify(WorkPromotionNote(risen));
             }
 
             SettlementStock food = Stock;

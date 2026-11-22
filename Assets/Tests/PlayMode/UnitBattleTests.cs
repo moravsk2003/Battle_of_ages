@@ -96,11 +96,22 @@ namespace BattleOfAges.PlayModeTests
             GameObject villager = Track(Building.BuildingNode.CreateWorkerNpc(OnGround(Vector3.zero), "TestVillager"));
             RtsUnit knight = CreateKnight(new Vector3(5f, 0f, 0f));
             yield return null;
+            knight.GetComponent<NpcResourceGatherer>().SetGatherDirective(GatherDirective.Idle); // a soldier standing by, not working
 
-            Building.TownHall.PromoteWorkers(1f); // every working person this hour
-            Assert.AreEqual(UnitRank.Warrior, villager.GetComponent<UnitProgress>().Rank, "Work hardens a person into a warrior.");
-            Assert.AreEqual(UnitRank.Knight, knight.GetComponent<UnitProgress>().Rank, "Only working people are promoted by work.");
+            float[] always = { 1f, 1f, 1f, 1f }; // every working unit this hour
+            Building.TownHall.PromoteWorkers(always);
+            Assert.AreEqual(UnitRank.Warrior, villager.GetComponent<UnitProgress>().Rank, "Work hardens a person into a warrior, one rank an hour.");
+            Assert.AreEqual(UnitRank.Knight, knight.GetComponent<UnitProgress>().Rank, "Only working units are promoted by work.");
             Assert.AreEqual(UnitRanks.Health(UnitRank.Warrior), villager.GetComponent<Crafting.Equipment>().BaseHealth);
+
+            Building.TownHall.PromoteWorkers(always, out UnitRank risen);
+            Assert.AreEqual(UnitRank.Knight, villager.GetComponent<UnitProgress>().Rank, "A working warrior can become a knight.");
+            Assert.AreEqual(UnitRank.Knight, risen);
+            Building.TownHall.PromoteWorkers(always);
+            Assert.AreEqual(UnitRank.Captain, villager.GetComponent<UnitProgress>().Rank, "A working knight a captain.");
+            Building.TownHall.PromoteWorkers(always);
+            Assert.AreEqual(UnitRank.General, villager.GetComponent<UnitProgress>().Rank, "And a working captain a general.");
+            Assert.AreEqual(0, Building.TownHall.PromoteWorkers(always), "A general is the top rank.");
         }
 
         [UnityTest]
@@ -119,7 +130,7 @@ namespace BattleOfAges.PlayModeTests
             victim.GetComponent<HealthComponent>().SetCurrentHealth(1);
             Assert.IsTrue(heroObj.GetComponent<CombatUnit>().TryAttack(victim.GetComponent<HealthComponent>()));
             yield return Run(0.5f); // the swing lands after its wind-up
-            Assert.AreEqual(4, hero.Xp, "Killing a warrior is worth 4 XP.");
+            Assert.AreEqual(5, hero.Xp, "Killing a warrior is worth 5 XP.");
         }
 
         [UnityTest]
@@ -139,7 +150,7 @@ namespace BattleOfAges.PlayModeTests
             yield return null;
 
             CombatUnit hero = heroObj.GetComponent<CombatUnit>(), warrior = warriorObj.GetComponent<CombatUnit>();
-            Assert.Greater(hero.AttackDamage, warriorHp.MaxHealth, "The hero kills the warrior with one hit.");
+            Assert.GreaterOrEqual(hero.AttackDamage, warriorHp.MaxHealth, "The hero kills the warrior with one hit.");
             Assert.IsTrue(hero.TryAttack(warriorHp), "The hero swings first...");
             yield return null;
             Assert.IsTrue(warrior.TryAttack(heroHp), "... the warrior reacts a frame later, during the wind-up.");

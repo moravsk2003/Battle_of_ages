@@ -1,6 +1,10 @@
 Sculpted_Bandit_996e4add
 Sculpted_Bandit_LOD1_910843cb
 Sculpted_Boar_e1aa9f9e
+Sculpted_CaptainBow_90390685
+Sculpted_CaptainBow_LOD1_b3919c5d
+Sculpted_Captain_28db4952
+Sculpted_Captain_LOD1_f95eb86a
 Sculpted_Deer_084f801e
 Sculpted_Deer_LOD1_03bf7fe6
 Sculpted_GeneralBow_LOD1_5e9c2afd
@@ -23,3 +27,5 @@ Sculpted_Rabbit_54d14bd4
 Sculpted_Rabbit_LOD1_0a092f4e
 Sculpted_Warrior_LOD1_6c4ac4c8
 Sculpted_Warrior_fdd374ee
+Sculpted_Wolf_LOD1_592aae2a
+Sculpted_Wolf_a21e31a4

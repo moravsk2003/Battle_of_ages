@@ -469,7 +469,7 @@ namespace BattleOfAges.World
             int seed = WorldSettings.ChunkSeed(ChunkCoord);
             Random.InitState(seed ^ 0x2545F491);
 
-            // Wildlife Spawning (Deer, Boar, Rabbit)
+            // Wildlife Spawning (Deer, Boar, Rabbit; now and then a wolf in the steppe and the pine forest)
             if (ChunkCoord.x != 0 || ChunkCoord.y != 0)
             {
                 int animalCount = (MainBiome == BiomeType.Steppe || MainBiome == BiomeType.PineForest) ? Random.Range(1, 3) : (Random.value > 0.6f ? 1 : 0);
@@ -485,6 +485,9 @@ namespace BattleOfAges.World
                     AI.AnimalType type = (MainBiome == BiomeType.PineForest) ? AI.AnimalType.Boar :
                                          (MainBiome == BiomeType.Desert) ? AI.AnimalType.Rabbit :
                                          (Random.value > 0.5f ? AI.AnimalType.Deer : AI.AnimalType.Rabbit);
+                    // The wolf's roll is a hash of the chunk and the slot, not a Random draw: the rest of the chunk (camps) stays as it was
+                    if ((MainBiome == BiomeType.Steppe || MainBiome == BiomeType.PineForest) && WolfRoll(seed, a) < AI.PeacefulAnimalAI.WolfChance)
+                        type = AI.AnimalType.Wolf;
 
                     GameObject animal = Utils.AnimalModelBuilder.CreateAnimalPrefab(type, $"Wild_{type}_{ChunkCoord.x}_{ChunkCoord.y}_{a}");
                     animal.transform.SetParent(transform, false);
@@ -508,6 +511,14 @@ namespace BattleOfAges.World
 
         private readonly List<GameObject> activeEntities = new List<GameObject>();
         private GameObject buildingCamp;
+
+        /// <summary>0..1 from the chunk seed and the animal's slot (the same on every machine and every visit).</summary>
+        public static float WolfRoll(int seed, int slot)
+        {
+            uint h = unchecked((uint)seed * 0x9E3779B1u ^ (uint)(slot + 1) * 0x85EBCA77u);
+            h ^= h >> 15; h = unchecked(h * 0x2C1B3C6Du); h ^= h >> 12; h = unchecked(h * 0x297A2D39u); h ^= h >> 15;
+            return (h & 0xFFFFFF) / 16777216f;
+        }
 
         /// <summary>Clears the chunk for the pool: stops any generation in progress and returns its content.</summary>
         public void ReleaseChunkResources()

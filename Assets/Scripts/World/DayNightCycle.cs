@@ -43,6 +43,7 @@ namespace BattleOfAges.World
         private Light sun;
         private float baseIntensity, baseYaw, lastHour = -999f;
         private Color baseColor, baseSky, baseEquator, baseGround, baseFog;
+        private float baseReflection = 1f;
         private Material sky;
         private Color skyZenith, skyHorizon, skySun, skyCloud, skyCloudShadow;
 
@@ -132,6 +133,9 @@ namespace BattleOfAges.World
             RenderSettings.ambientSkyColor = baseSky * ambient * tint;
             RenderSettings.ambientEquatorColor = baseEquator * ambient * tint;
             RenderSettings.ambientGroundColor = baseGround * ambient * tint;
+            // The sky's reflection darkens with it: it is the noon sky baked once, and glossy things (the eyes most of all)
+            // kept mirroring it at night - people's eyes shone white in the dark
+            RenderSettings.reflectionIntensity = baseReflection * ambient;
             RenderSettings.fogColor = Color.Lerp(NightFog, Color.Lerp(Sunset * 0.8f, baseFog, high), day);
 
             if (sky != null)
@@ -162,6 +166,7 @@ namespace BattleOfAges.World
             baseEquator = RenderSettings.ambientEquatorColor;
             baseGround = RenderSettings.ambientGroundColor;
             baseFog = RenderSettings.fogColor;
+            baseReflection = RenderSettings.reflectionIntensity;
             sky = null;
             Material s = RenderSettings.skybox;
             if (s != null && s.HasProperty(ZenithColorId))

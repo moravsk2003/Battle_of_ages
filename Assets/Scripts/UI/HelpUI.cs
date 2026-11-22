@@ -177,7 +177,7 @@ namespace BattleOfAges.UI
             "• «+» кличе найближчу вільну людину, «−» відпускає її. Район після цього сам більше не бере: межу знімає хрестик.\n" +
             "• На панелі обраних: кнопки роботи. «Авто» — самі беруться за те, чого бракує.\n\n" +
             Head("Ранги") + "\n" +
-            "Людина → воїн → лицар → генерал. Воїном стають у боях і зрідка від роботи, лицарем і генералом — лише в боях. Люди і працюють, і б'ються.\n\n" +
+            "Людина → воїн → лицар → генерал. Ранг росте в боях і зрідка від роботи: щогодини праці 1% людині стати воїном, 0,5% воїну лицарем, 0,25% лицарю генералом. Люди і працюють, і б'ються.\n\n" +
             Head("Спорядження") + "\n" +
             $"{Key(KeyAction.Equipment)}: виділіть людей на мапі, клік по речі на складі дає по одній кожному. «Найкраще зі складу» — усім кращу броню. Кайло шахтарі беруть самі.\n\n" +
             Head("Верстак і шахта") + "\n" +
@@ -282,7 +282,7 @@ namespace BattleOfAges.UI
             "• \"+\" calls the nearest free worker, \"−\" releases them and caps auto-assignment; click × to clear the cap.\n" +
             "• On the selection bar: job orders. \"Auto\" lets workers choose what is needed most.\n\n" +
             Head("Ranks") + "\n" +
-            "Villager → Warrior → Knight → General. Villagers promote to Warrior in combat or rarely from labor; Knight & General only in combat. Everyone can work and fight.\n\n" +
+            "Villager → Warrior → Knight → General. Ranks rise in combat and rarely from labor: each hour of work gives a villager 1% to become a Warrior, a Warrior 0.5% to become a Knight, a Knight 0.25% to become a General. Everyone can work and fight.\n\n" +
             Head("Equipment") + "\n" +
             $"{Key(KeyAction.Equipment)}: select people on the map, click an item in the armory to issue one each. \"Best from Armory\" equips better armor automatically. Miners take pickaxes automatically.\n\n" +
             Head("Workbench & Mine") + "\n" +

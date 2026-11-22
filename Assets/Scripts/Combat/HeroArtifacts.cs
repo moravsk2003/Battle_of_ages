@@ -28,21 +28,26 @@ namespace BattleOfAges.Combat
 
         public bool Has(ArtifactType a) => held.Contains(a);
         public float LifeSteal => Has(ArtifactType.Vampiric) ? GameBalance.VampiricShare : 0f;
+        public int LifeStealFlat => Has(ArtifactType.Vampiric) ? GameBalance.VampiricFlat : 0;
         public float XpBonus => Has(ArtifactType.Wisdom) ? GameBalance.WisdomXpBonus : 0f;
 
-        /// <summary>The weapon multiplier with the artifact sword taking the weapon slot.</summary>
-        public float WeaponMultiplier(float worn) => Has(ArtifactType.SwordX5) ? GameBalance.SwordArtifactMultiplier : worn;
-        /// <summary>The damage reduction with the artifact armour taking the armour slot.</summary>
-        /// <summary>The damage reduction: the artifact armour set (helmet, chest, gloves, boots) instead of those pieces, plus what is worn elsewhere (a shield).</summary>
-        public float DamageReduction(float wornElsewhere) => Has(ArtifactType.Armor90) ? GameBalance.ArmorArtifactReduction + wornElsewhere : wornElsewhere;
+        /// <summary>The weapon multiplier with the artifact sword taking the weapon slot (×3.4 melee, ×3 archer/mage).</summary>
+        public float WeaponMultiplier(float worn, HeroClass cls = HeroClass.None) =>
+            Has(ArtifactType.SwordX5)
+                ? (cls == HeroClass.Archer || cls == HeroClass.Mage ? GameBalance.RangedArtifactMultiplier : GameBalance.SwordArtifactMultiplier)
+                : worn;
+        /// <summary>The damage reduction: the artifact armour set (helmet, chest, gloves, boots, shield) locks all defensive slots at −70%.</summary>
+        public float DamageReduction(float wornElsewhere) => Has(ArtifactType.Armor90) ? GameBalance.ArmorArtifactReduction : wornElsewhere;
 
         /// <summary>The artifact sword and armour set hold their slots: nothing else goes there and they cannot be taken off.</summary>
         public bool LocksSlot(Crafting.EquipSlot slot) =>
             (slot == Crafting.EquipSlot.Weapon && Has(ArtifactType.SwordX5)) || (IsArmourSetSlot(slot) && Has(ArtifactType.Armor90));
 
-        /// <summary>The slots the artifact armour set covers (not the shield).</summary>
+        /// <summary>The slots the artifact armour set covers (including the shield: no separate shield can be worn).</summary>
         public static bool IsArmourSetSlot(Crafting.EquipSlot slot) =>
-            slot == Crafting.EquipSlot.Helmet || slot == Crafting.EquipSlot.Chest || slot == Crafting.EquipSlot.Gloves || slot == Crafting.EquipSlot.Boots;
+            slot == Crafting.EquipSlot.Helmet || slot == Crafting.EquipSlot.Chest
+            || slot == Crafting.EquipSlot.Gloves || slot == Crafting.EquipSlot.Boots
+            || slot == Crafting.EquipSlot.Shield;
 
         private void OnEnable() => HeroSuccession.HeroDied += OnHeroDied;
         private void OnDisable() => HeroSuccession.HeroDied -= OnHeroDied;
@@ -120,7 +125,11 @@ namespace BattleOfAges.Combat
         public void ApplyEffects()
         {
             CombatUnit combat = GetComponent<CombatUnit>();
-            if (combat != null) combat.LifeSteal = LifeSteal;
+            if (combat != null)
+            {
+                combat.LifeSteal = LifeSteal;
+                combat.LifeStealFlat = LifeStealFlat;
+            }
             GetComponent<HeroProgress>()?.ApplyStats();
             if (GetComponent<HeroSuccession>() != null) CentralEmpire.SetActive(Has(ArtifactType.CentralEmpire), gameObject);
         }

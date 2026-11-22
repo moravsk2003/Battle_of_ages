@@ -147,9 +147,19 @@ namespace BattleOfAges.PlayModeTests
                 KingdomRealm.Advance(s, 24f);
                 return s.Subjects.Count(u => u.Rank >= (int)UnitRank.Knight);
             }
-            int low = Knights(1), high = Knights(5);
+            int fromWork = Knights(0); // no hall: no training, only work (0.5% an hour)
+            float[] work = GameBalance.WorkPromotionPerHour;
+            int low, high;
+            try
+            {
+                GameBalance.WorkPromotionPerHour = new float[work.Length]; // training alone
+                low = Knights(1);
+                high = Knights(5);
+            }
+            finally { GameBalance.WorkPromotionPerHour = work; }
             WorldSettings.Set(0, 0f);
-            TestContext.WriteLine($"knights of 400 in a day: hall I {low}, hall V {high}");
+            TestContext.WriteLine($"knights of 400 in a day: work only {fromWork}, hall I {low}, hall V {high}");
+            Assert.That(fromWork, Is.InRange(20, 80), "work alone: ~11% of warriors in a day (0.5% an hour)");
             Assert.Greater(low, 0, "a hall I trains some");
             Assert.Greater(high, low * 2, "a hall V trains more");
             Assert.Less(high, 200, "not everyone at once");

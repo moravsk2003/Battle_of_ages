@@ -181,7 +181,7 @@ namespace BattleOfAges.UI
             if (target == null || !Enabled) return;
             if (target.TryGetComponent<AI.PeacefulAnimalAI>(out AI.PeacefulAnimalAI animal))
             {
-                Kind hurtKind = animal.Type == AI.AnimalType.Boar ? Kind.AnimalHurt : Kind.AnimalSmallHurt;
+                Kind hurtKind = animal.Type == AI.AnimalType.Boar || animal.Type == AI.AnimalType.Wolf ? Kind.AnimalHurt : Kind.AnimalSmallHurt;
                 At(hurtKind, target.transform.position, 0.85f);
             }
             At(target.DamageReduction > 0.05f ? Kind.Sword : Kind.Thud, target.transform.position);

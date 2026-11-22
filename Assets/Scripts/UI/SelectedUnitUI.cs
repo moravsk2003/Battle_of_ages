@@ -184,7 +184,7 @@ namespace BattleOfAges.UI
         /// <summary>How many, and who: the cards show only the first of a big group.</summary>
         private static string GroupTitle(IReadOnlyList<RtsUnit> selected)
         {
-            int people = 0, warriors = 0, knights = 0, generals = 0, heroes = 0;
+            int people = 0, warriors = 0, knights = 0, captains = 0, generals = 0, heroes = 0;
             foreach (RtsUnit u in selected)
             {
                 if (u == null) continue;
@@ -192,6 +192,7 @@ namespace BattleOfAges.UI
                 switch (RankOf(u))
                 {
                     case UnitRank.General: generals++; break;
+                    case UnitRank.Captain: captains++; break;
                     case UnitRank.Knight: knights++; break;
                     case UnitRank.Warrior: warriors++; break;
                     default: people++; break;
@@ -200,6 +201,7 @@ namespace BattleOfAges.UI
             var who = new List<string>();
             if (heroes > 0) who.Add(Loc.Pick("герой", "hero"));
             if (generals > 0) who.Add(Loc.Pick($"генерали {generals}", $"generals {generals}"));
+            if (captains > 0) who.Add(Loc.Pick($"капітани {captains}", $"captains {captains}"));
             if (knights > 0) who.Add(Loc.Pick($"лицарі {knights}", $"knights {knights}"));
             if (warriors > 0) who.Add(Loc.Pick($"воїни {warriors}", $"warriors {warriors}"));
             if (people > 0) who.Add(Loc.Pick($"люди {people}", $"villagers {people}"));
@@ -226,7 +228,8 @@ namespace BattleOfAges.UI
         }
 
         public static Color RankColor(UnitRank rank, bool hero) =>
-            hero ? UiTheme.LevelColor(5) : rank == UnitRank.General ? UiTheme.LevelColor(4) : rank == UnitRank.Knight ? UiTheme.LevelColor(3)
+            hero ? UiTheme.LevelColor(5) : rank == UnitRank.General ? UiTheme.LevelColor(4)
+            : rank == UnitRank.Captain ? Color.Lerp(UiTheme.LevelColor(3), UiTheme.LevelColor(4), 0.5f) : rank == UnitRank.Knight ? UiTheme.LevelColor(3)
             : rank == UnitRank.Warrior ? UiTheme.LevelColor(2) : UiTheme.LevelColor(1);
 
         private static Color HealthColor(float f) => f > 0.5f ? new Color(0.36f, 0.72f, 0.30f) : f > 0.25f ? new Color(0.86f, 0.66f, 0.22f) : new Color(0.82f, 0.22f, 0.18f);
@@ -255,6 +258,7 @@ namespace BattleOfAges.UI
                 img.sprite = UiTheme.ItemSprite(weapon, lvl);
             }
             else if (rank == UnitRank.General) img.sprite = UiTheme.ItemSprite(ItemType.Helmet, 5);
+            else if (rank == UnitRank.Captain) img.sprite = UiTheme.ItemSprite(ItemType.Helmet, 4);
             else if (rank == UnitRank.Knight) img.sprite = UiTheme.ItemSprite(ItemType.Helmet, 3);
             else if (rank == UnitRank.Warrior) img.sprite = UiTheme.IconSprite(UiTheme.Icon.Army);
             else img.sprite = UiTheme.IconSprite(UiTheme.Icon.Worker);

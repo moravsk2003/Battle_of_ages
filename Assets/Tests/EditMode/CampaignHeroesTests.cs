@@ -63,12 +63,69 @@ namespace BattleOfAges.Tests
         public void AHeroStarts_WithFivePeopleAndSomeWood_NoHall()
         {
             WorldSettings.Set(2024, WorldSettings.DefaultSize);
-            KingdomState s = KingdomRealm.NewState(new Vector3(3000f, 0f, -2000f), "Тест", false, 5, new System.Random(1));
-            Assert.IsTrue(s.HasKing);
-            Assert.AreEqual((int)UnitRank.General, s.King.Rank, "the hero is the strongest kind");
-            Assert.AreEqual(GameBalance.KingdomStartPeople, s.Subjects.Count);
-            Assert.AreEqual(GameBalance.KingdomStartWood, s.Wood);
-            Assert.AreEqual(0, s.Hall);
+            float minStr = GameBalance.KingdomStartSquadStrength * (1f - GameBalance.KingdomStartSquadTolerance) - 0.01f;
+            float maxStr = GameBalance.KingdomStartSquadStrength * (1f + GameBalance.KingdomStartSquadTolerance) + 0.01f;
+            for (int seed = 1; seed <= 10; seed++)
+            {
+                KingdomState s = KingdomRealm.NewState(new Vector3(3000f, 0f, -2000f), "Тест", false, 5, new System.Random(seed));
+                Assert.IsTrue(s.HasKing);
+                Assert.AreEqual((int)UnitRank.General, s.King.Rank, "the hero is the strongest kind");
+                Assert.That(s.Subjects.Count, Is.InRange(GameBalance.KingdomStartPeopleMin, GameBalance.KingdomStartPeopleMax), "4..6 starting units");
+                var ranks = new HashSet<int>();
+                var rankList = new List<UnitRank>();
+                foreach (UnitState u in s.Subjects) { ranks.Add(u.Rank); rankList.Add((UnitRank)u.Rank); }
+                float str = NpcKingdom.SquadStrength(rankList);
+                float farStr = Mathf.Sqrt(FarWorld.Power(s, s.Subjects, false));
+                Assert.AreEqual(str, farStr, 0.5f, "SquadStrength matches FarWorld.Power without hero");
+                Assert.GreaterOrEqual(ranks.Count, 2, "mixed ranks at start");
+                Assert.That(str, Is.InRange(minStr, maxStr), "equal mixed combat strength within ±10%");
+                Assert.AreEqual(GameBalance.KingdomStartWood, s.Wood);
+                Assert.AreEqual(0, s.Hall);
+            }
+
+            try
+            {
+                var powers = new List<float>();
+                foreach (HeroClass cls in new[] { HeroClass.Tank, HeroClass.Archer, HeroClass.Mage, HeroClass.Dd })
+                {
+                    NpcKingdom k = NpcKingdom.Found(new Vector3(powers.Count * 100f, 0f, 0f), "Class_" + cls, 0, 10, cls);
+                    k.AddSubject(UnitRank.Knight, k.Spot(), false);
+                    k.AddSubject(UnitRank.Warrior, k.Spot(), false);
+                    k.AddSubject(UnitRank.Warrior, k.Spot(), false);
+                    k.AddSubject(UnitRank.Warrior, k.Spot(), false);
+                    k.AddSubject(UnitRank.Person, k.Spot(), false);
+                    k.AddSubject(UnitRank.Person, k.Spot(), false);
+                    var list = new List<HealthComponent> { k.King.Health };
+                    foreach (HostileMobAI m in k.Subjects) list.Add(m.Health);
+                    powers.Add(NpcKingdom.PowerOf(list));
+                }
+                float avg = 0f;
+                foreach (float p in powers) avg += p;
+                avg /= powers.Count;
+                foreach (float p in powers)
+                    Assert.That(p, Is.InRange(avg * 0.78f, avg * 1.24f), "all 4 hero classes + mixed squad within ±24% of mean PowerOf");
+
+                // FarWorld.Power must match materialized NpcKingdom.PowerOf even for a Level-3 king with skills
+                foreach (HeroClass cls in new[] { HeroClass.Tank, HeroClass.Archer, HeroClass.Mage, HeroClass.Dd })
+                {
+                    KingdomState st = KingdomRealm.NewState(new Vector3(500f, 0f, 500f), "FarSync_" + cls, false, 7, new System.Random(11));
+                    st.Hall = 3;
+                    st.KingClass = (int)cls;
+                    st.KingTotalXp = HeroProgress.XpForLevelUp(1) + HeroProgress.XpForLevelUp(2); // Level 3
+                    float farP = FarWorld.Power(st, st.Subjects, true);
+                    NpcKingdom real = NpcKingdom.FromState(st);
+                    var realUnits = new List<HealthComponent> { real.King.Health };
+                    foreach (HostileMobAI m in real.Subjects) realUnits.Add(m.Health);
+                    float realP = NpcKingdom.PowerOf(realUnits);
+                    Assert.AreEqual(realP, farP, realP * 0.06f, $"FarWorld.Power matches NpcKingdom.PowerOf for Lv3 {cls}");
+                    NpcKingdom.RemoveAll();
+                }
+            }
+            finally
+            {
+                NpcKingdom.RemoveAll();
+                RTS.UnitSpatialGrid.Clear();
+            }
         }
 
         [Test]
@@ -77,6 +134,7 @@ namespace BattleOfAges.Tests
             WorldSettings.Set(2024, WorldSettings.DefaultSize);
             KingdomState king = KingdomRealm.NewState(new Vector3(3000f, 0f, -2000f), "Король", false, 5, new System.Random(1));
             KingdomState free = KingdomRealm.NewState(new Vector3(-3000f, 0f, 2000f), "Ватага", true, 6, new System.Random(2));
+            int startCount = king.Subjects.Count;
             var rows = new System.Text.StringBuilder();
             for (int h = 1; h <= 72; h++)
             {
@@ -86,7 +144,7 @@ namespace BattleOfAges.Tests
             }
             TestContext.WriteLine("far growth" + rows);
             Assert.Greater(king.Hall, 0, "a king raises a hall");
-            Assert.Greater(king.Subjects.Count, GameBalance.KingdomStartPeople, "and grows");
+            Assert.Greater(king.Subjects.Count, startCount, "and grows");
             Assert.AreEqual(0, free.Hall, "a free hero camps");
             Assert.LessOrEqual(free.Subjects.Count, Building.TownHall.CapForLevel(0), "up to a camp's cap");
             int warriors = 0;
@@ -101,11 +159,13 @@ namespace BattleOfAges.Tests
             KingdomState s = KingdomRealm.NewState(new Vector3(3000f, 0f, -2000f), "Без короля", false, 5, new System.Random(1));
             s.HasKing = false;
             s.Interregnum = 30f;
+            int startCount = s.Subjects.Count;
+            foreach (UnitState u in s.Subjects) u.Rank = (int)UnitRank.Person;
             s.Subjects[2].Rank = (int)UnitRank.Knight;
             KingdomRealm.Advance(s, 1f);
             Assert.IsTrue(s.HasKing, "an hour is longer than the interregnum");
             Assert.AreEqual((int)UnitRank.Knight, s.King.Rank, "the strongest one reigns");
-            Assert.AreEqual(GameBalance.KingdomStartPeople - 1, s.Subjects.Count);
+            Assert.AreEqual(startCount - 1, s.Subjects.Count);
         }
     }
 }

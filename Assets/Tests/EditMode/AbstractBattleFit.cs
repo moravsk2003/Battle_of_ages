@@ -18,17 +18,17 @@ namespace BattleOfAges.Tests
     {
         private static readonly (string field, float[] values)[] Candidates =
         {
-            ("AbstractFrontBase", new[] { 0f, 1f, 2f, 4f, 6f }),
-            ("AbstractFrontPerRoot", new[] { 2f, 3f, 4f, 5f, 6f, 7f, 8f, 10f }),
-            ("AbstractDamageShare", new[] { 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f }),
-            ("AbstractRangedShare", new[] { 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 1f }),
+            ("AbstractFrontBase", new[] { 0f, 1f, 2f, 4f, 6f, 8f, 10f, 14f }),
+            ("AbstractFrontPerRoot", new[] { 2f, 3f, 4f, 5f, 6f, 7f, 8f, 10f, 12f, 14f }),
+            ("AbstractDamageShare", new[] { 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f, 1.1f, 1.2f, 1.4f }),
+            ("AbstractRangedShare", new[] { 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 1f, 1.2f, 1.4f }),
             ("AbstractApproachSeconds", new[] { 0f, 1f, 2f, 3f, 4f, 5f, 6f, 8f, 10f }),
             ("AbstractGateFront", new[] { 2f, 4f, 6f, 8f, 12f, 16f, 24f, 32f, 48f }),
-            ("AbstractHeroSkillFactor", new[] { 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 1f, 1.2f, 1.5f }),
+            ("AbstractHeroSkillFactor", new[] { 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 1f, 1.2f, 1.5f, 2f }),
             ("AbstractLastUnits", new[] { 0.5f, 1f, 1.5f, 2f, 3f, 4f }),
         };
 
-        private static float Cost(AbstractBattleTests.Score s) => s.LossError + 0.05f * s.LengthError + 0.02f * (s.Decided - s.Right);
+        private static float Cost(AbstractBattleTests.Score s) => s.LossError + 0.05f * s.LengthError + 0.06f * (s.Decided - s.Right);
 
         [Test]
         public void FitTheCoefficients()
@@ -42,7 +42,7 @@ namespace BattleOfAges.Tests
             var report = new System.Text.StringBuilder($"start: {Describe(fields)} cost {best:0.0000}\n");
             try
             {
-                for (int round = 0; round < 3; round++)
+                for (int round = 0; round < 5; round++)
                     foreach (var c in Candidates)
                     {
                         FieldInfo f = fields[c.field];

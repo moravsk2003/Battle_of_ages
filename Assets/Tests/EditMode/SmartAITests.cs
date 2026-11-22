@@ -53,6 +53,23 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
+        public void HostileMob_RangedUnit_StopsAndShootsFromOwnSide_InsteadOfFlankingForward()
+        {
+            mobAI.InitializeAsSubject(UnitRank.Warrior, UnitStats.ArcherKit(UnitStats.Kit(UnitRank.Warrior, 1)));
+            mobObj.transform.position = new Vector3(0f, 0f, -10f);
+            playerObj.transform.position = new Vector3(0f, 0f, 0f); // 10 m <= 12 m bow range
+
+            mobAI.OrderAttack(playerHp);
+            Assert.AreEqual(AIStateType.Attack, mobAI.CurrentStateType, "ranged unit already in range enters Attack immediately");
+            Assert.IsFalse(mobAI.HasDestination, "ranged unit in range does not start walking forward");
+
+            // Out of range (20 m): approaches along its own side (-Z), never behind the target (+Z)
+            mobObj.transform.position = new Vector3(0f, 0f, -20f);
+            Vector3 approach = mobAI.GetApproachDestination(playerHp);
+            Assert.Less(approach.z, playerObj.transform.position.z - 5f, "ranged approach stays on shooter's own side");
+        }
+
+        [Test]
         public void HostileMob_WhenHealthFallsBelow25Percent_Retreats()
         {
             HealthComponent hp = mobObj.GetComponent<HealthComponent>();

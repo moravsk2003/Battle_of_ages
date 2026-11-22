@@ -7,8 +7,9 @@ namespace BattleOfAges.Combat
     /// <summary>
     /// A unit's rank and its battle experience (docs/GAME_DESIGN.md §11.1). Experience comes only from battle events
     /// (+1 per hit, +10 per kill, +5 for surviving a fight) and is checked only when it is added: a person becomes a
-    /// warrior at 30, a warrior a knight at 100, a knight a general at 500 (counted within the rank). People also become
-    /// warriors from work (TownHall rolls that once per game hour). Heroes keep their rank: it changes only by death.
+    /// warrior at 15, a warrior a knight at 50, a knight a general at 250 (GameBalance.PromotionXp, counted within the
+    /// rank). Working units also rise from work (TownHall rolls that once per game hour: 1% / 0.5% / 0.25% by rank).
+    /// Heroes keep their rank: it changes only by death.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class UnitProgress : MonoBehaviour
@@ -47,7 +48,7 @@ namespace BattleOfAges.Combat
 
         /// <summary>Battle experience needed to leave this rank (0: the top rank).</summary>
         public static int XpToPromote(UnitRank rank) =>
-            rank == UnitRank.General ? 0 : GameBalance.PromotionXp[(int)rank];
+            rank == UnitRank.General ? 0 : GameBalance.PromotionXp[Mathf.Min((int)rank, GameBalance.PromotionXp.Length - 1)];
 
         public void OnHit() => AddBattleXp(GameBalance.XpPerHit);
         public void OnKill() => AddBattleXp(GameBalance.XpPerKill);

@@ -35,6 +35,8 @@ namespace BattleOfAges.PlayModeTests
             "Knight.1x5|Warrior.1x10", "Knight.1x5|Warrior.1x20", "Knight.1x10|Warrior.1x30", "Knight.1x20|Warrior.1x60",
             "Warrior.3x20|Warrior.1x20", "Warrior.3x20|Warrior.1x30", "Knight.3x10|Warrior.3x25", "Warrior.4x30|Warrior.2x50",
             "Warrior.1x20+Knight.1x5|Warrior.1x40", "Person.1x30+Warrior.1x10|Warrior.1x25", "Knight.2x10+Warrior.2x40|Knight.2x5+Warrior.2x70",
+            // Captains (2026-11-22)
+            "Captain.1x5|Warrior.1x20", "Captain.2x5|Knight.2x8", "Captain.2x4+Warrior.2x20|Knight.2x6+Warrior.2x25",
             // Archers
             "Warrior.1x20@bow|Warrior.1x20", "Warrior.1x20+Warrior.1x10@bow|Warrior.1x30", "Warrior.1x30@bow|Warrior.1x20", "Warrior.2x15@bow|Knight.2x6",
             // Heroes of each class with their people
@@ -148,7 +150,7 @@ namespace BattleOfAges.PlayModeTests
             box.center = new Vector3(Far.x, -0.5f, Far.z);
             box.size = new Vector3(100f, 1f, 100f);
             spawned.Add(ground);
-            foreach (UnitRank rank in new[] { UnitRank.Person, UnitRank.Warrior, UnitRank.Knight })
+            foreach (UnitRank rank in new[] { UnitRank.Person, UnitRank.Warrior, UnitRank.Knight, UnitRank.Captain })
                 foreach (int gear in new[] { 1, 3, 4 })
                 {
                     NpcKingdom k = Kingdom("Stats" + gear + rank, gear, Far);

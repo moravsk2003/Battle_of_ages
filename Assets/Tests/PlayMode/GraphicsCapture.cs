@@ -16,7 +16,8 @@ namespace BattleOfAges.PlayModeTests
     /// <summary>
     /// Visual review tool (not a regular test): plays SampleScene and renders screenshots from a fixed list of
     /// viewpoints, so graphics changes can be compared run to run. Explicit, so "Run All" skips it.
-    /// Environment: CAPTURE_VIEWS = number of viewpoints (1-14, in priority order), CAPTURE_DIR = output folder.
+    /// Environment: CAPTURE_VIEWS = number of viewpoints (1-14, in priority order), CAPTURE_DIR = output folder,
+    /// CAPTURE_NAMES = "fps_meadow,fps_meadow_level" picks views by name instead (any of the list, also the ones past 14).
     /// Writes NN_name.png per view plus sheet.png (a contact sheet of all views).
     /// </summary>
     [Explicit("Visual capture tool, run on demand")]
@@ -38,7 +39,7 @@ namespace BattleOfAges.PlayModeTests
         private static Vector3 Ground(float x, float z, float up = 0f) => new Vector3(x, H(x, z) + up, z);
 
         private Vector3 campCenter;
-        private Vector2 forestXZ, mountainXZ, desertXZ;
+        private Vector2 forestXZ, mountainXZ, desertXZ, meadowXZ;
 
         [UnityTest]
         public IEnumerator CaptureViews()
@@ -59,6 +60,14 @@ namespace BattleOfAges.PlayModeTests
 
             FindLandmarks();
             List<View> views = BuildViews();
+            string names = Environment.GetEnvironmentVariable("CAPTURE_NAMES");
+            if (!string.IsNullOrEmpty(names))
+            {
+                var wanted = new HashSet<string>(names.Split(','));
+                views = views.FindAll(v => wanted.Contains(v.Name));
+                count = views.Count;
+                Assert.Greater(count, 0, "CAPTURE_NAMES matched no view");
+            }
 
             GrassFieldRenderer grass = UnityEngine.Object.FindFirstObjectByType<GrassFieldRenderer>();
             Camera main = Camera.main;
@@ -123,7 +132,8 @@ namespace BattleOfAges.PlayModeTests
         private void FindLandmarks()
         {
             InfiniteWorldManager world = InfiniteWorldManager.Instance;
-            forestXZ = mountainXZ = desertXZ = new Vector2(300f, 300f);
+            forestXZ = mountainXZ = desertXZ = meadowXZ = new Vector2(300f, 300f);
+            bool meadow = false;
             float bestHeight = float.MinValue;
             bool forest = false, desert = false;
             for (float r = 160f; r <= 900f; r += 40f)
@@ -138,6 +148,9 @@ namespace BattleOfAges.PlayModeTests
                     BiomeType biome = world.GetBiomeAtWorldPos(new Vector3(p.x, 0f, p.y));
                     if (!forest && biome == BiomeType.PineForest) { forest = true; forestXZ = p; }
                     if (!desert && biome == BiomeType.Desert) { desert = true; desertXZ = p; }
+                    // Open steppe, flat enough for grass all round: the first person's view of a meadow
+                    if (!meadow && r >= 200f && biome == BiomeType.Steppe && Mathf.Abs(H(p.x + 6f, p.y) - H(p.x - 6f, p.y)) < 1.2f
+                        && Mathf.Abs(H(p.x, p.y + 30f) - H(p.x, p.y)) < 3f) { meadow = true; meadowXZ = p; }
                 }
             }
             Debug.Log($"[GraphicsCapture] forest={forest}:{forestXZ} desert={desert}:{desertXZ} peak={bestHeight:F1}m at {mountainXZ}");
@@ -171,6 +184,8 @@ namespace BattleOfAges.PlayModeTests
                 new View { Name = "top_down", Pose = () => (new Vector3(0f, g + 140f, -1f), new Vector3(0f, g, 0f)) },
                 new View { Name = "desert", PlayerXZ = desertXZ, Pose = () => (Ground(desertXZ.x, desertXZ.y, 3f), Ground(desertXZ.x + 60f, desertXZ.y + 30f, 3f)) },
                 new View { Name = "grass_closeup", PlayerXZ = new Vector2(0f, -6f), Pose = () => (new Vector3(-6f, g + 0.7f, -14f), new Vector3(-2f, g + 0.3f, -4f)) },
+                new View { Name = "fps_meadow", PlayerXZ = meadowXZ, Pose = () => (Ground(meadowXZ.x, meadowXZ.y, 1.7f), Ground(meadowXZ.x + 8f, meadowXZ.y + 22f, 0.2f)) },
+                new View { Name = "fps_meadow_level", PlayerXZ = meadowXZ, Pose = () => (Ground(meadowXZ.x, meadowXZ.y, 1.7f), Ground(meadowXZ.x + 30f, meadowXZ.y + 90f, 2f)) },
                 new View { Name = "sky_low_angle", Pose = () => (new Vector3(6f, g + 1.2f, -12f), new Vector3(0f, g + 14f, 25f)) },
             };
         }

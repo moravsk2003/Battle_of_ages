@@ -45,7 +45,25 @@ namespace BattleOfAges.Tests
             gear.Equip(new Item(ItemType.Sword, 5)); // x2
             Assert.AreEqual(100, combat.AttackDamage);
             bag.Add(ArtifactType.SwordX5);
-            Assert.AreEqual(175, combat.AttackDamage, "Strength 50 x 3.5: the artifact replaces the worn sword's x2.");
+            Assert.AreEqual(170, combat.AttackDamage, "Strength 50 x 3.4: the artifact replaces the worn sword's x2.");
+
+            var archerObj = new GameObject("ArcherHero", typeof(HealthComponent), typeof(CombatUnit));
+            var mageObj = new GameObject("MageHero", typeof(HealthComponent), typeof(CombatUnit));
+            try
+            {
+                archerObj.AddComponent<Equipment>().SetBaseStats(500, 50, 2f, 3f);
+                UnitProgress.Setup(archerObj, UnitRank.General, hero: true);
+                archerObj.AddComponent<HeroProgress>().ChooseClass(HeroClass.Archer);
+                archerObj.AddComponent<HeroArtifacts>().Add(ArtifactType.SwordX5);
+                Assert.AreEqual(300, archerObj.GetComponent<CombatUnit>().AttackDamage, "Archer strength 100 (with bow) x 3.0.");
+
+                mageObj.AddComponent<Equipment>().SetBaseStats(500, 50, 2f, 3f);
+                UnitProgress.Setup(mageObj, UnitRank.General, hero: true);
+                mageObj.AddComponent<HeroProgress>().ChooseClass(HeroClass.Mage);
+                mageObj.AddComponent<HeroArtifacts>().Add(ArtifactType.SwordX5);
+                Assert.AreEqual(150, mageObj.GetComponent<CombatUnit>().AttackDamage, "Mage strength 50 x 3.0.");
+            }
+            finally { Object.DestroyImmediate(archerObj); Object.DestroyImmediate(mageObj); }
         }
 
         [Test]
@@ -59,7 +77,7 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
-        public void Vampiric_HealsTenPercentOfTheDamageDealt_AndStacksWithTheSword()
+        public void Vampiric_HealsFifteenPercentPlusOne_AndStacksWithTheSword()
         {
             bag.Add(ArtifactType.SwordX5);
             bag.Add(ArtifactType.Vampiric);
@@ -67,9 +85,15 @@ namespace BattleOfAges.Tests
             var victim = new GameObject("Victim", typeof(HealthComponent));
             try
             {
-                victim.GetComponent<HealthComponent>().InitializeHealth(1000);
-                combat.DeliverHit(victim.GetComponent<HealthComponent>(), combat.AttackDamage, ignoreArmor: false);
-                Assert.AreEqual(100 + 18, hp.CurrentHealth, "10% of 175 = 17.5, rounded to 18 HP a hit.");
+                HealthComponent vhp = victim.GetComponent<HealthComponent>();
+                vhp.InitializeHealth(1000);
+                combat.DeliverHit(vhp, combat.AttackDamage, ignoreArmor: false);
+                Assert.AreEqual(100 + Mathf.RoundToInt(170 * 0.15f) + 1, hp.CurrentHealth, "15% of 170 (=26) + 1 = 27 HP healed.");
+
+                int beforeInvuln = hp.CurrentHealth;
+                vhp.InvulnerableUntil = Time.time + 5f;
+                combat.DeliverHit(vhp, combat.AttackDamage, ignoreArmor: false);
+                Assert.AreEqual(beforeInvuln, hp.CurrentHealth, "Zero damage dealt heals nothing.");
             }
             finally { Object.DestroyImmediate(victim); }
         }
@@ -126,24 +150,32 @@ namespace BattleOfAges.Tests
             Assert.AreEqual(other, gear.Equip(other), "another sword is handed back");
             Assert.AreEqual(new Item(ItemType.Sword, 3), gear[EquipSlot.Weapon]);
             Assert.AreEqual(damage, combat.AttackDamage, "the artifact's damage stays");
-            foreach (EquipSlot s in new[] { EquipSlot.Helmet, EquipSlot.Gloves, EquipSlot.Boots }) Assert.IsTrue(gear.IsLocked(s), $"{s}: part of the armour set");
-            Assert.IsFalse(gear.IsLocked(EquipSlot.Shield), "the shield is free");
-            gear.Equip(new Item(ItemType.Shield, 1));
-            Assert.AreEqual(new Item(ItemType.Shield, 1), gear[EquipSlot.Shield], "a shield goes on");
+            foreach (EquipSlot s in new[] { EquipSlot.Helmet, EquipSlot.Gloves, EquipSlot.Boots, EquipSlot.Shield })
+                Assert.IsTrue(gear.IsLocked(s), $"{s}: part of the armour set");
+            Item extraShield = new Item(ItemType.Shield, 1);
+            Assert.AreEqual(extraShield, gear.Equip(extraShield), "cannot wear a separate shield with Armor90");
         }
 
         [Test]
-        public void ArmourSet_ReplacesThePieces_AShieldAddsUpToTheCap()
+        public void ArmourSet_ReplacesThePieces_BlocksShieldAndLockedSlotStatLeaks()
         {
+            float baseCd = combat.AttackCooldown;
+            int baseHp = hp.MaxHealth;
             gear.Equip(new Item(ItemType.Helmet, 5));
             gear.Equip(new Item(ItemType.Armor, 5));
-            bag.Add(ArtifactType.Armor90);
-            Assert.AreEqual(GameBalance.ArmorArtifactReduction, gear.DamageReduction, 1e-4f, "the set instead of the helmet and chest, not on top");
-            gear.Equip(new Item(ItemType.Shield, 2));
-            Assert.AreEqual(GameBalance.ArmorArtifactReduction + ItemStatCalculator.DamageReduction(new Item(ItemType.Shield, 2)), gear.DamageReduction, 1e-4f, "a shield adds");
+            gear.Equip(new Item(ItemType.Gloves, 5));
             gear.Equip(new Item(ItemType.Shield, 5));
-            Assert.AreEqual(Mathf.Min(GameBalance.MaxDamageReduction, GameBalance.ArmorArtifactReduction + ItemStatCalculator.DamageReduction(new Item(ItemType.Shield, 5))),
-                gear.DamageReduction, 1e-4f, "a better shield adds more, up to the cap");
+            Assert.Greater(hp.MaxHealth, baseHp);
+            Assert.Less(combat.AttackCooldown, baseCd);
+
+            bag.Add(ArtifactType.Armor90);
+            Assert.AreEqual(GameBalance.ArmorArtifactReduction, gear.DamageReduction, 1e-4f, "70% total: ignores pre-worn shield and armor pieces");
+            Assert.AreEqual(baseHp, hp.MaxHealth, "locked Chest does not leak MaxHealth bonus");
+            Assert.AreEqual(baseCd, combat.AttackCooldown, 1e-4f, "locked Gloves do not leak attack speed bonus");
+
+            Item shield2 = new Item(ItemType.Shield, 2);
+            Assert.AreEqual(shield2, gear.Equip(shield2), "refuses equipping another shield while Armor90 is worn");
+            Assert.AreEqual(GameBalance.ArmorArtifactReduction, gear.DamageReduction, 1e-4f);
         }
 
         [Test]

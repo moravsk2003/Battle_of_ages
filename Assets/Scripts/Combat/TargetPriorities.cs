@@ -75,7 +75,7 @@ namespace BattleOfAges.Combat
     [Serializable]
     public class PriorityTable
     {
-        public const int Ranks = 4, Weapons = 2;
+        public const int Ranks = 5, Weapons = 2;
 
         [Serializable]
         public class Cell
@@ -222,7 +222,8 @@ namespace BattleOfAges.Combat
             switch (progress.Rank)
             {
                 case UnitRank.Person: return TargetKind.Worker;
-                case UnitRank.Knight: return TargetKind.Knight;
+                case UnitRank.Knight:
+                case UnitRank.Captain: return TargetKind.Knight; // heavy plate, as a knight's: struck as one
                 case UnitRank.General: return TargetKind.General;
                 default: return TargetKind.Warrior;
             }

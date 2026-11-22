@@ -22,7 +22,7 @@ namespace BattleOfAges.Tests
         public void TearDown() => Object.DestroyImmediate(unit);
 
         [Test]
-        public void Person_BecomesWarriorAt15_WarriorKnightAt50_KnightGeneralAt250()
+        public void Person_BecomesWarriorAt15_WarriorKnightAt50_KnightCaptainAt120_CaptainGeneralAt250()
         {
             UnitProgress p = UnitProgress.Setup(unit, UnitRank.Person);
             p.AddBattleXp(14);
@@ -36,10 +36,15 @@ namespace BattleOfAges.Tests
             p.OnKill();
             Assert.AreEqual(UnitRank.Knight, p.Rank, "50 XP as a warrior: a knight.");
 
-            p.AddBattleXp(249);
+            p.AddBattleXp(119);
             Assert.AreEqual(UnitRank.Knight, p.Rank);
             p.OnHit();
-            Assert.AreEqual(UnitRank.General, p.Rank, "250 XP as a knight: a general.");
+            Assert.AreEqual(UnitRank.Captain, p.Rank, "120 XP as a knight: a captain.");
+
+            p.AddBattleXp(249);
+            Assert.AreEqual(UnitRank.Captain, p.Rank);
+            p.OnHit();
+            Assert.AreEqual(UnitRank.General, p.Rank, "250 XP as a captain: a general.");
             p.AddBattleXp(10000);
             Assert.AreEqual(UnitRank.General, p.Rank, "Generals are the top rank.");
         }
@@ -49,7 +54,7 @@ namespace BattleOfAges.Tests
         {
             UnitProgress p = UnitProgress.Setup(unit, UnitRank.Warrior);
             HealthComponent hp = unit.GetComponent<HealthComponent>();
-            hp.SetCurrentHealth(20); // half of 40
+            hp.SetCurrentHealth(25); // half of 50
             p.Promote();
             Assert.AreEqual(UnitRank.Knight, p.Rank);
             Assert.AreEqual(100, hp.MaxHealth);
@@ -73,7 +78,7 @@ namespace BattleOfAges.Tests
             p.AddBattleXp(1000);
             p.Promote();
             Assert.AreEqual(UnitRank.Person, p.Rank, "A hero's rank changes only by death.");
-            Assert.AreEqual(40, unit.GetComponent<HealthComponent>().MaxHealth, "Hero person: x2 of 20 HP.");
+            Assert.AreEqual(50, unit.GetComponent<HealthComponent>().MaxHealth, "Hero person: x2 of 25 HP.");
         }
     }
 }

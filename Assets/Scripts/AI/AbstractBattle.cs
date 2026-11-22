@@ -39,7 +39,7 @@ namespace BattleOfAges.AI
     /// <summary>What a unit of a rank and gear level can do: the numbers a real unit of an NPC kingdom has with the same kit.</summary>
     public readonly struct UnitStats
     {
-        public readonly float Health, Damage, Cooldown, Reduction;
+        public readonly float Health, Damage, Cooldown, Reduction, Range;
         /// <summary>Shoots (a bow, a mage's bolts): it strikes from behind the front, and before the sides meet.</summary>
         public readonly bool Ranged;
         /// <summary>A mage's bolts go through armour.</summary>
@@ -48,18 +48,143 @@ namespace BattleOfAges.AI
         public readonly bool Tank;
         public float EffectiveHealth => Tank ? Health * 10f / 9f : Health;
 
-        private UnitStats(float health, float damage, float cooldown, float reduction, bool ranged = false, bool pierces = false, bool tank = false)
+        private UnitStats(float health, float damage, float cooldown, float reduction, float range, bool ranged = false, bool pierces = false, bool tank = false)
         {
             Tank = tank;
             Health = health;
             Damage = damage;
             Cooldown = cooldown;
             Reduction = reduction;
+            Range = range;
             Ranged = ranged;
             PiercesArmour = pierces;
         }
 
         public float Dps => Damage / Mathf.Max(0.05f, Cooldown);
+
+        /// <summary>
+        /// Effective health and effective DPS of a unit in a mixed-squad fight (NpcKingdom.PowerOf, FarWorld.Power), accounting for
+        /// armour reduction, tank's 10th-hit ignore & heal, ranged approach/uptime, mage homing bolts & AoE skills, and melee uptime.
+        /// </summary>
+        public static void EvaluateForPower(float currentHealth, float maxHealth, float reduction, int ignoreEveryNthHit,
+                                            float rawDps, bool ranged, float range, bool piercesArmour, HeroClass cls,
+                                            HeroSkills skills, out float ehp, out float edps)
+        {
+            float healShare = skills != null && skills.HealLevel > 0 ? skills.HealShare : 0f;
+            int dashLevel = skills != null ? skills.DashLevel : 0;
+            bool crit = skills != null && skills.CriticalHit;
+            bool fireFan = skills != null && skills.FireFan;
+            bool meteor = skills != null && skills.Meteor;
+            bool longShot = skills != null && skills.LongShot;
+            bool pierceArrow = skills != null && skills.PiercingArrow;
+            EvaluateForPower(currentHealth, maxHealth, reduction, ignoreEveryNthHit, rawDps, ranged, range, piercesArmour, cls,
+                             healShare, dashLevel, crit, fireFan, meteor, longShot, pierceArrow, out ehp, out edps);
+        }
+
+        private static void EvaluateForPower(float currentHealth, float maxHealth, float reduction, int ignoreEveryNthHit,
+                                             float rawDps, bool ranged, float range, bool piercesArmour, HeroClass cls,
+                                             float healShare, int dashLevel, bool crit, bool fireFan, bool meteor,
+                                             bool longShot, bool pierceArrow, out float ehp, out float edps)
+        {
+            ehp = Mathf.Max(0f, currentHealth);
+            if (ignoreEveryNthHit > 1) ehp *= ignoreEveryNthHit / (ignoreEveryNthHit - 1f);
+            if (cls == HeroClass.Tank)
+            {
+                ehp *= GameBalance.PowerTankHealthFactor;
+                if (healShare > 0f) ehp += maxHealth * healShare;
+            }
+            float dr = Mathf.Clamp(reduction * GameBalance.PowerArmorWeight, 0f, GameBalance.MaxDamageReduction);
+            ehp /= 1f - dr;
+
+            edps = Mathf.Max(0f, rawDps);
+            if (ranged)
+            {
+                if (cls == HeroClass.None)
+                {
+                    edps *= GameBalance.PowerBowDpsFactor;
+                }
+                else
+                {
+                    float reachBonus = 1f + GameBalance.PowerRangePerMetre * Mathf.Max(0f, range - ItemStatCalculator.BOW_RANGE);
+                    edps *= GameBalance.PowerRangedDpsFactor * reachBonus;
+                }
+            }
+            if (piercesArmour) edps *= GameBalance.PowerPiercingDpsFactor;
+            switch (cls)
+            {
+                case HeroClass.Dd:
+                    edps *= GameBalance.PowerDdDpsFactor;
+                    if (dashLevel > 0) edps *= 1f + 0.03f * dashLevel;
+                    if (crit) edps *= 1.05f;
+                    break;
+                case HeroClass.Mage:
+                    if (fireFan) edps *= 1f + GameBalance.PowerMageFanBonus;
+                    if (meteor) edps *= 1f + GameBalance.PowerMageMeteorBonus;
+                    break;
+                case HeroClass.Archer:
+                    if (longShot) edps *= 1.05f;
+                    if (pierceArrow) edps *= 1.08f;
+                    break;
+            }
+        }
+
+        /// <summary>Hero level corresponding to cumulative XP (same curve as HeroProgress.AddXp; zero allocations).</summary>
+        public static int HeroLevelFromXp(int totalXp)
+        {
+            int level = 1, xp = totalXp;
+            while (xp >= HeroProgress.XpForLevelUp(level))
+            {
+                xp -= HeroProgress.XpForLevelUp(level);
+                level++;
+            }
+            return level;
+        }
+
+        public void EvaluateForPower(HeroClass cls, float healthShare, out float ehp, out float edps) =>
+            EvaluateForPower(cls, healthShare, 1, out ehp, out edps);
+
+        /// <summary>Evaluates abstract UnitStats with optional hero level & standard HeroAutoPilot build (zero allocations).</summary>
+        public void EvaluateForPower(HeroClass cls, float healthShare, int heroLevel, out float ehp, out float edps)
+        {
+            float hp = Health, dps = Dps, range = Range;
+            float healShare = 0f;
+            int dashLevel = 0;
+            bool crit = false, fireFan = false, meteor = false, longShot = false, pierceArrow = false;
+            int grown = Mathf.Max(0, heroLevel - 1);
+            if (grown > 0 && cls != HeroClass.None)
+            {
+                // HeroProgress.ApplyStats + HeroAutoPilot.SpendPoints growth on top of level-1 General hero stats
+                float baseHp0 = UnitRanks.Health(UnitRank.General, hero: true);
+                float baseStr0 = UnitRanks.Strength(UnitRank.General, hero: true);
+                float addHp = grown * GameBalance.HeroHealthPerLevel + (cls == HeroClass.Tank ? grown * GameBalance.HealthPerPoint : 0);
+                float addStr = grown * GameBalance.HeroStrengthPerLevel + (cls != HeroClass.Tank ? grown * GameBalance.StrengthPerPoint : 0);
+                hp *= (baseHp0 + addHp) / Mathf.Max(1f, baseHp0);
+                dps *= (baseStr0 + addStr) / Mathf.Max(1f, baseStr0);
+                switch (cls)
+                {
+                    case HeroClass.Tank:
+                        int hl = Mathf.Clamp(grown - 2, 0, GameBalance.HealMaxLevel);
+                        if (hl > 0) healShare = GameBalance.HealFirst + GameBalance.HealStep * (hl - 1);
+                        break;
+                    case HeroClass.Archer:
+                        longShot = grown >= GameBalance.LongShotCost;
+                        pierceArrow = grown >= GameBalance.LongShotCost + 1;
+                        if (longShot) range *= 1f + GameBalance.LongShotRangeBonus;
+                        break;
+                    case HeroClass.Mage:
+                        fireFan = grown >= 1;
+                        meteor = grown >= 2;
+                        break;
+                    case HeroClass.Dd:
+                        dashLevel = Mathf.Min(grown, GameBalance.DashMaxLevel);
+                        crit = grown > GameBalance.DashMaxLevel;
+                        break;
+                }
+            }
+            EvaluateForPower(hp * healthShare, hp, Reduction, Tank ? GameBalance.TankIgnoreEveryNthHit : 0,
+                             dps, Ranged, range, PiercesArmour, cls,
+                             healShare, dashLevel, crit, fireFan, meteor, longShot, pierceArrow, out ehp, out edps);
+        }
 
         /// <summary>The kit of an NPC kingdom's unit: a person's axe; a soldier's sword, armour and shield of the gear level.</summary>
         public static Item[] Kit(UnitRank rank, int gear)
@@ -124,6 +249,7 @@ namespace BattleOfAges.AI
                 int level = Mathf.Max(1, kit[(int)EquipSlot.Weapon].IsEmpty ? 1 : kit[(int)EquipSlot.Weapon].Level);
                 kit[(int)EquipSlot.Weapon] = new Item(cls == HeroClass.Archer ? ItemType.Bow : ItemType.Staff, level);
             }
+            if (HeroClassRules.ForbidsShield(cls)) kit[(int)EquipSlot.Shield] = Item.None;
             bool bow = !kit[(int)EquipSlot.Weapon].IsEmpty && kit[(int)EquipSlot.Weapon].Type == ItemType.Bow;
             float health = UnitRanks.Health(rank, g.IsHero), strength = UnitRanks.Strength(rank, g.IsHero), damage = 1f, cooldown = GameBalance.UnitBaseCooldown, reduction = 0f, healthBonus = 0f;
             foreach (Item it in kit)
@@ -137,7 +263,15 @@ namespace BattleOfAges.AI
             strength *= HeroClassRules.StrengthFactor(cls, bow);
             cooldown *= HeroClassRules.CooldownFactor(cls, bow);
             bool ranged = bow || cls == HeroClass.Mage;
-            return new UnitStats(health, Mathf.Max(1f, Mathf.Round(strength * damage)), cooldown, Mathf.Min(reduction, ItemStatCalculator.MAX_DAMAGE_REDUCTION), ranged, cls == HeroClass.Mage, cls == HeroClass.Tank);
+            float range = 3f;
+            if (g.IsHero && HeroClassRules.IsRanged(cls, bow))
+            {
+                float speedStr = cls == HeroClass.Mage ? UnitRanks.Strength(rank, true) * GameBalance.MageBodyStrengthShare : strength;
+                float speedHp = cls == HeroClass.Mage ? UnitRanks.Health(rank, true) * GameBalance.MageBodyStrengthShare : UnitRanks.Health(rank, true);
+                range = HeroClassRules.Range(CharacterSpeed.Of(CharacterSpeed.HeroModifier, speedStr, speedHp));
+            }
+            else if (bow) range = ItemStatCalculator.BOW_RANGE;
+            return new UnitStats(health, Mathf.Max(1f, Mathf.Round(strength * damage)), cooldown, Mathf.Min(reduction, ItemStatCalculator.MAX_DAMAGE_REDUCTION), range, ranged, cls == HeroClass.Mage, cls == HeroClass.Tank);
         }
     }
 

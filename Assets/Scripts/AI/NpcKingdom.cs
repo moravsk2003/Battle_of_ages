@@ -102,8 +102,79 @@ namespace BattleOfAges.AI
             k.BuildHall();
             if (Application.isPlaying && !free) k.Town = KingdomTown.Attach(k);
             k.Crown(k.AddSubject(UnitRank.General, k.Spot()), kingClass == HeroClass.None ? RandomClass() : kingClass);
-            for (int i = 0, n = people >= 0 ? people : GameBalance.KingdomStartPeople; i < n; i++) k.AddSubject(UnitRank.Person, k.Spot());
+            if (people < 0) foreach (UnitRank r in RandomStartSquad()) k.AddSubject(r, k.Spot());
+            else for (int i = 0; i < people; i++) k.AddSubject(UnitRank.Person, k.Spot());
             return k;
+        }
+
+        /// <summary>
+        /// Random starting squad of 4..6 mixed-rank units (at least 1 person, at least 2 distinct ranks) whose effective
+        /// combat strength (sqrt of mixed PowerOf formula) stays within ±10% of KingdomStartSquadStrength.
+        /// </summary>
+        public static List<UnitRank> RandomStartSquad(System.Random rng = null)
+        {
+            float minStr = GameBalance.KingdomStartSquadStrength * (1f - GameBalance.KingdomStartSquadTolerance) - 0.01f;
+            float maxStr = GameBalance.KingdomStartSquadStrength * (1f + GameBalance.KingdomStartSquadTolerance) + 0.01f;
+            int minN = GameBalance.KingdomStartPeopleMin, maxN = GameBalance.KingdomStartPeopleMax;
+            var combos = new List<(int p, int w, int k)>();
+            for (int k = 0; k <= maxN; k++)
+                for (int w = 0; w + k <= maxN; w++)
+                    for (int p = 1; p + w + k <= maxN; p++)
+                    {
+                        int count = p + w + k;
+                        if (count < minN) continue;
+                        int ranks = (p > 0 ? 1 : 0) + (w > 0 ? 1 : 0) + (k > 0 ? 1 : 0);
+                        if (ranks < 2) continue;
+                        float str = SquadStrength(p, w, k);
+                        if (str >= minStr && str <= maxStr) combos.Add((p, w, k));
+                    }
+            var squad = new List<UnitRank>();
+            if (combos.Count == 0)
+            {
+                for (int i = 0; i < GameBalance.KingdomStartPeople; i++) squad.Add(UnitRank.Person);
+                return squad;
+            }
+            (int cp, int cw, int ck) = combos[rng != null ? rng.Next(combos.Count) : Random.Range(0, combos.Count)];
+            for (int i = 0; i < ck; i++) squad.Add(UnitRank.Knight);
+            for (int i = 0; i < cw; i++) squad.Add(UnitRank.Warrior);
+            for (int i = 0; i < cp; i++) squad.Add(UnitRank.Person);
+            return squad;
+        }
+
+        /// <summary>Mixed-squad combat power (discrete heterogeneous Lanchester) for these counts of people, warriors and knights at this gear level.</summary>
+        public static float SquadPower(int persons, int warriors, int knights, int gear = 1)
+        {
+            float hp = 0f, dps = 0f, selfPower = 0f;
+            void Add(UnitRank rank, int count, bool archers = false)
+            {
+                if (count <= 0) return;
+                UnitStats.Of(new UnitGroup(rank, gear, count, 1f, archers)).EvaluateForPower(HeroClass.None, 1f, out float ehp, out float edps);
+                hp += ehp * count;
+                dps += edps * count;
+                selfPower += ehp * edps * count;
+            }
+            Add(UnitRank.Person, persons);
+            int archers = GameBalance.KingdomArcherEvery > 0 ? warriors / GameBalance.KingdomArcherEvery : 0;
+            Add(UnitRank.Warrior, warriors - archers, false);
+            Add(UnitRank.Warrior, archers, true);
+            Add(UnitRank.Knight, knights);
+            return 0.5f * (KingdomEconomy.Power(hp, dps) + selfPower);
+        }
+
+        /// <summary>Linear combat strength (sqrt of SquadPower) of a mixed-rank squad.</summary>
+        public static float SquadStrength(int persons, int warriors, int knights, int gear = 1) =>
+            Mathf.Sqrt(Mathf.Max(0f, SquadPower(persons, warriors, knights, gear)));
+
+        /// <summary>Linear combat strength (sqrt of SquadPower) of a list of unit ranks.</summary>
+        public static float SquadStrength(IReadOnlyList<UnitRank> ranks, int gear = 1)
+        {
+            int p = 0, w = 0, k = 0;
+            if (ranks != null)
+                foreach (UnitRank r in ranks)
+                    if (r == UnitRank.Person) p++;
+                    else if (r == UnitRank.Warrior) w++;
+                    else if (r == UnitRank.Knight) k++;
+            return SquadStrength(p, w, k, gear);
         }
 
         public static HeroClass RandomClass() => (HeroClass)Random.Range((int)HeroClass.Tank, (int)HeroClass.Dd + 1);
@@ -372,15 +443,30 @@ namespace BattleOfAges.AI
             return n;
         }
 
+        /// <summary>
+        /// Chance over these game hours that a kingdom's unit at home moves up a rank: from work (as the player's people,
+        /// GameBalance.WorkPromotionPerHour; an empire's people do not work) or from the hall's training (warriors and
+        /// knights). Shared by the real kingdom and the far one (KingdomRealm).
+        /// </summary>
+        public static double PromotionChance(UnitRank rank, int hallLevel, bool empire, double hours)
+        {
+            int hall = Mathf.Clamp(hallLevel, 0, GameBalance.KingdomKnightTraining.Length - 1);
+            double work = empire ? 0.0 : GameBalance.WorkPromotion(rank);
+            double train = rank == UnitRank.Warrior ? GameBalance.KingdomKnightTraining[hall]
+                : rank == UnitRank.Knight ? GameBalance.KingdomCaptainTraining[hall]
+                : rank == UnitRank.Captain ? GameBalance.KingdomGeneralTraining[hall] : 0.0;
+            double stay = (1.0 - work) * (1.0 - train); // per hour: neither roll lifts it
+            return 1.0 - System.Math.Pow(stay, hours);
+        }
+
         private void PromoteWorkers()
         {
             foreach (HostileMobAI m in subjects.ToArray())
             {
                 if (m.CurrentCombatTarget != null || raiders.Contains(m) || !AtHome(m)) continue;
                 UnitProgress p = m.GetComponent<UnitProgress>();
-                if (p != null && p.Rank == UnitRank.Person && !IsEmpire && Random.value < GameBalance.WorkPromotionPerHour) p.Promote();
-                else if (p != null && p.Rank == UnitRank.Warrior && Random.value < GameBalance.KingdomKnightTraining[Economy.HallLevel]) p.Promote();
-                else if (p != null && p.Rank == UnitRank.Knight && Random.value < GameBalance.KingdomGeneralTraining[Economy.HallLevel]) p.Promote();
+                if (p == null || p.IsHero || p.Rank == UnitRank.General) continue;
+                if (Random.value < PromotionChance(p.Rank, Economy.HallLevel, IsEmpire, 1f)) p.Promote();
             }
         }
 
@@ -392,19 +478,29 @@ namespace BattleOfAges.AI
 
         // ------------------------------------------------------------------ war
 
-        /// <summary>Strength of these units in a fight (KingdomEconomy.Power).</summary>
+        /// <summary>Strength of these units in a fight (discrete heterogeneous Lanchester), weighted by armour, range and hero class.</summary>
         public static float PowerOf(IEnumerable<HealthComponent> units)
         {
-            float hp = 0f, dps = 0f;
+            float hp = 0f, dps = 0f, selfPower = 0f;
             foreach (HealthComponent h in units)
             {
-                if (h == null || !h.IsAlive) continue;
-                CombatUnit c = h.GetComponent<CombatUnit>();
-                if (c == null) continue;
-                hp += h.CurrentHealth;
-                dps += c.AttackDamage / Mathf.Max(0.1f, c.AttackCooldown);
+                if (h == null || !h.IsAlive || !h.TryGetComponent(out CombatUnit c)) continue;
+                HeroClass cls = HeroClass.None;
+                HeroSkills skills = null;
+                if (h.TryGetComponent(out HeroProgress hero))
+                {
+                    cls = hero.Class;
+                    h.TryGetComponent(out skills);
+                }
+                float rawDps = c.NeedsStaff ? 0f : c.AttackDamage / Mathf.Max(0.1f, c.AttackCooldown);
+                UnitStats.EvaluateForPower(h.CurrentHealth, h.MaxHealth, h.DamageReduction, h.IgnoreEveryNthHit,
+                                           rawDps, c.IsRanged, c.AttackRange, c.FiresBolts, cls, skills,
+                                           out float ehp, out float edps);
+                hp += ehp;
+                dps += edps;
+                selfPower += ehp * edps;
             }
-            return KingdomEconomy.Power(hp, dps);
+            return 0.5f * (KingdomEconomy.Power(hp, dps) + selfPower);
         }
 
         /// <summary>What would go on a raid: everyone but a garrison of the weakest, and the king.</summary>
@@ -417,6 +513,130 @@ namespace BattleOfAges.AI
             var party = everyone.GetRange(0, everyone.Count - stay);
             if (King != null && King.Health.IsAlive && !InInterregnum) party.Add(King);
             return party;
+        }
+
+        /// <summary>
+        /// Crafts and equips combat weapons and full armour (up to Economy.GearLevel) for the units in this party
+        /// before a raid, spending Wood and Ore while keeping any pending hall upgrade reserve intact.
+        /// </summary>
+        public int CraftGearFor(IList<HostileMobAI> party, bool reserveHallUpgrade = true)
+        {
+            if (party == null || party.Count == 0) return 0;
+
+            var ordered = new List<HostileMobAI>(party.Count);
+            foreach (HostileMobAI m in party)
+                if (m != null && m.Health != null && m.Health.IsAlive && m.GetComponent<Equipment>() != null)
+                    ordered.Add(m);
+            if (ordered.Count == 0) return 0;
+
+            ordered.Sort((a, b) =>
+            {
+                if (a == King && b != King) return -1;
+                if (b == King && a != King) return 1;
+                UnitProgress pa = a.GetComponent<UnitProgress>(), pb = b.GetComponent<UnitProgress>();
+                int ra = pa != null ? (int)pa.Rank : 0;
+                int rb = pb != null ? (int)pb.Rank : 0;
+                return rb.CompareTo(ra);
+            });
+
+            int crafted = 0;
+            if (IsEmpire)
+            {
+                foreach (HostileMobAI m in ordered)
+                {
+                    Equipment gear = m.GetComponent<Equipment>();
+                    UnitProgress up = m.GetComponent<UnitProgress>();
+                    UnitRank rank = up != null ? up.Rank : UnitRank.Person;
+                    int unitLevel = m == King ? GameBalance.EmpireHeroGear : (rank == UnitRank.Person ? GameBalance.EmpirePersonGear : GameBalance.EmpireSoldierGear);
+                    if (TryCraftAndEquip(gear, CombatWeaponFor(m, gear), unitLevel, 0f, 0f)) crafted++;
+                    if (TryCraftAndEquip(gear, ItemType.Armor, unitLevel, 0f, 0f)) crafted++;
+                    if (TryCraftAndEquip(gear, ItemType.Shield, unitLevel, 0f, 0f)) crafted++;
+                    if (TryCraftAndEquip(gear, ItemType.Helmet, unitLevel, 0f, 0f)) crafted++;
+                    if (TryCraftAndEquip(gear, ItemType.Gloves, unitLevel, 0f, 0f)) crafted++;
+                    if (TryCraftAndEquip(gear, ItemType.Boots, unitLevel, 0f, 0f)) crafted++;
+                }
+                return crafted;
+            }
+
+            int targetLevel = Mathf.Clamp(Economy.GearLevel, 1, CentralEmpire.OpenLevel);
+            float reserveWood = 0f, reserveOre = 0f;
+            if (reserveHallUpgrade && !Economy.Free && !Economy.MaxedOut && (Economy.HallLevel == 0 || Population >= Economy.Cap - GameBalance.KingdomHallRoom))
+            {
+                Economy.NextCost(out int hw, out int ho);
+                reserveWood = hw;
+                reserveOre = ho;
+            }
+
+            int start = 0;
+            if (ordered[0] == King)
+            {
+                Equipment kingGear = King.GetComponent<Equipment>();
+                if (TryCraftAndEquip(kingGear, CombatWeaponFor(King, kingGear), targetLevel, reserveWood, reserveOre)) crafted++;
+                if (TryCraftAndEquip(kingGear, ItemType.Armor, targetLevel, reserveWood, reserveOre)) crafted++;
+                if (TryCraftAndEquip(kingGear, ItemType.Shield, targetLevel, reserveWood, reserveOre)) crafted++;
+                if (TryCraftAndEquip(kingGear, ItemType.Helmet, targetLevel, reserveWood, reserveOre)) crafted++;
+                if (TryCraftAndEquip(kingGear, ItemType.Gloves, targetLevel, reserveWood, reserveOre)) crafted++;
+                if (TryCraftAndEquip(kingGear, ItemType.Boots, targetLevel, reserveWood, reserveOre)) crafted++;
+                start = 1;
+            }
+
+            for (int i = start; i < ordered.Count; i++)
+            {
+                Equipment gear = ordered[i].GetComponent<Equipment>();
+                if (TryCraftAndEquip(gear, CombatWeaponFor(ordered[i], gear), targetLevel, reserveWood, reserveOre)) crafted++;
+            }
+            for (int i = start; i < ordered.Count; i++)
+                if (TryCraftAndEquip(ordered[i].GetComponent<Equipment>(), ItemType.Armor, targetLevel, reserveWood, reserveOre)) crafted++;
+            for (int i = start; i < ordered.Count; i++)
+                if (TryCraftAndEquip(ordered[i].GetComponent<Equipment>(), ItemType.Shield, targetLevel, reserveWood, reserveOre)) crafted++;
+            for (int i = start; i < ordered.Count; i++)
+                if (TryCraftAndEquip(ordered[i].GetComponent<Equipment>(), ItemType.Helmet, targetLevel, reserveWood, reserveOre)) crafted++;
+            for (int i = start; i < ordered.Count; i++)
+                if (TryCraftAndEquip(ordered[i].GetComponent<Equipment>(), ItemType.Gloves, targetLevel, reserveWood, reserveOre)) crafted++;
+            for (int i = start; i < ordered.Count; i++)
+                if (TryCraftAndEquip(ordered[i].GetComponent<Equipment>(), ItemType.Boots, targetLevel, reserveWood, reserveOre)) crafted++;
+
+            return crafted;
+        }
+
+        private static ItemType CombatWeaponFor(HostileMobAI m, Equipment gear)
+        {
+            if (m != null && m.TryGetComponent(out HeroProgress hero))
+            {
+                if (hero.Class == HeroClass.Mage) return ItemType.Staff;
+                if (hero.Class == HeroClass.Archer) return ItemType.Bow;
+                return ItemType.Sword;
+            }
+            return gear != null && gear.HasBow ? ItemType.Bow : ItemType.Sword;
+        }
+
+        private bool TryCraftAndEquip(Equipment gear, ItemType type, int maxLevel, float reserveWood, float reserveOre)
+        {
+            EquipSlot slot = ItemTypeNames.SlotOf(type);
+            if (gear == null || gear.IsLocked(slot) || gear.IsForbidden(slot)) return false;
+            if (slot == EquipSlot.Shield && gear.HasShooter) return false;
+            Item cur = gear[slot];
+            int curGoodLevel = (!cur.IsEmpty && cur.Type == type) ? cur.Level : 0;
+            if (curGoodLevel >= maxLevel) return false;
+
+            for (int lvl = maxLevel; lvl > curGoodLevel; lvl--)
+            {
+                if (Economy.Free)
+                {
+                    gear.Equip(new Item(type, lvl));
+                    return true;
+                }
+                int woodCost = ItemStatCalculator.CalculateWoodCost(type, lvl);
+                int oreCost = ItemStatCalculator.CalculateOreCost(type, lvl);
+                if (Economy.Wood - woodCost >= reserveWood && Economy.Ore - oreCost >= reserveOre)
+                {
+                    Economy.Wood -= woodCost;
+                    Economy.Ore -= oreCost;
+                    gear.Equip(new Item(type, lvl));
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>The player's hero, if alive.</summary>
@@ -519,8 +739,11 @@ namespace BattleOfAges.AI
         {
             List<HostileMobAI> party = RaidParty();
             if (party.Count == 0) return false;
+            List<HealthComponent> targets = target != null ? new List<HealthComponent> { target } : RaidTargets();
+            if (targets.Count == 0) return false;
+            CraftGearFor(party);
             float whole = Diplomacy.Active ? WholePower() : 0f;
-            foreach (HealthComponent t in target != null ? new List<HealthComponent> { target } : RaidTargets())
+            foreach (HealthComponent t in targets)
             {
                 // What it goes at them with (§22.12): the war or weakening they are in, or what it would declare; none: it leaves them be
                 int side = SideOf(t);
@@ -600,6 +823,7 @@ namespace BattleOfAges.AI
 
         public void StartRaid(List<HostileMobAI> party, HealthComponent target, bool weakening = false)
         {
+            CraftGearFor(party);
             raiders.Clear();
             raiders.AddRange(party);
             raidWeakening = weakening;

@@ -4,7 +4,7 @@ using BattleOfAges.Crafting;
 namespace BattleOfAges.Combat
 {
     /// <summary>The four unit ranks (docs/GAME_DESIGN.md §11.1); every unit both fights and works, the rank is only stats.</summary>
-    public enum UnitRank { Person, Warrior, Knight, General }
+    public enum UnitRank { Person, Warrior, Knight, Captain, General } // (Captain came 2026-11-22: saves before it are moved on, SaveSystem.Migrate)
 
     /// <summary>The model a unit of each rank wears (one place: kingdoms, other players' units, the review shots).</summary>
     public static class RankLooks
@@ -14,6 +14,7 @@ namespace BattleOfAges.Combat
             UnitRank.Person => Utils.HumanoidModelBuilder.HumanType.Villager,
             UnitRank.Warrior => Utils.HumanoidModelBuilder.HumanType.Soldier, // a kingdom's man in his gambeson, not one of the bandits
             UnitRank.Knight => Utils.HumanoidModelBuilder.HumanType.KnightGuard,
+            UnitRank.Captain => Utils.HumanoidModelBuilder.HumanType.Captain,
             _ => Utils.HumanoidModelBuilder.HumanType.General
         };
 
@@ -22,6 +23,7 @@ namespace BattleOfAges.Combat
         {
             Utils.HumanoidModelBuilder.HumanType.Soldier => UnitRank.Warrior,
             Utils.HumanoidModelBuilder.HumanType.KnightGuard => UnitRank.Knight,
+            Utils.HumanoidModelBuilder.HumanType.Captain => UnitRank.Captain,
             Utils.HumanoidModelBuilder.HumanType.General => UnitRank.General,
             _ => UnitRank.Person
         };

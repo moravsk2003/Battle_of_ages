@@ -1,5 +1,6 @@
 using UnityEngine;
 using BattleOfAges.RTS;
+using BattleOfAges.Combat;
 
 namespace BattleOfAges.AI
 {
@@ -7,12 +8,16 @@ namespace BattleOfAges.AI
     {
         Deer,
         Boar,
-        Rabbit
+        Rabbit,
+        /// <summary>Rare: does not run from people, and turns on whoever hits it (WolfHealth, WolfDamage).</summary>
+        Wolf
     }
 
     /// <summary>
-    /// AI Controller for peaceful/neutral wildlife (Deer, Boar, Rabbit).
-    /// Features wandering, grazing animations, and fleeing when player or threats approach.
+    /// AI Controller for peaceful/neutral wildlife (Deer, Boar, Rabbit, Wolf).
+    /// Features wandering, grazing animations, and fleeing when player or threats approach; the rare wolf does not flee
+    /// but fights back: hit, it goes for the one who hit it (and the wolves nearby with it) until one of them falls, it
+    /// is left far behind, or a while has passed without a new blow.
     /// </summary>
     [DisallowMultipleComponent]
     public class PeacefulAnimalAI : AIBaseController
@@ -47,6 +52,24 @@ namespace BattleOfAges.AI
 
         private float grazeTimer;
 
+        /// <summary>The wolf: its health, bite, time between bites and reach.</summary>
+        public const int WolfHealth = 40, WolfDamage = 8;
+        public const float WolfBiteCooldown = 1.5f, WolfReach = 1.6f;
+        /// <summary>Share of the animals a chunk spawns in the steppe and the pine forest that are wolves.</summary>
+        public const float WolfChance = 0.06f;
+        /// <summary>A fighting wolf gives up this far from its foe, or this long after the last blow it took.</summary>
+        public const float WolfGiveUpDistance = 35f, WolfAngerSeconds = 20f;
+
+        private HealthComponent foe;
+        private float angryUntil = float.NegativeInfinity;
+        private float biteStarted = float.NegativeInfinity;
+
+        /// <summary>Hit, it turns on the one who hit it instead of fleeing (the wolf).</summary>
+        public bool FightsBack => animalType == AnimalType.Wolf;
+        /// <summary>Who it is fighting now (null: nobody).</summary>
+        public HealthComponent Foe => foe;
+        public bool IsAngry => foe != null && foe.IsAlive && Time.time < angryUntil;
+
         public AnimalType Type => animalType;
         public float ThreatDetectionRadius => threatDetectionRadius;
         public float SafeDistance => safeDistance;
@@ -60,7 +83,7 @@ namespace BattleOfAges.AI
         {
             spawnOrigin = transform.position;
             base.Awake();
-            if (Health != null) { Health.OnDeath += OnDied; Health.OnDeath += GiveFood; }
+            if (Health != null) { Health.OnDeath += OnDied; Health.OnDeath += GiveFood; Health.OnTakeDamage += OnHit; }
             CacheVisualNodes();
             ConfigureAnimalStats();
         }
@@ -89,6 +112,18 @@ namespace BattleOfAges.AI
                 if (healthComponent != null) healthComponent.InitializeHealth(120);
                 moveSpeed = 4.0f;
                 threatDetectionRadius = 10.0f;
+            }
+            else if (animalType == AnimalType.Wolf)
+            {
+                if (healthComponent != null) healthComponent.InitializeHealth(WolfHealth);
+                moveSpeed = 6.0f;
+                threatDetectionRadius = 0f; // it does not run from people
+                if (combatUnit == null) combatUnit = GetComponent<CombatUnit>();
+                if (combatUnit == null) combatUnit = gameObject.AddComponent<CombatUnit>();
+                combatUnit.InitializeCombatStats(WolfDamage, WolfBiteCooldown, WolfReach);
+                combatUnit.Team = UnitSpatialGrid.TeamNeutral;
+                combatUnit.OnAttackStarted -= OnBite;
+                combatUnit.OnAttackStarted += OnBite;
             }
             else if (animalType == AnimalType.Rabbit)
             {
@@ -136,6 +171,7 @@ namespace BattleOfAges.AI
             states[AIStateType.Idle] = new AnimalIdleState();
             states[AIStateType.Wander] = new AnimalWanderState();
             states[AIStateType.Flee] = new AnimalFleeState();
+            states[AIStateType.Attack] = new AnimalFightState();
 
             ChangeState(AIStateType.Wander);
         }
@@ -144,6 +180,40 @@ namespace BattleOfAges.AI
         {
             detectedThreat = threat;
         }
+
+        /// <summary>A blow: the wolf turns on whoever struck it, and the wolves nearby join in.</summary>
+        private void OnHit(int damage)
+        {
+            if (!FightsBack || Health == null || !Health.IsAlive) return;
+            CombatUnit attacker = Health.LastAttacker;
+            HealthComponent attackerHp = attacker != null ? attacker.GetComponent<HealthComponent>() : null;
+            if (attackerHp == null || !attackerHp.IsAlive || attackerHp == Health) return;
+            Fight(attackerHp);
+            int count = Physics.OverlapSphereNonAlloc(transform.position, HerdAlertRadius, overlapBuffer);
+            for (int i = 0; i < count; i++)
+            {
+                PeacefulAnimalAI pack = overlapBuffer[i].GetComponentInParent<PeacefulAnimalAI>();
+                if (pack != null && pack != this && pack.FightsBack && !pack.IsAngry && pack.Health != null && pack.Health.IsAlive) pack.Fight(attackerHp);
+            }
+        }
+
+        /// <summary>Goes for this one (the wolf): bites it until one of them falls, it gets away or the anger passes.</summary>
+        public void Fight(HealthComponent target)
+        {
+            if (!FightsBack || target == null) return;
+            foe = target;
+            angryUntil = Time.time + WolfAngerSeconds;
+            if (CurrentStateType != AIStateType.Attack) ChangeState(AIStateType.Attack);
+        }
+
+        /// <summary>The fight is over: back to roaming round its home.</summary>
+        public void CalmDown()
+        {
+            foe = null;
+            angryUntil = float.NegativeInfinity;
+        }
+
+        private void OnBite() => biteStarted = Time.time;
 
         /// <summary>Switches to fleeing when a threat is near; true if it did.</summary>
         public bool FleeIfThreatened()
@@ -157,6 +227,7 @@ namespace BattleOfAges.AI
 
         public Transform FindThreatNearby()
         {
+            if (FightsBack) return null; // a wolf does not run
             if (cachedPlayer == null)
             {
                 GameObject player = Managers.GameContext.Player;
@@ -189,7 +260,7 @@ namespace BattleOfAges.AI
             if (measured > 30f) measured = 0f; // teleport / respawn
             gaitSpeed = Mathf.Lerp(gaitSpeed, measured, 1f - Mathf.Exp(-8f * dt));
 
-            float stride = animalType == AnimalType.Rabbit ? 0.7f : (animalType == AnimalType.Boar ? 0.9f : 1.5f);
+            float stride = animalType == AnimalType.Rabbit ? 0.7f : (animalType == AnimalType.Boar ? 0.9f : (animalType == AnimalType.Wolf ? 1.1f : 1.5f));
             gaitPhase = Mathf.Repeat(gaitPhase + dt * gaitSpeed / stride * Mathf.PI * 2f, Mathf.PI * 2f);
             grazeTimer += dt;
             ApplyGaitPose(gaitPhase, Mathf.Clamp01(gaitSpeed / 1.2f));
@@ -240,13 +311,16 @@ namespace BattleOfAges.AI
                 // Grazing when standing: the head goes down for a while, then up to look around
                 float grazeCycle = grazeOverride >= 0f ? grazeOverride
                     : Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Sin(grazeTimer * 0.45f + GetInstanceID() * 0.37f) * 1.6f));
-                float grazeAngle = (animalType == AnimalType.Deer ? 85f : (animalType == AnimalType.Boar ? 22f : 30f)) * grazeCycle;
+                float grazeAngle = (animalType == AnimalType.Deer ? 85f : (animalType == AnimalType.Boar ? 22f : (animalType == AnimalType.Wolf ? 18f : 30f))) * grazeCycle;
+                if (animalType == AnimalType.Wolf && IsAngry) grazeAngle = 8f; // head low and forward, no sniffing about
                 float walkNod = Mathf.Sin(2f * phase) * 4f;
                 float sniff = animalType == AnimalType.Boar ? Mathf.Sin(Time.time * 11f) * Mathf.Max(0f, Mathf.Sin(Time.time * 0.7f + GetInstanceID())) * 2.5f * (1f - move) : 0f;
-                neckPivot.localRotation = neckRest * Quaternion.Euler(Mathf.Lerp(grazeAngle + sniff, walkNod, move), 0f, 0f);
+                // A bite: the head lunges up and forward and snaps back (BiteSeconds)
+                float bite = Time.time - biteStarted < BiteSeconds ? Mathf.Sin((Time.time - biteStarted) / BiteSeconds * Mathf.PI) : 0f;
+                neckPivot.localRotation = neckRest * Quaternion.Euler(Mathf.Lerp(grazeAngle + sniff, walkNod, move) - 22f * bite, 0f, 0f);
                 // The neck alone does not bring the muzzle to the grass: the head tips down as well (deer, hare)
                 if (animalType != AnimalType.Boar && headTransform != null)
-                    headTransform.localRotation = headRest * Quaternion.Euler((animalType == AnimalType.Deer ? 22f : 26f) * grazeCycle * (1f - move), 0f, 0f);
+                    headTransform.localRotation = headRest * Quaternion.Euler((animalType == AnimalType.Deer ? 22f : (animalType == AnimalType.Wolf ? 10f : 26f)) * grazeCycle * (1f - move) + 14f * bite, 0f, 0f);
             }
 
             if (tailPivot != null)
@@ -268,6 +342,8 @@ namespace BattleOfAges.AI
 
         /// <summary>How long the fall onto the side takes, and the little settle after it hits the ground.</summary>
         public const float FallSeconds = 0.55f, SettleSeconds = 0.35f;
+        /// <summary>How long the wolf's bite lunge of the head takes.</summary>
+        private const float BiteSeconds = 0.3f;
         private bool fallen;
         /// <summary>Fallen (or falling) onto its side.</summary>
         public bool HasFallen => fallen;
@@ -365,7 +441,7 @@ namespace BattleOfAges.AI
             for (int i = 0; i < count; i++)
             {
                 PeacefulAnimalAI herdAnimal = overlapBuffer[i].GetComponentInParent<PeacefulAnimalAI>();
-                if (herdAnimal != null && herdAnimal != this && herdAnimal.CurrentStateType != AIStateType.Flee)
+                if (herdAnimal != null && herdAnimal != this && !herdAnimal.FightsBack && herdAnimal.CurrentStateType != AIStateType.Flee)
                 {
                     herdAnimal.SetDetectedThreat(threat);
                     herdAnimal.ChangeState(AIStateType.Flee);
@@ -511,6 +587,53 @@ namespace BattleOfAges.AI
         {
             Transform threat = animal.DetectedThreat;
             return threat != null ? threat : animal.FindThreatNearby();
+        }
+
+        public void Exit(AIBaseController controller) { }
+    }
+
+    /// <summary>
+    /// The wolf's fight: runs at its foe, bites when in reach (CombatUnit: wind-up, cooldown), stands facing it between
+    /// bites; ends when either falls, the foe is WolfGiveUpDistance away, or WolfAngerSeconds pass with no new blow.
+    /// </summary>
+    public class AnimalFightState : IAIState
+    {
+        public AIStateType StateType => AIStateType.Attack;
+        private float repathTimer;
+
+        public void Enter(AIBaseController controller) { repathTimer = 0f; }
+
+        public void UpdateState(AIBaseController controller, float deltaTime)
+        {
+            PeacefulAnimalAI wolf = controller as PeacefulAnimalAI;
+            if (wolf == null) return;
+            HealthComponent foe = wolf.Foe;
+            if (!wolf.IsAngry || foe == null || foe.DistanceFrom(wolf.transform.position) > PeacefulAnimalAI.WolfGiveUpDistance)
+            {
+                wolf.CalmDown();
+                wolf.ChangeState(AIStateType.Idle);
+                return;
+            }
+
+            Vector3 to = foe.transform.position - wolf.transform.position;
+            to.y = 0f;
+            float dist = foe.DistanceFrom(wolf.transform.position);
+            if (dist <= PeacefulAnimalAI.WolfReach)
+            {
+                wolf.StopMovement();
+                if (to.sqrMagnitude > 0.01f)
+                    wolf.transform.rotation = Quaternion.Slerp(wolf.transform.rotation, Quaternion.LookRotation(to), 12f * deltaTime);
+                CombatUnit jaws = wolf.Combat;
+                if (jaws != null && jaws.CanAttack) jaws.TryAttack(foe);
+                return;
+            }
+
+            repathTimer -= deltaTime;
+            if (repathTimer <= 0f || !wolf.HasDestination)
+            {
+                repathTimer = 0.25f;
+                wolf.SetMoveDestination(foe.transform.position); // (movement stops its stopping distance short of it: within reach)
+            }
         }
 
         public void Exit(AIBaseController controller) { }

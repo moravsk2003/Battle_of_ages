@@ -441,6 +441,25 @@ namespace BattleOfAges.AI
             return flankPos;
         }
 
+        /// <summary>
+        /// Where this unit moves to engage its target: ranged units stay on their own side at ApproachRadius (shooting from behind
+        /// allies instead of flanking through the enemy); melee units spread round the target via GetFlankingDestination.
+        /// </summary>
+        public Vector3 GetApproachDestination(HealthComponent target)
+        {
+            if (Combat != null && Combat.IsRanged)
+            {
+                Vector3 fromTarget = transform.position - target.transform.position;
+                fromTarget.y = 0f;
+                float mag = fromTarget.magnitude;
+                Vector3 dir = mag > 1e-3f ? fromTarget / mag : -transform.forward;
+                Vector3 pos = target.transform.position + dir * (ApproachRadius + target.BodyRadius);
+                pos.y = RtsUnit.GetTerrainHeight(pos);
+                return pos;
+            }
+            return GetFlankingDestination(target, ApproachRadius);
+        }
+
         public HealthComponent FindNearestTarget()
         {
             // 1. High Priority: Vulnerable Player Villagers / Gatherers / soldiers (spatial grid: constant cost per query)
@@ -543,8 +562,13 @@ namespace BattleOfAges.AI
         {
             HostileMobAI mob = controller as HostileMobAI;
             if (mob == null || mob.CurrentCombatTarget == null) return;
-            Vector3 flankTarget = mob.GetFlankingDestination(mob.CurrentCombatTarget, mob.ApproachRadius);
-            mob.SetMoveDestination(flankTarget);
+            if (mob.Combat != null && mob.Combat.IsRanged && mob.CurrentCombatTarget.DistanceFrom(mob.transform.position) <= mob.AttackRange)
+            {
+                mob.StopMovement();
+                mob.ChangeState(AIStateType.Attack);
+                return;
+            }
+            mob.SetMoveDestination(mob.GetApproachDestination(mob.CurrentCombatTarget));
         }
 
         public void UpdateState(AIBaseController controller, float deltaTime)
@@ -588,8 +612,7 @@ namespace BattleOfAges.AI
             if (mob.HandleWallInWay(mob.CurrentCombatTarget.transform.position)) return;
             if (dist > mob.AttackRange)
             {
-                Vector3 flankTarget = mob.GetFlankingDestination(mob.CurrentCombatTarget, mob.ApproachRadius);
-                mob.SetMoveDestination(flankTarget);
+                mob.SetMoveDestination(mob.GetApproachDestination(mob.CurrentCombatTarget));
             }
         }
 

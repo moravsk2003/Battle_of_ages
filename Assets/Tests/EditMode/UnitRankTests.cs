@@ -11,9 +11,10 @@ namespace BattleOfAges.Tests
     [TestFixture]
     public class UnitRankTests
     {
-        [TestCase(UnitRank.Person, 20, 2, 2)]
-        [TestCase(UnitRank.Warrior, 40, 4, 4)]
-        [TestCase(UnitRank.Knight, 100, 10, 10)]
+        [TestCase(UnitRank.Person, 25, 2, 3)]
+        [TestCase(UnitRank.Warrior, 50, 4, 5)]
+        [TestCase(UnitRank.Knight, 100, 10, 15)]
+        [TestCase(UnitRank.Captain, 160, 16, 30)]
         [TestCase(UnitRank.General, 250, 25, 50)]
         public void Ranks_HaveTheirBaseStatsAndKillXp(UnitRank rank, int hp, int strength, int xp)
         {
@@ -27,6 +28,7 @@ namespace BattleOfAges.Tests
         [TestCase(UnitRank.Person, false, 5.35f)]
         [TestCase(UnitRank.Warrior, false, 5.55f)]
         [TestCase(UnitRank.Knight, false, 6.71f)]
+        [TestCase(UnitRank.Captain, false, 7.59f)]
         [TestCase(UnitRank.General, false, 8.66f)]
         [TestCase(UnitRank.Person, true, 5.12f)]
         [TestCase(UnitRank.General, true, 9.58f)]
@@ -73,15 +75,23 @@ namespace BattleOfAges.Tests
             {
                 CombatUnit combat = unit.GetComponent<CombatUnit>();
                 UnitProgress progress = UnitProgress.Setup(unit, UnitRank.Person);
-                Assert.AreEqual(5.35f, combat.MoveSpeed, 0.02f, "Person base speed.");
+                Assert.AreEqual(5.41f, combat.MoveSpeed, 0.02f, "Person base speed (25 HP).");
 
                 progress.Promote();
                 Assert.AreEqual(UnitRank.Warrior, progress.Rank);
-                Assert.AreEqual(5.55f, combat.MoveSpeed, 0.02f, "Promoted to warrior: faster speed.");
+                Assert.AreEqual(5.62f, combat.MoveSpeed, 0.02f, "Promoted to warrior: faster speed (50 HP).");
 
                 progress.Promote();
                 Assert.AreEqual(UnitRank.Knight, progress.Rank);
                 Assert.AreEqual(6.71f, combat.MoveSpeed, 0.02f, "Promoted to knight: faster speed.");
+
+                progress.Promote();
+                Assert.AreEqual(UnitRank.Captain, progress.Rank, "a knight rises to captain, not straight to general");
+                Assert.AreEqual(160, unit.GetComponent<HealthComponent>().MaxHealth);
+                Assert.AreEqual(7.59f, combat.MoveSpeed, 0.02f, "Promoted to captain: faster speed.");
+
+                progress.Promote();
+                Assert.AreEqual(UnitRank.General, progress.Rank);
             }
             finally { Object.DestroyImmediate(unit); }
         }

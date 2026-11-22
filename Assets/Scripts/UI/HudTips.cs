@@ -66,7 +66,7 @@ namespace BattleOfAges.UI
         public static string Army() =>
             TipText.Title(Loc.Pick("Військо", "Army"), UiTheme.Gold) +
             Loc.Pick("\nСвої бійці, що не працюють: воїни, лицарі, генерали.", "\nYour idle fighters: warriors, knights, generals.") +
-            $"\n{TipText.Dim(Loc.Pick($"Воїном стають у боях і зрідка від праці, лицарем і генералом — лише в боях. Тривога {TipText.Key(Key(KeyAction.Alarm))} кличе всіх до зброї.", $"Workers become warriors in battle and rarely through labor; knights and generals only in battle. Alarm {TipText.Key(Key(KeyAction.Alarm))} calls everyone to arms."))}";
+            $"\n{TipText.Dim(Loc.Pick($"Ранг росте в боях і зрідка від праці (за годину: 1% воїном, 0,5% лицарем, 0,25% генералом). Тривога {TipText.Key(Key(KeyAction.Alarm))} кличе всіх до зброї.", $"Ranks rise in battle and rarely through labor (per hour: 1% warrior, 0.5% knight, 0.25% general). Alarm {TipText.Key(Key(KeyAction.Alarm))} calls everyone to arms."))}";
 
         public static string Alarm() =>
             TipText.Title(SettlementAlarm.Active ? Loc.Pick("Тривога триває", "Alarm Active") : Loc.Pick("Тривога", "Alarm"), SettlementAlarm.Active ? UiTheme.Bad : UiTheme.Gold) +

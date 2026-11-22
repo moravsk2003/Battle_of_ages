@@ -446,6 +446,8 @@ namespace BattleOfAges.UI
             (new Regex(@"^Нові робітники: (\d+)$"), "New workers: $1"),
             (new Regex(@"^Новий робітник$"), "New worker"),
             (new Regex(@"^Робота загартувала: новий воїн$"), "Work hardened a villager: new warrior"),
+            (new Regex(@"^Робота загартувала: новий лицар$"), "Work hardened a warrior: new knight"),
+            (new Regex(@"^Робота загартувала: новий генерал$"), "Work hardened a knight: new general"),
             (new Regex(@"^Голод: померла людина$"), "Starvation: a person died"),
             (new Regex(@"^Напад: (.+)$"), "Attack: $1"),
             (new Regex(@"^Склад і спорядження\s+\[(.+)\]$"), "Armory & Equipment  [$1]"),

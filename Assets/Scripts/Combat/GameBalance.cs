@@ -16,29 +16,31 @@ namespace BattleOfAges.Combat
 
         // ------------------------------------------------------------------ unit ranks (§11.1)
 
-        /// <summary>Base HP of person, warrior, knight, general (without gear).</summary>
-        public static int[] RankHealth = { 20, 40, 100, 250 };
-        /// <summary>Base strength (damage without a weapon) of person, warrior, knight, general.</summary>
-        public static int[] RankStrength = { 2, 4, 10, 25 };
+        /// <summary>Base HP of person, warrior, knight, captain, general (without gear).</summary>
+        public static int[] RankHealth = { 25, 50, 100, 160, 250 };
+        /// <summary>Base strength (damage without a weapon) of person, warrior, knight, captain, general.</summary>
+        public static int[] RankStrength = { 2, 4, 10, 16, 25 };
         /// <summary>Seconds between a unit's blows before the weapon's speed.</summary>
         public static float UnitBaseCooldown = 2f;
         /// <summary>
         /// The abstract battle (§6.2), fitted to real ones (AbstractBattleCalibration, AbstractBattleTests): how many can strike
         /// at once (Base + PerRoot x root of the larger side) and the share of their damage per second that lands.
         /// </summary>
-        public static float AbstractFrontBase = 0f, AbstractFrontPerRoot = 6f, AbstractDamageShare = 0.8f;
+        public static float AbstractFrontBase = 6f, AbstractFrontPerRoot = 8f, AbstractDamageShare = 0.8f;
         /// <summary>
         /// Also fitted: the share of a shooter's damage per second that lands (some arrows miss), the seconds the sides close in
         /// before swords meet (only shots till then), how many swords a town's ways hold, and a hero's skills on top of its blows.
-        /// Fitted 2026-11-15 (AbstractBattleFit on 38 battles, 2 runs each): losses 6% off, the winner right in 35 of 36, the
+        /// Refitted 2026-11-22 after people 25 HP, warriors 50 HP and the captain (41 battles, 4 runs each): losses 11.5% off, the
+        /// winner right in 28 of 33 - short of AbstractBattleTests' 10% / 90%: it still undervalues a smaller, stronger or better
+        /// armoured side against a crowd (warriors gear 3 vs 1, knights, captains). Before (2026-11-15, 38 battles, 2 runs each): losses 6% off, the winner right in 35 of 36, the
         /// length 28% off (even fights: the real ones tip over by chance and end sooner). The town's ways hold 24: a real town's
         /// people go out through them to fight, so its wall narrows the battle little.
         /// </summary>
-        public static float AbstractRangedShare = 0.8f, AbstractApproachSeconds = 4f, AbstractGateFront = 24f, AbstractHeroSkillFactor = 0.8f;
+        public static float AbstractRangedShare = 0.8f, AbstractApproachSeconds = 4f, AbstractGateFront = 24f, AbstractHeroSkillFactor = 1f;
         /// <summary>Fitted too: a side down to this many units is beaten (units die whole: the last few fall at once, not in a long tail).</summary>
         public static float AbstractLastUnits = 0.5f;
-        /// <summary>Hero XP for killing a person, warrior, knight, general (§8).</summary>
-        public static int[] RankKillXp = { 2, 4, 10, 50 };
+        /// <summary>Hero XP for killing a person, warrior, knight, general (§8; was 2 / 4 / 10, the author's word 2026-11-22).</summary>
+        public static int[] RankKillXp = { 3, 5, 15, 30, 50 };
         /// <summary>A hero has this many times the HP and strength of its rank (§7.1).</summary>
         public static float HeroStatMultiplier = 2f;
 
@@ -55,7 +57,8 @@ namespace BattleOfAges.Combat
 
         // ------------------------------------------------------------------ artifacts (§9.1.1)
 
-        public static float VampiricShare = 0.1f, SwordArtifactMultiplier = 3.5f, ArmorArtifactReduction = 0.7f; // the armour: a whole set (helmet, chest, gloves, boots)
+        public static float VampiricShare = 0.15f, SwordArtifactMultiplier = 3.4f, RangedArtifactMultiplier = 3.0f, ArmorArtifactReduction = 0.7f; // the armour: a whole set (helmet, chest, gloves, boots, shield)
+        public static int VampiricFlat = 1;
         public static float WisdomXpBonus = 0.2f;
         /// <summary>Full heal: all HP back and nothing hurts the hero for this long.</summary>
         public static float FullHealInvulnerableSeconds = 1f;
@@ -207,8 +210,8 @@ namespace BattleOfAges.Combat
 
         // ------------------------------------------------------------------ promotions (§11.1)
 
-        /// <summary>Battle XP to leave the rank: person -> warrior, warrior -> knight, knight -> general.</summary>
-        public static int[] PromotionXp = { 15, 50, 250 };
+        /// <summary>Battle XP to leave the rank: person -> warrior, warrior -> knight, knight -> captain, captain -> general.</summary>
+        public static int[] PromotionXp = { 15, 50, 120, 250 };
         public static int XpPerHit = 1, XpPerKill = 10, XpPerSurvival = 5;
         /// <summary>Survival XP is given at most once per this many seconds (one fight, not every target).</summary>
         public static float SurvivalAwardWindow = 30f;
@@ -218,13 +221,20 @@ namespace BattleOfAges.Combat
         /// with all of a kind in ruins its people still do this share of the work by hand.</summary>
         public static float TownRepairHours = 2f, TownRuinFloor = 0.25f;
         /// <summary>
-        /// Chance per game hour, by hall level, that an NPC kingdom's warrior trains into a knight, and from hall IV a knight
-        /// into a general (they would otherwise rise only in battle, and a far kingdom fights none).
+        /// Chance per game hour, by hall level, that an NPC kingdom's warrior trains into a knight, from hall III a knight into
+        /// a captain, and from hall IV a captain into a general (they would otherwise rise only in battle, and a far kingdom
+        /// fights none).
         /// </summary>
         public static float[] KingdomKnightTraining = { 0f, 0.002f, 0.004f, 0.006f, 0.008f, 0.01f };
+        public static float[] KingdomCaptainTraining = { 0f, 0f, 0f, 0.001f, 0.002f, 0.003f };
         public static float[] KingdomGeneralTraining = { 0f, 0f, 0f, 0f, 0.001f, 0.002f };
-        /// <summary>Chance per worked game hour that a working person becomes a warrior.</summary>
-        public static float WorkPromotionPerHour = 0.01f;
+        /// <summary>Chance per worked game hour that a working unit moves up a rank, by its rank: person -> warrior 1%,
+        /// warrior -> knight 0.5%, knight -> general 0.25% (the author's word, 2026-11-22).</summary>
+        public static float[] WorkPromotionPerHour = { 0.01f, 0.005f, 0.0025f, 0.00125f }; // knight -> captain 0.25%, captain -> general 0.125% (captain added 2026-11-22)
+
+        /// <summary>The work chance for this rank (0 for a general: the top rank).</summary>
+        public static float WorkPromotion(UnitRank rank) =>
+            (int)rank >= 0 && (int)rank < WorkPromotionPerHour.Length ? WorkPromotionPerHour[(int)rank] : 0f;
 
         /// <summary>Seconds between attacks for every unit and hero: only the weapon, gloves and class change it (§8).</summary>
         public static float BaseAttackCooldown = 2f;
@@ -380,8 +390,17 @@ namespace BattleOfAges.Combat
         /// <summary>A far army this near a real kingdom it goes for turns real to fight it.</summary>
         public static float ArmyMeetsRealRadius = 150f;
         public static float KingdomDistance = 600f;
-        /// <summary>The start of every NPC king: a hero (a general, like the player) and this many people and wood, no hall.</summary>
-        public static int KingdomStartPeople = 5, KingdomStartWood = 20; // (wood doubled: a king builds hall I at once, as before)
+        /// <summary>The start of every NPC king and player: a hero (a general) and 4..6 mixed-rank people with ~equal squad strength (±10%), plus starting wood, no hall.</summary>
+        public static int KingdomStartPeople = 5, KingdomStartPeopleMin = 4, KingdomStartPeopleMax = 6, KingdomStartWood = 20; // (wood doubled: a king builds hall I at once, as before)
+        public static float KingdomStartSquadStrength = 42f, KingdomStartSquadTolerance = 0.1f;
+        /// <summary>
+        /// Combat power evaluation weights (NpcKingdom.PowerOf, FarWorld.Power, UnitStats): share of armour reduction counted in EHP,
+        /// non-hero bow factor vs ranged hero uptime/approach bonus (plus extra reach past bow range), mage homing armor-piercing
+        /// bolts & AoE skills, tank frontline durability, and duelist melee target-switching/overkill factor in mixed-squad battles.
+        /// </summary>
+        public static float PowerArmorWeight = 1.0f, PowerBowDpsFactor = 1.0f, PowerRangedDpsFactor = 1.15f, PowerRangePerMetre = 0.012f;
+        public static float PowerPiercingDpsFactor = 1.25f, PowerDdDpsFactor = 0.90f, PowerTankHealthFactor = 1.00f;
+        public static float PowerMageFanBonus = 0.25f, PowerMageMeteorBonus = 0.35f;
         /// <summary>What one person of an NPC kingdom brings in per game hour of work at home (no walking to the trees).</summary>
         public static float KingdomWoodPerWorkerHour = 2f, KingdomOrePerWorkerHour = 0.5f;
         /// <summary>People within this of the hall work; enemies within DefendRadius are fought by everyone at home.</summary>
