@@ -27,7 +27,9 @@ namespace BattleOfAges.RTS
             new Color(1f, 0.55f, 0.1f), new Color(0.85f, 0.1f, 0.35f), new Color(1f, 0.9f, 0.2f),
             new Color(0.95f, 0.3f, 0.85f), new Color(0.75f, 0.35f, 0.12f), new Color(0.95f, 0.75f, 0.45f)
         };
-        private static readonly Color[] RankColours = { Color.clear, new Color(0.8f, 0.82f, 0.88f), new Color(1f, 0.78f, 0.2f), new Color(0.75f, 0.35f, 1f) };
+        // Person, Warrior, Knight, Captain, General: one per UnitRank (the captain of 0.4.1 had none, and a general on the
+        // map threw every frame and took every ring with it)
+        private static readonly Color[] RankColours = { Color.clear, new Color(0.8f, 0.82f, 0.88f), new Color(1f, 0.78f, 0.2f), new Color(1f, 0.5f, 0.22f), new Color(0.75f, 0.35f, 1f) };
         private static readonly Color HeroBadge = new Color(1f, 0.95f, 0.6f);
 
         private static Mesh ring, badge;

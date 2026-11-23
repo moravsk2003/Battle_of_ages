@@ -200,5 +200,26 @@ namespace BattleOfAges.Tests
             m.Category = "Props";
             Assert.AreEqual(MeshKit.PropMaterial(), m.Material, "a prop stands out in it");
         }
+
+        [Test]
+        public void TexturedModels_KeepUvAndTangents_AndGetTheirOwnTexturedMaterial()
+        {
+            ImportedModel m = Convert(Gun(ownFar: true), "Props", new List<string>());
+            Mesh body = m.Parts[0].Mesh;
+            Assert.AreEqual(body.vertexCount, body.uv.Length, "texture coordinates come through");
+            Assert.AreEqual(body.vertexCount, body.tangents.Length, "tangents for the normal map");
+            Assert.AreEqual(m.Far.vertexCount, m.Far.uv.Length, "the hand-made distant mesh keeps them too");
+
+            var tex = Keep(new Texture2D(4, 4));
+            m.BaseMap = m.NormalMap = m.OrmMap = tex;
+            Material mat = m.Material;
+            Assert.AreNotEqual(MeshKit.PropMaterial(), mat, "a textured model has a material of its own");
+            Assert.AreEqual(mat, m.Material, "made once");
+            Assert.AreEqual(mat.shader, MeshKit.PropMaterial().shader, "the same shader (no new variant)");
+            Assert.AreEqual(1f, mat.GetFloat("_Textured"));
+            Assert.AreEqual(tex, mat.GetTexture("_BaseMap"));
+            Assert.AreEqual(0f, MeshKit.PropMaterial().GetFloat("_Textured"), "the shared prop material stays procedural");
+            Keep(mat);
+        }
     }
 }

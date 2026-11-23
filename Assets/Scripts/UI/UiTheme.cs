@@ -306,7 +306,7 @@ namespace BattleOfAges.UI
         {
             if (Icons.TryGetValue(icon, out Sprite s) && s != null) return s;
             const int N = 64;
-            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "UI_Icon_" + icon };
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "UI_Icon_" + icon, ignoreMipmapLimit = true }; // (sharp on every preset)
             var px = new Color[N * N];
             for (int y = 0; y < N; y++)
             for (int x = 0; x < N; x++)
@@ -676,7 +676,7 @@ namespace BattleOfAges.UI
         private static Sprite RenderIcon(string name, Func<Vector2, Color> shade)
         {
             const int N = 64;
-            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = name };
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = name, ignoreMipmapLimit = true }; // (sharp on every preset)
             var px = new Color[N * N];
             for (int y = 0; y < N; y++)
             for (int x = 0; x < N; x++)

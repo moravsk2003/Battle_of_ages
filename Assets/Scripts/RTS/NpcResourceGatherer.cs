@@ -163,12 +163,21 @@ namespace BattleOfAges.RTS
         private void OnEnable()
         {
             WorkerRegistry.Register(this);
+            Ticking = true;
         }
 
         private void OnDisable()
         {
             WorkerRegistry.Unregister(this);
+            Ticking = false;
         }
+
+        /// <summary>Enabled: its unit's tick runs it (RtsUnit.TickAll; there is no Update of its own).</summary>
+        internal bool Ticking { get; private set; }
+        private float tickDt;
+        private bool inTick;
+        /// <summary>The time since its last tick (far ones are ticked every 2nd or 4th frame), or the frame's outside a tick.</summary>
+        private float Dt => inTick ? tickDt : Time.deltaTime;
 
         public void SetGatherDirective(GatherDirective newDirective)
         {
@@ -242,7 +251,7 @@ namespace BattleOfAges.RTS
                 if (rtsUnit != null && rtsUnit.HasMoveTarget) rtsUnit.StopHere();
                 return;
             }
-            siteMoveTimer -= Time.deltaTime;
+            siteMoveTimer -= Dt;
             if (siteMoveTimer <= 0f && rtsUnit != null) { siteMoveTimer = 1f; rtsUnit.IssueMoveCommand(spot); }
         }
 
@@ -289,14 +298,14 @@ namespace BattleOfAges.RTS
             off.y = 0f;
             if (off.sqrMagnitude > 1f)
             {
-                siteMoveTimer -= Time.deltaTime;
+                siteMoveTimer -= Dt;
                 if (siteMoveTimer <= 0f && rtsUnit != null) { siteMoveTimer = 1f; rtsUnit.IssueMoveCommand(spot); }
                 return;
             }
             if (rtsUnit != null && rtsUnit.HasMoveTarget) rtsUnit.StopHere();
             Vector3 look = assignedSite.transform.position - transform.position;
             look.y = 0f;
-            if (look.sqrMagnitude > 0.01f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(look), 360f * Time.deltaTime);
+            if (look.sqrMagnitude > 0.01f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(look), 360f * Dt);
         }
 
         /// <summary>The bench let it go (WorkbenchNode.UnassignWorker): back to its job.</summary>
@@ -568,7 +577,7 @@ namespace BattleOfAges.RTS
         /// </summary>
         private void KeepTheRightTool()
         {
-            toolClock -= Time.deltaTime;
+            toolClock -= Dt;
             if (toolClock > 0f) return;
             toolClock = ToolEvery + (GetInstanceID() & 7) * 0.1f; // (spread over the frames)
             if (rtsUnit == null || Gear == null || Crafting.Armory.Instance == null) return;
@@ -585,7 +594,16 @@ namespace BattleOfAges.RTS
         /// <summary>How often a worker sees to its tool (seconds).</summary>
         public const float ToolEvery = 2f;
 
-        private void Update()
+        /// <summary>Its frame, from its unit's tick (RtsUnit.TickAll), dt since the last one.</summary>
+        internal void Tick(float dt)
+        {
+            tickDt = dt;
+            inTick = true;
+            try { Step(); }
+            finally { inTick = false; }
+        }
+
+        private void Step()
         {
             KeepTheRightTool();
             // Inside a mine the worker stays hidden until the mine's "Вивести" button sends them out (LeaveMine)
@@ -640,7 +658,7 @@ namespace BattleOfAges.RTS
                     watchdogFrom = transform.position;
                     stateWatchdogTimer = 0f;
                 }
-                stateWatchdogTimer += Time.deltaTime;
+                stateWatchdogTimer += Dt;
                 if (stateWatchdogTimer > 10.0f)
                 {
                     stateWatchdogTimer = 0f;
@@ -653,7 +671,7 @@ namespace BattleOfAges.RTS
                 stateWatchdogTimer = 0f;
             }
 
-            searchingFor = currentState == GathererState.FindingResource ? searchingFor + Time.deltaTime : 0f;
+            searchingFor = currentState == GathererState.FindingResource ? searchingFor + Dt : 0f;
             switch (currentState)
             {
                 case GathererState.FindingResource:
@@ -692,13 +710,13 @@ namespace BattleOfAges.RTS
             off.y = 0f;
             if (off.sqrMagnitude > Crafting.WorkbenchNode.SlotReach * Crafting.WorkbenchNode.SlotReach * 0.25f)
             {
-                benchMoveTimer -= Time.deltaTime;
+                benchMoveTimer -= Dt;
                 if (benchMoveTimer <= 0f && rtsUnit != null) { benchMoveTimer = 1f; rtsUnit.IssueMoveCommand(slot); }
                 return;
             }
             Vector3 look = assignedBench.transform.position - transform.position;
             look.y = 0f;
-            if (look.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(look), 6f * Time.deltaTime);
+            if (look.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(look), 6f * Dt);
         }
 
         private void HandleMovingToMineToWorkState()
@@ -754,7 +772,7 @@ namespace BattleOfAges.RTS
         {
             if (!IsWorking) return; // a soldier waits for orders
             if (Carried > 0) { currentState = GathererState.DeliveringToChest; return; } // a load from before a fight goes in first
-            searchTimer += Time.deltaTime;
+            searchTimer += Dt;
             if (searchTimer < 0.8f) return; // Stagger searches across frames
             searchTimer = 0f;
 
@@ -921,7 +939,7 @@ namespace BattleOfAges.RTS
         /// </summary>
         private void WaitAtMine(Vector3 myPos)
         {
-            haulWaitTimer -= Time.deltaTime;
+            haulWaitTimer -= Dt;
             if (haulWaitTimer > 0f) return;
             haulWaitTimer = 1f;
             MineNode nearest = null;
@@ -1001,8 +1019,8 @@ namespace BattleOfAges.RTS
                 bool chopping = currentDirective == GatherDirective.WoodChopTreesOnly
                                 || currentDirective != GatherDirective.WoodGatherBranchesOnly && targetTree.CurrentState != TreeState.WholeTree;
                 float axe = chopping ? AxeEfficiency() : 1f; // an axe chops faster, as a pickaxe digs faster (branches are picked by hand)
-                harvestTimer += Time.deltaTime * axe;
-                workSoundTimer -= Time.deltaTime;
+                harvestTimer += Dt * axe;
+                workSoundTimer -= Dt;
                 if (workSoundTimer <= 0f)
                 {
                     workSoundTimer = chopping ? 0.75f : 0.9f;
@@ -1011,16 +1029,16 @@ namespace BattleOfAges.RTS
 
                 if (currentDirective == GatherDirective.WoodGatherBranchesOnly)
                 {
-                    targetTree.GatherBranchesProgress(Time.deltaTime);
+                    targetTree.GatherBranchesProgress(Dt);
                 }
                 else if (currentDirective == GatherDirective.WoodChopTreesOnly)
                 {
-                    targetTree.ChopWoodProgress(Time.deltaTime * axe);
+                    targetTree.ChopWoodProgress(Dt * axe);
                 }
                 else
                 {
-                    if (targetTree.CurrentState == TreeState.WholeTree) targetTree.GatherBranchesProgress(Time.deltaTime);
-                    else targetTree.ChopWoodProgress(Time.deltaTime * axe);
+                    if (targetTree.CurrentState == TreeState.WholeTree) targetTree.GatherBranchesProgress(Dt);
+                    else targetTree.ChopWoodProgress(Dt * axe);
                 }
 
                 // 2 wood every 2.5 s as before, but it stays at the tree until the load is full (or the tree is done)

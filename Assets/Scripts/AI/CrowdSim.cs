@@ -97,6 +97,9 @@ namespace BattleOfAges.AI
         private static NativeArray<byte> outLook, outWhy;
         private static NativeArray<float> outDt, outThink, outProbe, outSpeed;
         private static TransformAccessArray transforms;
+        // Filled by the job: the units the main thread has anything to do for (thinking, the old code, a probe, a look, a
+        // collider) and those it moved itself, so the main thread walks ~1 in 10 instead of every unit each frame
+        private static NativeList<int> work, moved;
 
         private static NativeArray<Vector3> gridPos;
         private static NativeArray<float> gridRadius;
@@ -117,7 +120,10 @@ namespace BattleOfAges.AI
 
         private static NativeArray<CapsulecastCommand> casts;
         private static NativeArray<RaycastHit> castHits;
-        private static int[] castAgent = new int[0];
+        private static NativeArray<int> castAgent;
+        private static NativeArray<byte> castHard;
+        // colliderKind's copy for the jobs (1 a unit's CharacterController, 2 anything else); ids not in it go to the main thread
+        private static NativeParallelHashMap<int, byte> colliderKindJob;
         private static GameObject driver;
         private static readonly Dictionary<int, byte> colliderKind = new Dictionary<int, byte>();
         private static readonly Unity.Profiling.ProfilerMarker gridMarker = new Unity.Profiling.ProfilerMarker("Crowd.Grid"), jobMarker = new Unity.Profiling.ProfilerMarker("Crowd.Job"),
@@ -180,7 +186,13 @@ namespace BattleOfAges.AI
             Free(ref bodies); Free(ref minds); Free(ref states); Free(ref steer); Free(ref outDesired); Free(ref outFlags); Free(ref outDt);
             Free(ref outThink); Free(ref outProbe); Free(ref outSpeed); Free(ref gridPos); Free(ref gridRadius); Free(ref gridNext); Free(ref gridHead);
             Free(ref gridAlive); Free(ref outLook); Free(ref outWhy); Free(ref fronts); Free(ref casts); Free(ref castHits);
+            Free(ref castAgent); Free(ref castHard);
+            if (colliderKindJob.IsCreated) colliderKindJob.Dispose();
+            colliderKindJob = default;
             if (transforms.isCreated) transforms.Dispose();
+            if (work.IsCreated) work.Dispose();
+            if (moved.IsCreated) moved.Dispose();
+            work = moved = default;
             if (cellClass.IsCreated) cellClass.Dispose();
             if (cellRing.IsCreated) cellRing.Dispose();
             if (rings.IsCreated) rings.Dispose();
@@ -623,7 +635,14 @@ namespace BattleOfAges.AI
                 DrawPos = Utils.CrowdDraw.Pos, DrawRot = Utils.CrowdDraw.Rot, DrawLoco = Utils.CrowdDraw.Loco, DrawPrev = Utils.CrowdDraw.Prev, DrawFade = Utils.CrowdDraw.Fade,
                 DrawFlags = Utils.CrowdDraw.Flags, Now = Time.timeSinceLevelLoad
             };
+            if (!work.IsCreated) { work = new NativeList<int>(capacity, Allocator.Persistent); moved = new NativeList<int>(capacity, Allocator.Persistent); }
+            work.Clear();
+            moved.Clear();
+            if (work.Capacity < count) { work.Capacity = capacity; moved.Capacity = capacity; }
+            job.Work = work.AsParallelWriter();
+            job.Moved = moved.AsParallelWriter();
             job.Schedule(transforms).Complete();
+            work.Sort(); // (the workers add in any order: the same order every run)
             Utils.CrowdDraw.Touch();
             int gridCap = UnitSpatialGrid.Capacity;
             if (gridCap > 0) NativeArray<Vector3>.Copy(gridPos, 0, UnitSpatialGrid.PositionArray, 0, gridCap);
@@ -636,11 +655,17 @@ namespace BattleOfAges.AI
             afterMarker.Begin();
 
             // What the job could not do itself: thinking, walking by the old rules near anything solid, the probes ahead
-            if (castAgent.Length < capacity) castAgent = new int[capacity];
-            int probes = 0, glided = 0, byHand = 0;
-            Vector3[] places = UnitSpatialGrid.PositionArray;
-            for (int i = 0; i < count; i++)
+            if (!castAgent.IsCreated || castAgent.Length < capacity)
             {
+                if (castAgent.IsCreated) { castAgent.Dispose(); castHard.Dispose(); }
+                castAgent = new NativeArray<int>(capacity, Allocator.Persistent);
+                castHard = new NativeArray<byte>(capacity, Allocator.Persistent);
+            }
+            int probes = 0, glided = moved.Length, byHand = 0;
+            Vector3[] places = UnitSpatialGrid.PositionArray;
+            for (int w = 0; w < work.Length; w++)
+            {
+                int i = work[w];
                 if (outLook[i] != 0)
                 {
                     outLook[i] = 0;
@@ -653,7 +678,6 @@ namespace BattleOfAges.AI
                 if (f == 0) continue;
                 AIBaseController a = agents[i];
                 if (a == null) continue;
-                if ((f & Glided) != 0) glided++;
                 if ((f & RouteDue) != 0) a.CrowdReroute();
                 if ((f & ColliderFlip) != 0)
                 {
@@ -676,6 +700,7 @@ namespace BattleOfAges.AI
                     if (id >= 0)
                     {
                         places[id] = now;
+                        gridPos[id] = now; // (the probe's batch is built from it in a job)
                         float step = Mathf.Max(outDt[i], 1e-4f), pace = new Vector2(now.x - was.x, now.z - was.z).magnitude / step;
                         outSpeed[i] = Mathf.Lerp(outSpeed[i], pace > 30f ? 0f : pace, 1f - Mathf.Exp(-10f * step));
                     }
@@ -699,7 +724,11 @@ namespace BattleOfAges.AI
             groundMarker.End();
         }
 
-        /// <summary>The way ahead of each unit due for a look, as one batch of capsule casts; a unit with something in its way picks its way round by the old code.</summary>
+        /// <summary>
+        /// The way ahead of each unit due for a look, as one batch of capsule casts; a unit with something in its way picks its
+        /// way round by the old code. The batch is built and its hits sorted in jobs: a way with nothing but other units (or
+        /// nothing) in it is clear there and then; only the rest come back to the main thread (Blocks reads the collider).
+        /// </summary>
         private static void Probe(int n, Vector3[] places)
         {
             if (!casts.IsCreated || casts.Length < n)
@@ -709,17 +738,20 @@ namespace BattleOfAges.AI
                 casts = new NativeArray<CapsulecastCommand>(size, Allocator.Persistent);
                 castHits = new NativeArray<RaycastHit>(size * MaxHits, Allocator.Persistent);
             }
-            var query = new QueryParameters(~0, false, QueryTriggerInteraction.Ignore, false);
+            if (!colliderKindJob.IsCreated) colliderKindJob = new NativeParallelHashMap<int, byte>(4096, Allocator.Persistent);
+            JobHandle build = new CastJob
+            {
+                Agents = castAgent, Bodies = bodies, GridPos = gridPos, Desired = outDesired, Reach = outProbe,
+                Query = new QueryParameters(~0, false, QueryTriggerInteraction.Ignore, false), Casts = casts,
+            }.ScheduleParallel(n, 64, default);
+            JobHandle cast = CapsulecastCommand.ScheduleBatch(casts.GetSubArray(0, n), castHits.GetSubArray(0, n * MaxHits), 16, MaxHits, build);
+            new SortHitsJob
+            {
+                Agents = castAgent, Hits = castHits, Kinds = colliderKindJob, Desired = outDesired, Steer = steer, Hard = castHard,
+            }.ScheduleParallel(n, 32, cast).Complete();
             for (int k = 0; k < n; k++)
             {
-                int i = castAgent[k];
-                Body b = bodies[i];
-                Vector3 p = b.GridId >= 0 ? places[b.GridId] : Vector3.zero;
-                casts[k] = new CapsulecastCommand(p + Vector3.up * b.CapBottom, p + Vector3.up * b.CapTop, b.CapRadius, outDesired[i], query, outProbe[i]);
-            }
-            CapsulecastCommand.ScheduleBatch(casts.GetSubArray(0, n), castHits.GetSubArray(0, n * MaxHits), 16, MaxHits).Complete();
-            for (int k = 0; k < n; k++)
-            {
+                if (castHard[k] == 0) continue;
                 int i = castAgent[k];
                 AIBaseController a = agents[i];
                 if (a == null || a.crowdIndex != i) continue;
@@ -731,10 +763,61 @@ namespace BattleOfAges.AI
                     if (id == 0) break;
                     // Most of what a probe meets in a crowd is other units: known by the collider's id, without asking for the object
                     if (!colliderKind.TryGetValue(id, out byte kind)) colliderKind[id] = kind = (byte)(hit.collider is CharacterController ? 1 : 2);
+                    if (kind == 1 && !colliderKindJob.ContainsKey(id)) // (the jobs' copy, also after it was made anew)
+                    {
+                        if (colliderKindJob.Count() >= colliderKindJob.Capacity) colliderKindJob.Capacity *= 2;
+                        colliderKindJob.TryAdd(id, kind);
+                    }
                     if (kind == 1) continue;
                     if (AIBaseController.Blocks(hit, hit.collider, a.transform, walkableY[i])) { clear = false; break; }
                 }
                 steer[i] = clear ? outDesired[i] : (float3)a.CrowdSteerBlocked(outDesired[i]);
+            }
+        }
+
+        /// <summary>The probe's capsule of each unit due for a look, from where it stands.</summary>
+        [BurstCompile]
+        private struct CastJob : IJobFor
+        {
+            [ReadOnly] public NativeArray<int> Agents;
+            [ReadOnly] public NativeArray<Body> Bodies;
+            [ReadOnly] public NativeArray<Vector3> GridPos;
+            [ReadOnly] public NativeArray<float3> Desired;
+            [ReadOnly] public NativeArray<float> Reach;
+            public QueryParameters Query;
+            [WriteOnly, NativeDisableParallelForRestriction] public NativeArray<CapsulecastCommand> Casts;
+
+            public void Execute(int k)
+            {
+                int i = Agents[k];
+                Body b = Bodies[i];
+                Vector3 p = b.GridId >= 0 ? GridPos[b.GridId] : Vector3.zero;
+                Casts[k] = new CapsulecastCommand(p + Vector3.up * b.CapBottom, p + Vector3.up * b.CapTop, b.CapRadius, Desired[i], Query, Reach[i]);
+            }
+        }
+
+        /// <summary>A probe that met nothing, or only units it knows: the way is clear (steer as wished); anything else: Hard, for the main thread.</summary>
+        [BurstCompile]
+        private struct SortHitsJob : IJobFor
+        {
+            [ReadOnly] public NativeArray<int> Agents;
+            [ReadOnly] public NativeArray<RaycastHit> Hits;
+            [ReadOnly] public NativeParallelHashMap<int, byte> Kinds;
+            [ReadOnly] public NativeArray<float3> Desired;
+            [NativeDisableParallelForRestriction] public NativeArray<float3> Steer;
+            [WriteOnly, NativeDisableParallelForRestriction] public NativeArray<byte> Hard;
+
+            public void Execute(int k)
+            {
+                bool hard = false;
+                for (int h = 0; h < MaxHits; h++)
+                {
+                    int id = Hits[k * MaxHits + h].colliderInstanceID;
+                    if (id == 0) break;
+                    if (!Kinds.TryGetValue(id, out byte kind) || kind != 1) { hard = true; break; }
+                }
+                Hard[k] = (byte)(hard ? 1 : 0);
+                if (!hard) Steer[Agents[k]] = Desired[Agents[k]];
             }
         }
 
@@ -775,6 +858,7 @@ namespace BattleOfAges.AI
             public int Frame;
             public bool HasPlayer, HasCamera;
             public float3 Player, Camera;
+            public NativeList<int>.ParallelWriter Work, Moved;
 
             public void Execute(int i, TransformAccess t)
             {
@@ -864,6 +948,8 @@ namespace BattleOfAges.AI
                 }
                 States[i] = s;
                 OutFlags[i] = f;
+                if ((f & ~Glided) != 0 || OutLook[i] != 0) Work.AddNoResize(i);
+                if ((f & Glided) != 0) Moved.AddNoResize(i);
             }
 
             /// <summary>The step on open ground; false where the ground ahead is not known to be open (nothing is changed then).</summary>

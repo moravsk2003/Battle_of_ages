@@ -17,7 +17,8 @@ namespace BattleOfAges.PlayModeTests
     /// Visual review tool (not a regular test): plays SampleScene and renders screenshots from a fixed list of
     /// viewpoints, so graphics changes can be compared run to run. Explicit, so "Run All" skips it.
     /// Environment: CAPTURE_VIEWS = number of viewpoints (1-14, in priority order), CAPTURE_DIR = output folder,
-    /// CAPTURE_NAMES = "fps_meadow,fps_meadow_level" picks views by name instead (any of the list, also the ones past 14).
+    /// CAPTURE_NAMES = "fps_meadow,fps_meadow_level" picks views by name instead (any of the list, also the ones past 14),
+    /// CAPTURE_GRAPHICS = Low | Medium | High renders on that preset.
     /// Writes NN_name.png per view plus sheet.png (a contact sheet of all views).
     /// </summary>
     [Explicit("Visual capture tool, run on demand")]
@@ -51,6 +52,8 @@ namespace BattleOfAges.PlayModeTests
             foreach (string old in Directory.GetFiles(dir, "*.png")) File.Delete(old);
 
             yield return SceneManager.LoadSceneAsync("SampleScene", LoadSceneMode.Single);
+            string gfx = Environment.GetEnvironmentVariable("CAPTURE_GRAPHICS"); // Low | Medium | High: shots on that preset
+            if (!string.IsNullOrEmpty(gfx)) BattleOfAges.Managers.GraphicsQuality.Apply((BattleOfAges.Managers.GraphicsQuality.Level)Enum.Parse(typeof(BattleOfAges.Managers.GraphicsQuality.Level), gfx));
             yield return new WaitForSeconds(1f);
 
             GameObject player = GameObject.Find("Player");

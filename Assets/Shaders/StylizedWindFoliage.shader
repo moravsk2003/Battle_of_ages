@@ -9,6 +9,11 @@
         _WindSpeed ("Wind Speed", Float) = 1.6
         _WindStrength ("Wind Strength", Float) = 0.08
         _WindFrequency ("Wind Frequency", Float) = 0.6
+        // Leaf cards of Blender trees (Art/Blender/Plants): a spray atlas with alpha, tinted by _BaseColor and the
+        // card's vertex shade; _Textured = 1 draws it (alpha clip at _Cutoff) instead of the procedural leaf blobs
+        _Textured ("Textured (leaf atlas)", Float) = 0
+        _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
+        [NoScaleOffset] _LeafMap ("Leaf Atlas (RGBA)", 2D) = "white" {}
     }
 
     SubShader
@@ -66,7 +71,10 @@
                 float _WindSpeed;
                 float _WindStrength;
                 float _WindFrequency;
+                float _Textured;
+                float _Cutoff;
             CBUFFER_END
+            TEXTURE2D(_LeafMap); SAMPLER(sampler_LeafMap);
             float _SurfaceDetailCut; // global, set by the graphics preset: 0 all fine detail, 1 none
 
             Varyings vert(Attributes input)
@@ -131,8 +139,18 @@
                 // (multiplying by _BaseColor again squared the colour and made all foliage near-black).
                 float3 normal = normalize(input.normalWS);
                 float upDot = saturate(dot(normal, float3(0, 1, 0)) * 0.5 + 0.5);
+                half3 baseAlbedo;
+                UNITY_BRANCH if (_Textured > 0.5)
+                {
+                    // Leaf cards: the atlas' sprays, shaded deep in the crown by the vertex colour, lit by the crown's normals
+                    half4 leaf = SAMPLE_TEXTURE2D(_LeafMap, sampler_LeafMap, input.uv);
+                    clip(leaf.a - _Cutoff);
+                    baseAlbedo = leaf.rgb * _BaseColor.rgb * input.vertexColor.rgb * lerp(0.82, 1.08, upDot);
+                }
+                else
+                {
                 half3 gradientFoliage = lerp(_BottomColor.rgb, _TopColor.rgb, upDot);
-                half3 baseAlbedo = gradientFoliage * input.vertexColor.rgb * 0.85;
+                baseAlbedo = gradientFoliage * input.vertexColor.rgb * 0.85;
 
                 // Procedural leaf clumps: darker gaps between clusters of leaves, lighter leaf edges,
                 // so the faceted crowns read as foliage instead of flat polygons.
@@ -154,6 +172,7 @@
                 }
                 float bl = dot(baseAlbedo, float3(0.3, 0.59, 0.11));
                 baseAlbedo = lerp(bl.xxx, baseAlbedo, 0.85); // as the meadows: less poster green
+                }
 
                 Light mainLight = GetMainLight(TransformWorldToShadowCoord(input.positionWS));
 
@@ -207,6 +226,7 @@
             struct Varyings
             {
                 float4 positionCS   : SV_POSITION;
+                float2 uv           : TEXCOORD0;
             };
 
             CBUFFER_START(UnityPerMaterial)
@@ -217,7 +237,10 @@
                 float _WindSpeed;
                 float _WindStrength;
                 float _WindFrequency;
+                float _Textured;
+                float _Cutoff;
             CBUFFER_END
+            TEXTURE2D(_LeafMap); SAMPLER(sampler_LeafMap);
 
             float3 _LightDirection;
 
@@ -234,11 +257,13 @@
                 positionWS += float3(windGust * _WindStrength * heightWeight, 0, sin(windPhase * 1.3f) * _WindStrength * 0.6f * heightWeight);
 
                 output.positionCS = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, _LightDirection));
+                output.uv = input.texcoord;
                 return output;
             }
 
             half4 ShadowPassFragment(Varyings input) : SV_TARGET
             {
+                UNITY_BRANCH if (_Textured > 0.5) clip(SAMPLE_TEXTURE2D(_LeafMap, sampler_LeafMap, input.uv).a - _Cutoff);
                 return 0;
             }
             ENDHLSL
@@ -268,11 +293,14 @@
                 float _WindSpeed;
                 float _WindStrength;
                 float _WindFrequency;
+                float _Textured;
+                float _Cutoff;
             CBUFFER_END
+            TEXTURE2D(_LeafMap); SAMPLER(sampler_LeafMap);
             float _SurfaceDetailCut;
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 positionWS : TEXCOORD1; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float3 positionWS : TEXCOORD1; float2 uv : TEXCOORD2; };
 
             float hash31(float3 p) { p = frac(p * 0.3183099 + 0.1); p *= 17.0; return frac(p.x * p.y * p.z * (p.x + p.y + p.z)); }
             float noise3D(float3 x)
@@ -303,6 +331,7 @@
                 o.positionCS = TransformWorldToHClip(positionWS);
                 o.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 o.positionWS = positionWS;
+                o.uv = input.uv;
                 return o;
             }
 
@@ -310,7 +339,8 @@
             {
                 float3 n = NormalizeNormalPerPixel(input.normalWS);
                 float dist = distance(_WorldSpaceCameraPos.xyz, input.positionWS);
-                clip(LeafRim(input.positionWS, n, (_WorldSpaceCameraPos.xyz - input.positionWS) / max(dist, 1e-4), dist));
+                UNITY_BRANCH if (_Textured > 0.5) clip(SAMPLE_TEXTURE2D(_LeafMap, sampler_LeafMap, input.uv).a - _Cutoff);
+                else clip(LeafRim(input.positionWS, n, (_WorldSpaceCameraPos.xyz - input.positionWS) / max(dist, 1e-4), dist));
                 #if defined(_GBUFFER_NORMALS_OCT)
                     float2 oct = saturate(PackNormalOctQuadEncode(n) * 0.5 + 0.5);
                     return half4(PackFloat2To888(oct), 0.0);

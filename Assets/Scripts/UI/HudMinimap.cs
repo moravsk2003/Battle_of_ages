@@ -29,7 +29,7 @@ namespace BattleOfAges.UI
         private float redrawTimer, dotTimer;
         private int placedFor = -1, lastBuildingCount = -1;
         private readonly int[] nearUnits = new int[2048];
-        private readonly List<Image> dotImages = new List<Image>();
+        private DotLayer dotLayer;
         private readonly List<(Vector3 pos, float born, Image img)> pings = new List<(Vector3, float, Image)>();
 
         public static HudMinimap Create(RectTransform root)
@@ -56,6 +56,13 @@ namespace BattleOfAges.UI
                 ? TipText.Title(Loc.Pick("Мапа", "Map"), UiTheme.Gold) + Loc.Pick("\nЛКМ — камера туди (можна вести), ПКМ — обрані йдуть туди.", "\nLMB — move camera (drag to pan), RMB — order selected units.") + "\n" + TipText.Dim(Loc.Pick("Сині — свої, червоні — вороги, жовті — обрані, кільця — напад. Червоне кільце з краю — бік найближчого ворожого королівства.", "Blue — allies, red — enemies, yellow — selected, rings — attacks. Red edge ring points toward nearest enemy kingdom."))
                 : null);
             dots = UiTheme.Rect(view, "Dots", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(Px, Px));
+            // Every dot is a quad of one mesh: under the view's RectMask2D that is one thing to clip, not 500 Images
+            // (ClipperRegistry.Cull took 0.5 ms a frame with ten thousand people about)
+            RectTransform layerRect = UiTheme.Rect(dots, "DotLayer", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(Px, Px));
+            layerRect.gameObject.AddComponent<CanvasRenderer>();
+            dotLayer = layerRect.gameObject.AddComponent<DotLayer>();
+            dotLayer.Sprite = UiTheme.RoundSprite;
+            dotLayer.raycastTarget = false;
             heading = UiTheme.Rect(dots, "Heading", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(3f, 16f));
             heading.pivot = new Vector2(0.5f, 0f);
             var headingImg = heading.gameObject.AddComponent<Image>();
@@ -170,6 +177,7 @@ namespace BattleOfAges.UI
             if (dotTimer > 0f) return;
             dotTimer = 0.15f;
             int used = 0;
+            dotLayer.Items.Clear();
             RtsUnitCommander commander = GameContext.Commander;
             var selected = commander != null ? commander.SelectedUnits : null;
             foreach (RtsUnit u in UnitRegistry.ActiveUnits)
@@ -191,7 +199,7 @@ namespace BattleOfAges.UI
             }
             Dot(used++, new Vector2(me.x, me.z) * Scale, Color.white, 9f);
             PointToKingdom(looks.position);
-            for (int i = used; i < dotImages.Count; i++) if (dotImages[i].enabled) dotImages[i].enabled = false;
+            dotLayer.SetVerticesDirty();
         }
 
         /// <summary>Shown in a campaign, while an enemy kingdom stands: the world is kilometres wide, this minimap 180 m.</summary>
@@ -223,22 +231,32 @@ namespace BattleOfAges.UI
             return false;
         }
 
-        private void Dot(int i, Vector2 pos, Color color, float size)
+        private void Dot(int i, Vector2 pos, Color color, float size) => dotLayer.Items.Add((pos, color, size));
+
+        /// <summary>The minimap's dots as one mesh: a quad of the round sprite each, at its place (from the layer's centre).</summary>
+        private sealed class DotLayer : MaskableGraphic
         {
-            while (dotImages.Count <= i)
+            public readonly List<(Vector2 pos, Color32 color, float size)> Items = new List<(Vector2, Color32, float)>();
+            public Sprite Sprite;
+
+            public override Texture mainTexture => Sprite != null ? Sprite.texture : s_WhiteTexture;
+
+            protected override void OnPopulateMesh(VertexHelper vh)
             {
-                RectTransform r = UiTheme.Rect(dots, "Dot", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(5f, 5f));
-                var img = r.gameObject.AddComponent<Image>();
-                img.sprite = UiTheme.RoundSprite; img.raycastTarget = false;
-                dotImages.Add(img);
+                vh.Clear();
+                Vector4 uv = Sprite != null ? UnityEngine.Sprites.DataUtility.GetOuterUV(Sprite) : new Vector4(0f, 0f, 1f, 1f);
+                foreach ((Vector2 p, Color32 c, float size) in Items)
+                {
+                    float h = size * 0.5f;
+                    int k = vh.currentVertCount;
+                    vh.AddVert(new Vector3(p.x - h, p.y - h), c, new Vector4(uv.x, uv.y));
+                    vh.AddVert(new Vector3(p.x - h, p.y + h), c, new Vector4(uv.x, uv.w));
+                    vh.AddVert(new Vector3(p.x + h, p.y + h), c, new Vector4(uv.z, uv.w));
+                    vh.AddVert(new Vector3(p.x + h, p.y - h), c, new Vector4(uv.z, uv.y));
+                    vh.AddTriangle(k, k + 1, k + 2);
+                    vh.AddTriangle(k + 2, k + 3, k);
+                }
             }
-            Image dot = dotImages[i];
-            if (!dot.enabled) dot.enabled = true;
-            if (dot.color != color) dot.color = color;
-            RectTransform drt = dot.rectTransform;
-            if ((drt.anchoredPosition - pos).sqrMagnitude > 1e-4f) drt.anchoredPosition = pos;
-            Vector2 sz = new Vector2(size, size);
-            if (drt.sizeDelta != sz) drt.sizeDelta = sz;
         }
 
         // ------------------------------------------------------------------ pings and presses

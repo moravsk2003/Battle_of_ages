@@ -32,7 +32,41 @@ namespace BattleOfAges.EditorTools
         public static string OutputPathFor(string assetPath) =>
             $"Assets/Resources/{ImportedModel.ResourcesFolder}/{CategoryOf(assetPath)}/{Path.GetFileNameWithoutExtension(assetPath)}.asset";
 
-        public override uint GetVersion() => 1;
+        public override uint GetVersion() => 3;
+
+        /// <summary>Texture set of a model: &lt;Name&gt;_BaseColor (sRGB), _Normal (normal map), _ORM (linear) next to its FBX.</summary>
+        public static readonly string[] TextureSuffixes = { "_BaseColor", "_Normal", "_ORM" };
+
+        /// <summary>The model FBX a texture belongs to (Assets/Models/Props/Chest_ORM.png → Assets/Models/Props/Chest.fbx), or null.</summary>
+        public static string ModelOfTexture(string texturePath)
+        {
+            if (!texturePath.StartsWith(SourceRoot, StringComparison.Ordinal) || !texturePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return null;
+            string name = Path.GetFileNameWithoutExtension(texturePath);
+            foreach (string suffix in TextureSuffixes)
+                if (name.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    // (a family's shared set, BroadleafTree_BaseColor, names no single FBX: its models pick it up when converted)
+                    string fbx = Path.GetDirectoryName(texturePath).Replace('\\', '/') + "/" + name.Substring(0, name.Length - suffix.Length) + ".fbx";
+                    return CategoryOf(fbx) != null ? fbx : null;
+                }
+            return null;
+        }
+
+        private void OnPreprocessTexture()
+        {
+            if (ModelOfTexture(assetPath) == null) return;
+            var importer = (TextureImporter)assetImporter;
+            string name = Path.GetFileNameWithoutExtension(assetPath);
+            importer.textureType = name.EndsWith("_Normal", StringComparison.Ordinal) ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            importer.sRGBTexture = name.EndsWith("_BaseColor", StringComparison.Ordinal);
+            importer.mipmapEnabled = true;
+            importer.alphaSource = TextureImporterAlphaSource.FromInput; // leaf atlases are cut by alpha (the others have none)
+            importer.alphaIsTransparency = true; // colour bled under the cut-out: no dark fringes in the mips
+            importer.wrapMode = TextureWrapMode.Repeat; // tiling sets (bark) run past 0..1; baked sets keep their margins
+            importer.anisoLevel = 4;
+            importer.maxTextureSize = 2048;
+            importer.textureCompression = TextureImporterCompression.CompressedHQ; // BC7 / BC5: no blocky normals
+        }
 
         private void OnPreprocessModel()
         {
@@ -62,6 +96,11 @@ namespace BattleOfAges.EditorTools
             var changed = new List<string>();
             foreach (string p in imported) if (CategoryOf(p) != null) changed.Add(p);
             foreach (string p in moved) if (CategoryOf(p) != null) changed.Add(p);
+            foreach (string p in imported)
+            {
+                string fbx = ModelOfTexture(p);
+                if (fbx != null && !changed.Contains(fbx) && File.Exists(fbx)) changed.Add(fbx);
+            }
             if (changed.Count == 0) return;
             EditorApplication.delayCall += () =>
             {
@@ -106,6 +145,15 @@ namespace BattleOfAges.EditorTools
             try { model = ImportedModelConverter.Convert(instance, category, report, ImportedModelConverter.BlenderToGame); }
             finally { UnityEngine.Object.DestroyImmediate(instance); }
 
+            // <Model>_BaseColor.png, or the family's shared set: BroadleafTree2 → BroadleafTree_BaseColor.png
+            string stem = fbxPath.Substring(0, fbxPath.Length - ".fbx".Length);
+            if (AssetDatabase.LoadAssetAtPath<Texture2D>(stem + "_BaseColor.png") == null) stem = stem.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+            model.BaseMap = AssetDatabase.LoadAssetAtPath<Texture2D>(stem + "_BaseColor.png");
+            model.NormalMap = AssetDatabase.LoadAssetAtPath<Texture2D>(stem + "_Normal.png");
+            model.OrmMap = AssetDatabase.LoadAssetAtPath<Texture2D>(stem + "_ORM.png");
+            if (model.BaseMap != null)
+                report.Add($"  textures: base {model.BaseMap.width}px, normal {(model.NormalMap != null ? "yes" : "NO")}, ORM {(model.OrmMap != null ? "yes" : "NO")}");
+            if (model.BaseMap != null && (model.NormalMap == null || model.OrmMap == null)) report.Add("  ! texture set incomplete: needs _BaseColor, _Normal and _ORM");
             string outPath = OutputPathFor(fbxPath);
             Directory.CreateDirectory(Path.GetDirectoryName(outPath));
             var existing = AssetDatabase.LoadAssetAtPath<ImportedModel>(outPath);

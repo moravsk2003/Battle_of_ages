@@ -34,14 +34,14 @@ namespace BattleOfAges.Utils
             if (hidden == value) return;
             hidden = value;
             if (hidden) { if (Target != null) Target.enabled = false; }
-            else Refresh(Viewer());
+            else Apply();
         }
 
         private void OnEnable()
         {
             index = Active.Count;
             Active.Add(this);
-            Refresh(Viewer());
+            Apply();
             if (Application.isPlaying && driver == null)
             {
                 var go = new GameObject("SkinnedMeshLodDriver") { hideFlags = HideFlags.HideAndDontSave };
@@ -60,26 +60,42 @@ namespace BattleOfAges.Utils
             index = -1;
         }
 
-        /// <summary>One updater for all characters: re-evaluates about a quarter of them per frame.</summary>
+        /// <summary>
+        /// One updater for all characters: re-evaluates a sixteenth of them per frame (a quarter was 2500 characters and
+        /// 1 ms of the main thread with ten thousand about; the switch has slack both ways, so a few frames late do not show).
+        /// </summary>
         private sealed class Driver : MonoBehaviour
         {
             private void Update()
             {
                 Camera cam = Viewer();
                 if (cam == null || Active.Count == 0) return;
-                int n = Mathf.Min(Active.Count, Mathf.Max(32, Active.Count / 4));
+                View view = ViewOf(cam);
+                int n = Mathf.Min(Active.Count, Mathf.Max(32, Active.Count / 16));
                 for (int i = 0; i < n; i++)
                 {
                     cursor = (cursor + 1) % Active.Count;
-                    Active[cursor].Refresh(cam);
+                    Active[cursor].Refresh(view);
                 }
             }
         }
 
+        /// <summary>What a refresh needs of the camera, read once a frame: its place, and screen height per metre at 1 m (or flat, orthographic).</summary>
+        private struct View { public Vector3 Position; public bool Ortho; public float Scale; }
+
+        private static View ViewOf(Camera cam) => new View
+        {
+            Position = cam.transform.position,
+            Ortho = cam.orthographic,
+            Scale = (cam.orthographic ? 1f / (2f * cam.orthographicSize) : 1f / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad))) * QualitySettings.lodBias,
+        };
+
         /// <summary>Re-evaluates every character for this camera (before a screenshot from a capture camera).</summary>
         public static void RefreshAll(Camera cam)
         {
-            foreach (SkinnedMeshLod lod in Active) lod.Refresh(cam);
+            if (cam == null) return;
+            View view = ViewOf(cam);
+            foreach (SkinnedMeshLod lod in Active) lod.Refresh(view);
         }
 
         /// <summary>New near and distant meshes (worn gear changed): the one in use now is swapped at once.</summary>
@@ -91,21 +107,14 @@ namespace BattleOfAges.Utils
         }
 
         /// <summary>Picks the mesh now (after the fields were set on a new component).</summary>
-        public void Apply() => Refresh(Viewer());
+        public void Apply() { Camera cam = Viewer(); if (cam != null) Refresh(ViewOf(cam)); }
 
         private static Camera Viewer() => ViewerOverride != null ? ViewerOverride : ViewCamera.Current;
 
-        private void Refresh(Camera cam)
+        private void Refresh(in View view)
         {
-            if (Target == null || cam == null) return;
-            float h;
-            if (cam.orthographic) h = Size / (2f * cam.orthographicSize);
-            else
-            {
-                float d = Vector3.Distance(cam.transform.position, transform.position);
-                h = Size / (2f * Mathf.Max(0.01f, d) * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad));
-            }
-            h *= QualitySettings.lodBias;
+            if (Target == null) return;
+            float h = view.Ortho ? Size * view.Scale : Size * view.Scale / Mathf.Max(0.01f, Vector3.Distance(view.Position, transform.position));
             bool wantNear = Near != null && (near ? h > NearScreenHeight * 0.9f : h > NearScreenHeight * 1.1f); // hysteresis
             if (wantNear != near || Target.sharedMesh == null)
             {

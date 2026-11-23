@@ -81,6 +81,17 @@ namespace BattleOfAges.Resources
             root.AddComponent<StorageChestNode>();
             root.AddComponent<BuildingNode>(); // a built chest is a building (saved, counted)
 
+            // The Blender model (Art/Blender/Props/StorageChest.py: oak planks, iron straps, brass lock, baked maps)
+            ImportedModel model = ImportedModel.Load("Props", "StorageChest");
+            if (model != null)
+            {
+                model.Spawn(root.transform, "VisualModel");
+                BoxCollider box = root.AddComponent<BoxCollider>();
+                box.center = new Vector3(0f, model.Bounds.center.y, 0f);
+                box.size = model.Bounds.size + new Vector3(0.04f, 0.02f, 0.04f);
+                return root;
+            }
+
             Material woodMat = ProceduralVisualMaterials.Get(ProceduralVisualMaterials.Surface.Wood, new Color(0.34f, 0.18f, 0.08f), 0.0f, 0.28f);
             Material darkWoodMat = ProceduralVisualMaterials.Get(ProceduralVisualMaterials.Surface.Wood, new Color(0.24f, 0.12f, 0.05f), 0.0f, 0.22f);
             Material ironMat = ProceduralVisualMaterials.Get(ProceduralVisualMaterials.Surface.Metal, new Color(0.22f, 0.24f, 0.27f), 0.75f, 0.52f);

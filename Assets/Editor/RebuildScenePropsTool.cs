@@ -20,6 +20,7 @@ namespace BattleOfAges.EditorTools
         {
             ("BaseWorkbench", WorkbenchNode.CreateWorkbenchPrefab),
             ("FortressWall_1", Building.BuildingNode.CreateCastleWallPrefab),
+            ("StorageChest", Resources.StorageChestNode.CreateStorageChestPrefab),
         };
 
         [MenuItem("Battle of Ages/Rebuild Scene Props")]

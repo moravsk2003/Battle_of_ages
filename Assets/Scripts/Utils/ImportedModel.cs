@@ -44,13 +44,35 @@ namespace BattleOfAges.Utils
         public int NearTriangles, FarTriangles;
         /// <summary>Bounds of the near meshes in the root frame, metres.</summary>
         public Bounds Bounds;
+        /// <summary>
+        /// Baked texture set (Assets/Models/&lt;Category&gt;/&lt;Name&gt;_BaseColor / _Normal / _ORM .png next to the FBX); without a
+        /// base map the model is drawn from its per-vertex colour and surface like MeshKit.
+        /// </summary>
+        public Texture2D BaseMap, NormalMap, OrmMap;
+
+        [NonSerialized] private Material texturedMaterial;
 
         public static ImportedModel Load(string category, string name) => UnityEngine.Resources.Load<ImportedModel>($"{ResourcesFolder}/{category}/{name}");
 
         public Part FindPart(string name) => Parts.Find(p => p.Name == name);
 
         /// <summary>Held and worn things are drawn clean; props, buildings and creatures out in the weather (rust, moss, mud low down).</summary>
-        public Material Material => Category == "Weapons" || Category == "Armor" ? MeshKit.ItemMaterial() : MeshKit.PropMaterial();
+        public Material Material
+        {
+            get
+            {
+                Material shared = Category == "Weapons" || Category == "Armor" ? MeshKit.ItemMaterial() : MeshKit.PropMaterial();
+                if (BaseMap == null) return shared;
+                if (texturedMaterial != null) return texturedMaterial;
+                // The same shader in its textured mode (no new variant: the switch is a material value), one per model
+                texturedMaterial = new Material(shared) { name = "MAT_Model_" + name, enableInstancing = true };
+                texturedMaterial.SetFloat("_Textured", 1f);
+                texturedMaterial.SetTexture("_BaseMap", BaseMap);
+                if (NormalMap != null) texturedMaterial.SetTexture("_BumpMap", NormalMap);
+                if (OrmMap != null) texturedMaterial.SetTexture("_OrmMap", OrmMap);
+                return texturedMaterial;
+            }
+        }
 
         /// <summary>
         /// The model under parent: one object per part (named as in Blender, nested as there), sockets as empty transforms,

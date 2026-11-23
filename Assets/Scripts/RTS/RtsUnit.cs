@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using BattleOfAges.Combat;
 using BattleOfAges.Crafting;
@@ -99,6 +100,8 @@ namespace BattleOfAges.RTS
 
         private void Start()
         {
+            started = true;
+            tickSlot = Mathf.Abs(GetInstanceID()) % 4; // the far ones spread over the frames
             SnapToTerrain();
             lastPos = transform.position;
             combatUnit = GetComponent<CombatUnit>();
@@ -166,8 +169,88 @@ namespace BattleOfAges.RTS
             }
         }
 
+        // ------------------------------------------------------------------ one loop for every unit (no Update of their own)
+
+        private static readonly List<RtsUnit> ticking = new List<RtsUnit>();
+        private static GameObject tickDriver;
+        private int tickIndex = -1, tickSlot;
+        private float tickClock, tickDt, idleClock;
+        private const int IdleEvery = 4;
+        private bool started, inTick, colliderOff;
+        /// <summary>The time since its last tick (far ones are ticked every 2nd or 4th frame), or the frame's outside a tick.</summary>
+        private float Dt => inTick ? tickDt : Time.deltaTime;
+        /// <summary>Past these (m from the hero or the camera over the ground) a unit is ticked every 2nd / 4th frame, as AI units are (AIBaseController).</summary>
+        public const float MidDistance = 75f, FarDistance = 150f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetTicking() { ticking.Clear(); tickDriver = null; }
+
+        private sealed class TickDriver : MonoBehaviour
+        {
+            private void Update() => TickAll(Time.deltaTime);
+        }
+
+        /// <summary>
+        /// Every unit's frame from one place: 500 Updates of their own cost their calls alone, and every unit walked, looked
+        /// for enemies and swung each frame however far off (StressTest 2026-11-23: 2.4 ms of scripts for 500 knights).
+        /// Near the hero or the camera (or selected, or the hero) every frame; past MidDistance every 2nd, past FarDistance
+        /// every 4th, with the time since; past CrowdSim.ColliderOff its collider is off (back on at ColliderOn), as AI units'.
+        /// </summary>
+        private static void TickAll(float frameDt)
+        {
+            Camera cam = ViewCamera.Current;
+            bool hasCam = cam != null;
+            Vector3 camPos = hasCam ? cam.transform.position : Vector3.zero;
+            GameObject hero = Managers.GameContext.Player;
+            bool hasHero = hero != null;
+            Vector3 heroPos = hasHero ? hero.transform.position : Vector3.zero;
+            int frame = Time.frameCount;
+            // (one that leaves meanwhile swaps the last one into its place: that one waits a frame)
+            for (int i = 0; i < ticking.Count; i++)
+            {
+                RtsUnit u = ticking[i];
+                if (!u.started) continue;
+                int stride = 1;
+                if (!u.isPlayerControlled && !u.IsSelected)
+                {
+                    Vector3 p = u.transform.position;
+                    float d = hasHero ? Vector3.Distance(p, heroPos) : 10f;
+                    if (hasCam) { float dx = p.x - camPos.x, dz = p.z - camPos.z; d = Mathf.Min(d, Mathf.Sqrt(dx * dx + dz * dz)); }
+                    stride = d < MidDistance ? 1 : d < FarDistance ? 2 : 4;
+                    bool off = u.colliderOff ? d > AI.CrowdSim.ColliderOn : d > AI.CrowdSim.ColliderOff;
+                    if (off != u.colliderOff)
+                    {
+                        u.colliderOff = off;
+                        if (u.characterController != null) u.characterController.enabled = !off;
+                    }
+                }
+                u.tickClock += frameDt;
+                if (stride > 1 && (frame + u.tickSlot) % stride != 0) continue;
+                float dt = stride == 1 ? u.tickClock : Mathf.Min(u.tickClock, 0.25f);
+                u.tickClock = 0f;
+                try
+                {
+                    if (u.gatherer != null && u.gatherer.Ticking) u.gatherer.Tick(dt);
+                    if (u.tickIndex != i) continue; // (it left in its work: fell, went into a mine for good)
+                    u.tickDt = dt;
+                    u.inTick = true;
+                    u.Tick();
+                }
+                catch (System.Exception e) { Debug.LogException(e, u); } // (one unit's error does not stop the others, as with Updates of their own)
+                finally { u.inTick = false; }
+            }
+        }
+
         private void OnEnable()
         {
+            tickIndex = ticking.Count;
+            ticking.Add(this);
+            if (tickDriver == null && Application.isPlaying)
+            {
+                tickDriver = new GameObject("RtsUnitTicks") { hideFlags = HideFlags.HideAndDontSave };
+                DontDestroyOnLoad(tickDriver);
+                tickDriver.AddComponent<TickDriver>();
+            }
             UnitRegistry.Register(this);
             if (gridId < 0)
                 gridId = UnitSpatialGrid.Register(this, GetComponent<HealthComponent>(), UnitSpatialGrid.TeamPlayer,
@@ -176,6 +259,15 @@ namespace BattleOfAges.RTS
 
         private void OnDisable()
         {
+            if (tickIndex >= 0 && tickIndex < ticking.Count && ticking[tickIndex] == this)
+            {
+                int last = ticking.Count - 1;
+                ticking[tickIndex] = ticking[last];
+                ticking[tickIndex].tickIndex = tickIndex;
+                ticking.RemoveAt(last);
+            }
+            tickIndex = -1;
+            if (colliderOff) { colliderOff = false; if (characterController != null) characterController.enabled = true; }
             UnitRegistry.Unregister(this);
             UnitSpatialGrid.Unregister(gridId);
             Building.WallWalk.Release(this);
@@ -355,10 +447,10 @@ namespace BattleOfAges.RTS
                 return;
             }
             Vector3 next = wallPath[wallLeg + 1];
-            Vector3 step = Vector3.MoveTowards(transform.position, next, MoveSpeed * 0.8f * Time.deltaTime);
+            Vector3 step = Vector3.MoveTowards(transform.position, next, MoveSpeed * 0.8f * Dt);
             Vector3 dir = next - transform.position;
             dir.y = 0f;
-            if (dir.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), rotationSpeed * Time.deltaTime);
+            if (dir.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), rotationSpeed * Dt);
             transform.position = step;
             if ((step - next).sqrMagnitude < 1e-4f) wallLeg++;
         }
@@ -379,7 +471,7 @@ namespace BattleOfAges.RTS
             if (attackTarget != null && (!attackTarget.IsAlive || attackTarget.DistanceFrom(transform.position) > range + 0.5f)) attackTarget = null;
             if (attackTarget == null)
             {
-                engageTimer -= Time.deltaTime;
+                engageTimer -= Dt;
                 if (engageTimer > 0f) return;
                 engageTimer = EngageInterval;
                 int enemy = PickEnemy(range);
@@ -389,11 +481,12 @@ namespace BattleOfAges.RTS
             }
             Vector3 look = attackTarget.transform.position - transform.position;
             look.y = 0f;
-            if (look.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(look), rotationSpeed * Time.deltaTime);
+            if (look.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(look), rotationSpeed * Dt);
             combatUnit.TryAttack(attackTarget);
         }
 
-        private void Update()
+        /// <summary>Its frame (TickAll), Dt since the last one.</summary>
+        private void Tick()
         {
             if (health != null && !health.IsAlive) return; // fallen units neither walk nor fight
             if (InsideMine) return; // inside a mine: does not walk or step aside outside
@@ -407,7 +500,7 @@ namespace BattleOfAges.RTS
             bool soldier = !IsWorking || SettlementAlarm.ActiveAt(transform.position);
             if (!isPlayerControlled && !InsideMine && combatUnit != null && attackTarget == null && (!hasTarget || !soldier || attackMoving))
             {
-                engageTimer -= Time.deltaTime;
+                engageTimer -= Dt;
                 if (engageTimer <= 0f)
                 {
                     engageTimer = EngageInterval;
@@ -447,7 +540,7 @@ namespace BattleOfAges.RTS
                         lookDir.y = 0f;
                         if (lookDir.sqrMagnitude > 0.01f)
                         {
-                            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(lookDir), rotationSpeed * Time.deltaTime);
+                            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(lookDir), rotationSpeed * Dt);
                         }
 
                         if (combatUnit != null)
@@ -477,13 +570,20 @@ namespace BattleOfAges.RTS
                     // Stick to ground when idle
                     if (characterController != null && !characterController.isGrounded)
                     {
-                        characterController.Move(Vector3.down * 9.81f * Time.deltaTime);
+                        characterController.Move(Vector3.down * 9.81f * Dt);
                     }
                     return;
                 }
-                // Idle unit: step aside for overlapping neighbours, stay on the ground
-                GroundMotor.Move(transform, gridId, Vector3.zero, radius, Time.deltaTime, true);
-                settleTimer -= Time.deltaTime;
+                // Idle unit (or one standing and fighting): step aside for overlapping neighbours, stay on the ground. Every
+                // IdleEvery-th frame with the time since: every frame, the three lookups of an empty step (in a building, in a
+                // prop, the neighbours) were half of what 500 standing knights cost (StressTest 2026-11-23)
+                idleClock += Dt;
+                if ((Time.frameCount + tickSlot) % IdleEvery == 0)
+                {
+                    GroundMotor.Move(transform, gridId, Vector3.zero, radius, Mathf.Min(idleClock, 0.25f), true);
+                    idleClock = 0f;
+                }
+                settleTimer -= Dt;
                 if (settleTimer <= 0f) { settleTimer = 0.3f; GroundMotor.Settle(transform); }
                 return;
             }
@@ -502,7 +602,7 @@ namespace BattleOfAges.RTS
                 {
                     // Across an own wall: by way of the gates and round the walls' ends (§10.5); asked again 4 times a
                     // second, at once at a new target or on reaching the waypoint
-                    routeTimer -= Time.deltaTime;
+                    routeTimer -= Dt;
                     if (routeTimer <= 0f || routeFor != targetPosition || (routeVia - currentPos).sqrMagnitude < 0.36f)
                     {
                         routeVia = Building.WallBarriers.Route(currentPos, targetPosition, out routeInGateway);
@@ -521,11 +621,11 @@ namespace BattleOfAges.RTS
 
                 // 1. Multi-whisker obstacle avoidance & anti-stuck steering (3 sphere casts): 10 times per second for
                 //    units, re-evaluated at once when the wanted direction turns noticeably (new target, flanking).
-                steerTimer -= Time.deltaTime;
-                steerElapsed += Time.deltaTime;
+                steerTimer -= Dt;
+                steerElapsed += Dt;
                 if (isPlayerControlled || steerTimer <= 0f || steerDir == Vector3.zero || Vector3.Dot(moveDir, steerDesired) < 0.9f)
                 {
-                    steerDir = CalculateAvoidanceDirection(currentPos, moveDir, isPlayerControlled ? Time.deltaTime : steerElapsed);
+                    steerDir = CalculateAvoidanceDirection(currentPos, moveDir, isPlayerControlled ? Dt : steerElapsed);
                     steerDesired = moveDir;
                     steerTimer = SteerInterval;
                     steerElapsed = 0f;
@@ -543,7 +643,7 @@ namespace BattleOfAges.RTS
                 if (moveDir.sqrMagnitude > 0.01f)
                 {
                     Quaternion targetRot = Quaternion.LookRotation(moveDir);
-                    transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, rotationSpeed * Time.deltaTime);
+                    transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, rotationSpeed * Dt);
                 }
 
                 // 3. Movement: the hero uses CharacterController physics, units the kinematic ground motor
@@ -554,15 +654,15 @@ namespace BattleOfAges.RTS
 
                 if (!isPlayerControlled)
                 {
-                    GroundMotor.Move(transform, gridId, moveDir * speed, radius, Time.deltaTime, true);
+                    GroundMotor.Move(transform, gridId, moveDir * speed, radius, Dt, true);
                 }
                 else if (characterController != null)
                 {
-                    characterController.Move(moveVelocity * Time.deltaTime);
+                    characterController.Move(moveVelocity * Dt);
                 }
                 else
                 {
-                    Vector3 nextPos = Vector3.MoveTowards(currentPos, destPos, speed * Time.deltaTime);
+                    Vector3 nextPos = Vector3.MoveTowards(currentPos, destPos, speed * Dt);
                     nextPos.y = GetTerrainHeight(nextPos);
                     transform.position = nextPos;
                 }

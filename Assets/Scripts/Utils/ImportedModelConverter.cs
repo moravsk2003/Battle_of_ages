@@ -14,7 +14,7 @@ namespace BattleOfAges.Utils
     /// </summary>
     public static class ImportedModelConverter
     {
-        public static readonly string[] Categories = { "Weapons", "Armor", "Props", "Buildings", "Creatures" };
+        public static readonly string[] Categories = { "Weapons", "Armor", "Props", "Buildings", "Creatures", "Plants" };
 
         /// <summary>Triangle budgets near / far per category (docs/MODELS.md §5).</summary>
         public static (int near, int far) BudgetFor(string category)
@@ -25,6 +25,7 @@ namespace BattleOfAges.Utils
                 case "Armor": return (600, 120);
                 case "Props": return (2000, 300);
                 case "Buildings": return (6000, 800);
+                case "Plants": return (2500, 450); // a tree's wood or its leaf cards (each its own model)
                 default: return (3000, 600);
             }
         }
@@ -49,6 +50,7 @@ namespace BattleOfAges.Utils
             ["Mail"] = new Vector3(7f, 0.85f, 0.5f),
             ["Stone"] = new Vector3(8f, 0f, 0.2f),
             ["Plaster"] = new Vector3(8f, 0f, 0.15f),
+            ["Leaves"] = new Vector3(1f, 0f, 0.2f), // leaf cards: drawn by the foliage shader, the surface is unused
         };
 
         private static readonly Vector3 FallbackSurface = new Vector3(1f, 0f, 0.15f);
@@ -76,6 +78,7 @@ namespace BattleOfAges.Utils
         {
             public readonly List<Vector3> V = new List<Vector3>(), N = new List<Vector3>(), S = new List<Vector3>();
             public readonly List<Color> C = new List<Color>();
+            public readonly List<Vector2> U = new List<Vector2>(); // texture coordinates (textured models), else empty
             public readonly List<int> T = new List<int>();
             public int Triangles => T.Count / 3;
 
@@ -83,7 +86,8 @@ namespace BattleOfAges.Utils
             {
                 Vector3[] verts = mesh.vertices, normals = mesh.normals;
                 Color[] colors = mesh.colors;
-                bool hasNormals = normals.Length == verts.Length, hasColors = colors.Length == verts.Length;
+                Vector2[] uvs = mesh.uv;
+                bool hasNormals = normals.Length == verts.Length, hasColors = colors.Length == verts.Length, hasUv = uvs.Length == verts.Length;
                 Matrix4x4 nm = toFrame.inverse.transpose;
                 bool mirrored = toFrame.determinant < 0f;
                 for (int sub = 0; sub < mesh.subMeshCount; sub++)
@@ -105,6 +109,7 @@ namespace BattleOfAges.Utils
                         Color c = hasColors ? colors[i] : matColor;
                         C.Add(new Color(c.r, c.g, c.b, 1f).linear); // Blender and Unity colours are sRGB; the shader takes linear
                         S.Add(surface);
+                        U.Add(hasUv ? uvs[i] : Vector2.zero);
                         remap[i] = o;
                         return o;
                     }
@@ -127,6 +132,11 @@ namespace BattleOfAges.Utils
                 mesh.SetTriangles(T, 0);
                 bool normalsOk = N.Count == V.Count && N.TrueForAll(n => n.sqrMagnitude > 0.5f);
                 if (normalsOk) mesh.SetNormals(N); else mesh.RecalculateNormals();
+                if (U.Count == V.Count)
+                {
+                    mesh.SetUVs(0, U);
+                    mesh.RecalculateTangents(); // MikkTSpace-like, as the bake's tangent normal map expects
+                }
                 mesh.RecalculateBounds();
                 return mesh;
             }
@@ -263,6 +273,8 @@ namespace BattleOfAges.Utils
 
             (int nearBudget, int farBudget) = BudgetFor(category);
             Builder farMesh = ownFar ? far : all.Triangles <= farBudget ? all : Simplify(all, farBudget);
+            if (!ownFar && farMesh != all && all.U.Count > 0 && all.U.TrueForAll(u => u == Vector2.zero) == false)
+                report.Add($"  ! {modelName} has texture coordinates but no {modelName}_Far: the automatic distant mesh smears the texture across seams");
             if (farMesh.Triangles > 0) model.Far = farMesh.ToMesh(modelName + "_Far");
             model.FarTriangles = farMesh.Triangles;
 
@@ -302,7 +314,8 @@ namespace BattleOfAges.Utils
             Vector3 min = bb.min, size = Vector3.Max(bb.size, Vector3.one * 1e-4f);
             var index = new Dictionary<long, int>();
             var remap = new int[src.V.Count];
-            var pos = new List<Vector3>(); var nrm = new List<Vector3>(); var col = new List<Color>(); var cnt = new List<int>();
+            var pos = new List<Vector3>(); var nrm = new List<Vector3>(); var col = new List<Color>(); var uv = new List<Vector2>(); var cnt = new List<int>();
+            bool hasUv = src.U.Count == src.V.Count;
             var outB = new Builder();
             for (int i = 0; i < src.V.Count; i++)
             {
@@ -318,10 +331,10 @@ namespace BattleOfAges.Utils
                 {
                     o = pos.Count;
                     index[key] = o;
-                    pos.Add(Vector3.zero); nrm.Add(Vector3.zero); col.Add(Color.clear); cnt.Add(0);
+                    pos.Add(Vector3.zero); nrm.Add(Vector3.zero); col.Add(Color.clear); uv.Add(Vector2.zero); cnt.Add(0);
                     outB.S.Add(src.S[i]);
                 }
-                pos[o] += src.V[i]; nrm[o] += nv; col[o] += src.C[i]; cnt[o]++;
+                pos[o] += src.V[i]; nrm[o] += nv; col[o] += src.C[i]; if (hasUv) uv[o] += src.U[i]; cnt[o]++;
                 remap[i] = o;
             }
             for (int o = 0; o < pos.Count; o++)
@@ -331,6 +344,7 @@ namespace BattleOfAges.Utils
                 Color c = col[o] / cnt[o];
                 c.a = 1f;
                 outB.C.Add(c);
+                if (hasUv) outB.U.Add(uv[o] / cnt[o]); // smeared across seams: textured models want their own _Far
             }
             var seen = new HashSet<(int, int, int)>();
             for (int t = 0; t + 2 < src.T.Count; t += 3)

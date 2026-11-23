@@ -63,6 +63,7 @@ namespace BattleOfAges.Managers
         private static UniversalRenderPipelineAsset original, runtimeCopy;
         private static RenderPipelineAsset qualityAssetBefore;
         private static float lodBiasBefore;
+        private static int mipLimitBefore;
         private static readonly Dictionary<ScriptableRendererFeature, bool> featureDefaults = new Dictionary<ScriptableRendererFeature, bool>();
 
         private float sumMs, windowStart, slowFor, fastFor, gpuSum, workSum, cpuSlowFor, cpuFastFor, lastRaise = -1000f, holdUntil;
@@ -156,6 +157,7 @@ namespace BattleOfAges.Managers
                 runtimeCopy = Instantiate(original);
                 qualityAssetBefore = QualitySettings.renderPipeline;
                 lodBiasBefore = QualitySettings.lodBias;
+                mipLimitBefore = QualitySettings.globalTextureMipmapLimit;
                 runtimeCopy.name = original.name + " (runtime)";
                 QualitySettings.renderPipeline = runtimeCopy;
             }
@@ -171,19 +173,23 @@ namespace BattleOfAges.Managers
                     a.mainLightShadowmapResolution = 1024;
                     a.maxAdditionalLightsCount = 1;
                     QualitySettings.lodBias = 0.8f;
+                    QualitySettings.globalTextureMipmapLimit = 1; // half-size textures (a quarter of the memory)
                     GrassFieldRenderer.DrawRadius = 24f;
                     GrassFieldRenderer.NearRadius = 7f;
                     GrassFieldRenderer.Stride = 1;
                     break;
                 case Level.Medium:
+                    // (lighter since 2026-11-23, when models got baked textures and trees leaf cards: shorter shadows, the
+                    // light far models sooner, half-size textures, less grass)
                     a.supportsHDR = true;
-                    a.shadowDistance = 110f;
+                    a.shadowDistance = 80f;
                     a.shadowCascadeCount = 2;
                     a.mainLightShadowmapResolution = 2048;
                     a.maxAdditionalLightsCount = 2;
-                    QualitySettings.lodBias = 1.3f;
-                    GrassFieldRenderer.DrawRadius = 30f;
-                    GrassFieldRenderer.NearRadius = 10f;
+                    QualitySettings.lodBias = 1.0f;
+                    QualitySettings.globalTextureMipmapLimit = 1; // half-size textures: a 2048 texture set is 1024 (a quarter of the memory)
+                    GrassFieldRenderer.DrawRadius = 26f;
+                    GrassFieldRenderer.NearRadius = 8f;
                     GrassFieldRenderer.Stride = 1;
                     break;
                 default:
@@ -195,6 +201,7 @@ namespace BattleOfAges.Managers
                     a.mainLightShadowmapResolution = original.mainLightShadowmapResolution;
                     a.maxAdditionalLightsCount = original.maxAdditionalLightsCount;
                     QualitySettings.lodBias = lodBiasBefore;
+                    QualitySettings.globalTextureMipmapLimit = mipLimitBefore;
                     GrassFieldRenderer.DrawRadius = GrassFieldRenderer.FullDrawRadius;
                     GrassFieldRenderer.NearRadius = GrassFieldRenderer.FullNearRadius;
                     GrassFieldRenderer.Stride = 1;
@@ -236,7 +243,7 @@ namespace BattleOfAges.Managers
         {
             foreach (var kv in featureDefaults) if (kv.Key != null) kv.Key.SetActive(kv.Value);
             featureDefaults.Clear();
-            if (runtimeCopy != null) { QualitySettings.renderPipeline = qualityAssetBefore; QualitySettings.lodBias = lodBiasBefore; } // the editor keeps the project as it was
+            if (runtimeCopy != null) { QualitySettings.renderPipeline = qualityAssetBefore; QualitySettings.lodBias = lodBiasBefore; QualitySettings.globalTextureMipmapLimit = mipLimitBefore; } // the editor keeps the project as it was
         }
 
         /// <summary>

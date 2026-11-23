@@ -16,6 +16,12 @@ Shader "Custom/CharacterSurface"
         _UseVertexColor ("Multiply By Vertex Color", Float) = 0
         _VertexSurface ("Per-Vertex Surface (colour, uv2 = pattern, metallic, smoothness)", Float) = 0
         _Weathering ("Weathering (props and buildings: sun, rain, moss, mud)", Float) = 0
+        // Baked texture sets of Blender models (ImportedModel): colour (sRGB), tangent normal (OpenGL), ORM = occlusion,
+        // roughness, metallic. _Textured = 1 draws these instead of the procedural patterns and the weather.
+        _Textured ("Textured (baked maps)", Float) = 0
+        [NoScaleOffset] _BaseMap ("Base Map", 2D) = "white" {}
+        [NoScaleOffset][Normal] _BumpMap ("Normal Map", 2D) = "bump" {}
+        [NoScaleOffset] _OrmMap ("ORM Map (occlusion, roughness, metallic)", 2D) = "white" {}
         // GPU skin (set by code; listed here because a batch draws only what is wholly in the material's block)
         // (the bake's texture is listed too: where a batch drew the crowd, an unlisted texture was not the material's own but
         // whichever another draw left bound, another bake's: a whole kind of bodies skinned by the wrong bones)
@@ -39,7 +45,11 @@ Shader "Custom/CharacterSurface"
             float4 _BoneTexInfo; // GPU skin: x anchor column, y mask row
             float4 _BrgLoco, _BrgLocoPrev, _BrgSwing, _BrgFade; // GPU skin where a batch draws the crowd (Utils.CrowdDraw): one each instance
             float _Metallic, _Smoothness, _Pattern, _PatternScale, _DetailStrength, _ObjectSpace, _UseVertexColor, _VertexSurface, _Weathering;
+            float _Textured;
         CBUFFER_END
+        TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+        TEXTURE2D(_BumpMap); SAMPLER(sampler_BumpMap);
+        TEXTURE2D(_OrmMap); SAMPLER(sampler_OrmMap);
 
         // Drawn in batches (the GPU Resident Drawer for buildings and props, Utils.CrowdDraw for the distant crowd): the
         // instance's own values come from the batch's buffer
@@ -360,7 +370,7 @@ Shader "Custom/CharacterSurface"
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float3 uv2 : TEXCOORD2; float3 uv3 : TEXCOORD3; float4 color : COLOR; GPU_SKIN_INPUT UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 tangentOS : TANGENT; float2 uv0 : TEXCOORD0; float3 uv2 : TEXCOORD2; float3 uv3 : TEXCOORD3; float4 color : COLOR; GPU_SKIN_INPUT UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -369,6 +379,8 @@ Shader "Custom/CharacterSurface"
                 float3 restPos : TEXCOORD2;
                 float fogFactor : TEXCOORD3;
                 float3 surface : TEXCOORD4; // pattern, metallic, smoothness
+                float2 uv : TEXCOORD5;
+                float4 tangentWS : TEXCOORD6; // w = bitangent sign
                 float4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -385,12 +397,58 @@ Shader "Custom/CharacterSurface"
                 o.fogFactor = ComputeFogFactor(o.positionCS.z);
                 o.color = input.color;
                 o.surface = _VertexSurface > 0.5 ? input.uv2 : float3(_Pattern, _Metallic, _Smoothness);
+                o.uv = input.uv0;
+                o.tangentWS = float4(TransformObjectToWorldDir(input.tangentOS.xyz), input.tangentOS.w * GetOddNegativeScale());
                 return o;
+            }
+
+            // Blender models with baked maps: the bake already holds the wear, grime and occlusion, so no patterns or weather
+            half4 TexturedFrag(Varyings i)
+            {
+                float3 n = normalize(i.normalWS);
+                float3 t = normalize(i.tangentWS.xyz - n * dot(i.tangentWS.xyz, n));
+                float3 b = cross(n, t) * (i.tangentWS.w > 0.0 ? 1.0 : -1.0);
+                float3 nTS = UnpackNormal(SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, i.uv));
+                float3 nd = normalize(nTS.x * t + nTS.y * b + nTS.z * n);
+                float3 orm = SAMPLE_TEXTURE2D(_OrmMap, sampler_OrmMap, i.uv).rgb;
+
+                InputData inputData = (InputData)0;
+                inputData.positionWS = i.positionWS;
+                inputData.positionCS = i.positionCS;
+                inputData.normalWS = nd;
+                inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(i.positionWS);
+                inputData.shadowCoord = TransformWorldToShadowCoord(i.positionWS);
+                inputData.fogCoord = i.fogFactor;
+                inputData.bakedGI = SampleSH(nd);
+                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
+                inputData.shadowMask = half4(1, 1, 1, 1);
+
+                SurfaceData s = (SurfaceData)0;
+                s.albedo = _BaseColor.rgb * SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;
+                s.metallic = orm.b;
+                s.smoothness = 1.0 - orm.g;
+                s.occlusion = orm.r;
+                s.alpha = 1.0;
+                s.normalTS = half3(0, 0, 1);
+                half4 color = UniversalFragmentPBR(inputData, s);
+
+                // Metal: the sky in it, as the procedural path does (the procedural sky gives no reflection probe)
+                if (s.metallic > 0.3)
+                {
+                    float3 r = reflect(-inputData.viewDirectionWS, nd);
+                    float lum = dot(SampleSH(float3(0, 1, 0)), float3(0.3, 0.5, 0.2));
+                    float3 env = lerp(float3(0.22, 0.24, 0.18), lerp(float3(0.80, 0.84, 0.88), float3(0.36, 0.52, 0.78), saturate(r.y * 1.6)), smoothstep(-0.04, 0.06, r.y)) * lum * 1.6;
+                    float fres = lerp(0.55, 1.0, pow(1.0 - saturate(dot(nd, inputData.viewDirectionWS)), 4.0));
+                    color.rgb += env * s.albedo * s.metallic * s.smoothness * fres * s.occlusion * 0.7;
+                }
+                color.rgb = MixFog(color.rgb, inputData.fogCoord);
+                return half4(color.rgb, 1.0);
             }
 
             half4 frag(Varyings i) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
+                if (_Textured > 0.5) return TexturedFrag(i);
                 float3 n = normalize(i.normalWS);
                 float detail = (1.0 - smoothstep(4.0, 25.0, distance(_WorldSpaceCameraPos.xyz, i.positionWS))) * _DetailStrength * (1.0 - _SurfaceDetailCut);
                 float pattern = floor(i.surface.x + 0.5);
