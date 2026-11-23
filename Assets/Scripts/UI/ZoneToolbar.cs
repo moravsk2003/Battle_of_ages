@@ -17,8 +17,8 @@ namespace BattleOfAges.UI
     public sealed class ZoneToolbar : MonoBehaviour
     {
         private const float TopY = -72f, RowH = 46f, RowGap = 6f, Step = 118f, ButtonW = 112f, SizeStep = 50f, MainStep = 166f, MainW = 160f;
-        private static readonly string[] SizeNamesUk = { "М", "С", "В" };
-        private static readonly string[] SizeNamesEn = { "S", "M", "L" };
+        private static readonly string[] SizeNamesUk = { "1×1", "2×2", "3×3" };
+        private static readonly string[] SizeNamesEn = { "1×1", "2×2", "3×3" };
         private static readonly string[] SizeTipsUk = { "малий", "середній", "великий" };
         private static readonly string[] SizeTipsEn = { "small", "medium", "large" };
 
@@ -108,7 +108,7 @@ namespace BattleOfAges.UI
                 int index = i;
                 sizes[i] = UiTheme.TextButton(zonesRect, "Size" + i, Loc.En ? SizeNamesEn[i] : SizeNamesUk[i], new Vector2(0.5f, 1f), new Vector2(x, zonesY), new Vector2(44f, RowH), () => ZonePainter.BrushIndex = index, 17);
                 LocText.Detach(sizes[i].GetComponentInChildren<TMP_Text>());
-                Tooltip.Set(sizes[i].gameObject, () => TipText.Title(Loc.Pick($"Пензель {SizeTipsUk[index]}", $"Brush: {SizeTipsEn[index]}"), UiTheme.Gold) + Loc.Pick($"\nРадіус {ZonePainter.Brushes[index]:0} м.", $"\nRadius {ZonePainter.Brushes[index]:0} m."));
+                Tooltip.Set(sizes[i].gameObject, () => TipText.Title(Loc.Pick($"Пензель {SizeTipsUk[index]}", $"Brush: {SizeTipsEn[index]}"), UiTheme.Gold) + Loc.Pick($"\n{ZonePainter.Brushes[index]} × {ZonePainter.Brushes[index]} клітин.", $"\n{ZonePainter.Brushes[index]} × {ZonePainter.Brushes[index]} cells."));
                 x += SizeStep;
             }
 

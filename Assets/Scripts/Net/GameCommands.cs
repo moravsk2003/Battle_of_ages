@@ -399,7 +399,8 @@ namespace BattleOfAges.Net
     public sealed class PaintZoneCommand : GameCommand
     {
         public Vector3 From, To;
-        public float Radius;
+        /// <summary>The brush's side in cells (1, 2, 3).</summary>
+        public int Size = 1;
         public ZoneType Zone;
         public bool Erase;
 
@@ -408,8 +409,8 @@ namespace BattleOfAges.Net
 
         public override void Execute()
         {
-            if (Erase) ZonePainter.EraseStroke(From, To, Radius);
-            else ZonePainter.PaintStroke(From, To, Radius, Zone, out Refused);
+            if (Erase) ZonePainter.EraseStroke(From, To, Size);
+            else ZonePainter.PaintStroke(From, To, Size, Zone, out Refused);
         }
     }
 

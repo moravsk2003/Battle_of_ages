@@ -113,9 +113,9 @@ namespace BattleOfAges.PlayModeTests
             spawned.Add(hall);
             yield return null;
             Vector3 at = Far + new Vector3(30f, 0f, 0f);
-            CommandBus.Run(Sent(new PaintZoneCommand { From = at, To = at, Radius = 8f, Zone = ZoneType.Forest }));
+            CommandBus.Run(Sent(new PaintZoneCommand { From = at, To = at, Size = 1, Zone = ZoneType.Forest }));
             Assert.AreEqual(ZoneType.Forest, ZoneMap.At(at), "painted");
-            CommandBus.Run(Sent(new PaintZoneCommand { From = at, To = at, Radius = 8f, Erase = true }));
+            CommandBus.Run(Sent(new PaintZoneCommand { From = at, To = at, Size = 1, Erase = true }));
             Assert.AreEqual(ZoneType.None, ZoneMap.At(at), "and gone");
         }
 
@@ -168,7 +168,7 @@ namespace BattleOfAges.PlayModeTests
                 new SetDirectiveCommand { Units = new[] { 4 }, Directive = GatherDirective.Idle },
                 new LaborCommand { Order = LaborCommand.Kind.Remove, Job = LaborJob.Mining, Hall = 8, Building = 9 },
                 new DemolishCommand { Building = 11 },
-                new PaintZoneCommand { From = Vector3.one, To = Vector3.up, Radius = 4f, Zone = ZoneType.Mining },
+                new PaintZoneCommand { From = Vector3.one, To = Vector3.up, Size = 2, Zone = ZoneType.Mining },
                 new PlaceBuildingCommand { Type = BuildingType.Mine, Position = Vector3.right, Rotation = Quaternion.Euler(0f, 90f, 0f), WallTier = 2 },
                 new UpgradeHallCommand { Hall = 9 }, new UpgradeWallsCommand(), new ToggleAlarmCommand(),
                 new TradeCommand { Give = TradeUI.Good.Ore, GiveAmount = 5, Take = TradeUI.Good.Wood, TakeAmount = 1 },

@@ -145,6 +145,61 @@ namespace BattleOfAges.World
                 }
         }
 
+        /// <summary>
+        /// The square brush (ZonePainter): size x size cells round a point - 1: the cell under it; 3: that cell and the ring
+        /// round it; 2: the four cells round the cell corner nearest to it. Into the list given.
+        /// </summary>
+        public static void SquareCells(Vector3 at, int size, List<Vector2Int> into)
+        {
+            into.Clear();
+            Vector2Int start = SquareStart(at, size);
+            for (int dz = 0; dz < size; dz++)
+                for (int dx = 0; dx < size; dx++)
+                    into.Add(new Vector2Int(start.x + dx, start.y + dz));
+        }
+
+        /// <summary>The lower corner cell of the square brush round a point.</summary>
+        public static Vector2Int SquareStart(Vector3 at, int size)
+        {
+            size = Mathf.Max(1, size);
+            return new Vector2Int(Mathf.FloorToInt(at.x / CellSize - size * 0.5f + 0.5f), Mathf.FloorToInt(at.z / CellSize - size * 0.5f + 0.5f));
+        }
+
+        private static readonly List<Vector2Int> square = new List<Vector2Int>(9);
+
+        /// <summary>Marks the square brush's cells with this zone (as Paint); returns how many changed.</summary>
+        public static int PaintSquare(Vector3 at, int size, ZoneType type, out string refused)
+        {
+            refused = null;
+            int changed = 0;
+            SquareCells(at, size, square);
+            foreach (Vector2Int c in square)
+            {
+                if (cells.TryGetValue(c, out ZoneType was) && was == type) continue;
+                string why = Forbidden(c, type);
+                if (why != null) { refused = why; continue; }
+                SetRaw(c, type);
+                changed++;
+            }
+            if (changed > 0) Changed?.Invoke();
+            return changed;
+        }
+
+        /// <summary>Clears the square brush's cells; returns how many.</summary>
+        public static int EraseSquare(Vector3 at, int size)
+        {
+            int changed = 0;
+            SquareCells(at, size, square);
+            foreach (Vector2Int c in square)
+            {
+                if (!cells.ContainsKey(c)) continue;
+                SetRaw(c, ZoneType.None);
+                changed++;
+            }
+            if (changed > 0) Changed?.Invoke();
+            return changed;
+        }
+
         /// <summary>Clears the cells within a brush; returns how many.</summary>
         public static int Erase(Vector3 at, float radius)
         {

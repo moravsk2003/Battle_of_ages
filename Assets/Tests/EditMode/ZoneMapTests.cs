@@ -69,7 +69,7 @@ namespace BattleOfAges.Tests
         public void AFastStroke_LeavesNoGaps_AndTheBrushShowsTheCellsItTakes()
         {
             Vector3 from = new Vector3(20f, 0f, 40f), to = new Vector3(120f, 0f, 40f);
-            UI.ZonePainter.PaintStroke(from, to, 8f, ZoneType.Fields, out _);
+            UI.ZonePainter.PaintStroke(from, to, 1, ZoneType.Fields, out _);
             for (float x = 20f; x <= 120f; x += ZoneMap.CellSize)
                 if (ZoneMap.Forbidden(ZoneMap.CellOf(new Vector3(x, 0f, 40f)), ZoneType.Fields) == null)
                     Assert.AreEqual(ZoneType.Fields, ZoneMap.At(new Vector3(x, 0f, 40f)), "at x " + x);
@@ -82,6 +82,39 @@ namespace BattleOfAges.Tests
             Assert.GreaterOrEqual(cells.Count, marked);
             foreach (Vector2Int c in cells)
                 if (ZoneMap.Forbidden(c, ZoneType.Housing) == null) Assert.AreEqual(ZoneType.Housing, ZoneMap.At(ZoneMap.CenterOf(c)), "what it shows is what it takes");
+        }
+
+        /// <summary>The author's word (2026-11-22): the brush is a square of 1 x 1, 2 x 2 or 3 x 3 cells, and it marks what it shows.</summary>
+        [Test]
+        public void TheBrush_IsASquareOfOneTwoOrThreeCells()
+        {
+            CollectionAssert.AreEqual(new[] { 1, 2, 3 }, UI.ZonePainter.Brushes);
+            var cells = new System.Collections.Generic.List<Vector2Int>();
+            Vector3 at = new Vector3(44.5f, 0f, 43.1f); // in cell (5, 5), nearer its (6, 5) corner
+            foreach (int size in UI.ZonePainter.Brushes)
+            {
+                ZoneMap.Clear();
+                ZoneMap.SquareCells(at, size, cells);
+                Assert.AreEqual(size * size, cells.Count, $"{size}: {size} x {size}");
+                int minX = int.MaxValue, maxX = int.MinValue, minZ = int.MaxValue, maxZ = int.MinValue;
+                foreach (Vector2Int c in cells) { minX = Mathf.Min(minX, c.x); maxX = Mathf.Max(maxX, c.x); minZ = Mathf.Min(minZ, c.y); maxZ = Mathf.Max(maxZ, c.y); }
+                Assert.AreEqual(size - 1, maxX - minX, $"{size}: as wide as it is long");
+                Assert.AreEqual(size - 1, maxZ - minZ);
+                Assert.IsTrue(cells.Contains(ZoneMap.CellOf(at)), $"{size}: the cell under the cursor is in it");
+                int marked = UI.ZonePainter.PaintStroke(at, at, size, ZoneType.Housing, out _);
+                int allowed = 0;
+                foreach (Vector2Int c in cells)
+                {
+                    if (ZoneMap.Forbidden(c, ZoneType.Housing) != null) continue;
+                    allowed++;
+                    Assert.AreEqual(ZoneType.Housing, ZoneMap.At(ZoneMap.CenterOf(c)), $"{size}: what it shows is what it marks");
+                }
+                Assert.AreEqual(allowed, marked, $"{size}: and nothing round it");
+            }
+            ZoneMap.SquareCells(at, 3, cells);
+            Assert.IsTrue(cells.Contains(new Vector2Int(4, 4)) && cells.Contains(new Vector2Int(6, 6)), "3 x 3: the cell under it and the ring round it");
+            ZoneMap.SquareCells(at, 2, cells);
+            Assert.IsTrue(cells.Contains(new Vector2Int(5, 4)) && cells.Contains(new Vector2Int(6, 5)), "2 x 2: round the nearest corner");
         }
 
         [Test]

@@ -114,7 +114,7 @@ namespace BattleOfAges.PlayModeTests
             yield return Connect();
             GameCommand arrived = null;
             host.Received += (_, ch, b, n) => arrived = CommandCodec.Decode(Encoding.UTF8.GetString(b, 0, n));
-            var sent = new PaintZoneCommand { From = Vector3.one, To = Vector3.up, Radius = 8f, Zone = World.ZoneType.Mining, Issuer = 2 };
+            var sent = new PaintZoneCommand { From = Vector3.one, To = Vector3.up, Size = 3, Zone = World.ZoneType.Mining, Issuer = 2 };
             byte[] text = Encoding.UTF8.GetBytes(CommandCodec.Encode(sent));
             client.Send(0, NetChannel.Reliable, text, text.Length);
             yield return Until(() => arrived != null);

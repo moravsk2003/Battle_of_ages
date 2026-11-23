@@ -17,10 +17,10 @@ namespace BattleOfAges.UI
     /// </summary>
     public sealed class ZonePainter : MonoBehaviour
     {
-        /// <summary>The brush's radius, metres, for each size.</summary>
-        public static readonly float[] Brushes = { 8f, 14f, 26f };
+        /// <summary>The brush's side in cells for each size: 1 x 1, 2 x 2, 3 x 3 (round ones of 8 / 14 / 26 m took ragged shapes of the grid).</summary>
+        public static readonly int[] Brushes = { 1, 2, 3 };
         public static int BrushIndex { get; set; } = 1;
-        public static float Brush => Brushes[Mathf.Clamp(BrushIndex, 0, Brushes.Length - 1)];
+        public static int Brush => Brushes[Mathf.Clamp(BrushIndex, 0, Brushes.Length - 1)];
         private const float Lift = 0.3f, Alpha = 0.38f, RingWidth = 2.5f, RingEvery = 1f;
         private const int RingSegments = 96;
 
@@ -42,7 +42,7 @@ namespace BattleOfAges.UI
         private Vector2Int previewCell;
         private ZoneType previewTool;
         private bool previewErase;
-        private float previewBrush;
+        private int previewBrush;
         private int previewVersion = -1;
         private float nextRing;
         private readonly List<Vector2Int> brushCells = new List<Vector2Int>();
@@ -127,8 +127,8 @@ namespace BattleOfAges.UI
             Vector3 from = strokeOn ? strokeFrom : cursor;
             strokeFrom = cursor;
             strokeOn = true;
-            if (erase) { Net.CommandBus.Submit(new Net.PaintZoneCommand { From = from, To = cursor, Radius = Brush, Erase = true }); return; }
-            var stroke = new Net.PaintZoneCommand { From = from, To = cursor, Radius = Brush, Zone = Tool };
+            if (erase) { Net.CommandBus.Submit(new Net.PaintZoneCommand { From = from, To = cursor, Size = Brush, Erase = true }); return; }
+            var stroke = new Net.PaintZoneCommand { From = from, To = cursor, Size = Brush, Zone = Tool };
             Net.CommandBus.Submit(stroke);
             string refused = stroke.Refused;
             if (refused != null && (refused != lastRefusal || Time.unscaledTime - refusalAt > 3f))
@@ -141,25 +141,33 @@ namespace BattleOfAges.UI
         }
 
         /// <summary>The brush along a line: however fast the mouse goes, no gaps. Returns the cells changed.</summary>
-        public static int PaintStroke(Vector3 from, Vector3 to, float radius, ZoneType type, out string refused)
+        public static int PaintStroke(Vector3 from, Vector3 to, int size, ZoneType type, out string refused)
         {
             refused = null;
-            int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, to) / (radius * 0.5f))), changed = 0;
-            for (int i = 1; i <= steps; i++)
+            int steps = StrokeSteps(from, to, size), changed = 0;
+            for (int i = 0; i <= steps; i++)
             {
-                changed += ZoneMap.Paint(Vector3.Lerp(from, to, i / (float)steps), radius, type, out string why);
+                changed += ZoneMap.PaintSquare(Vector3.Lerp(from, to, i / (float)steps), size, type, out string why);
                 if (why != null) refused = why;
             }
             if (changed > 0) GameSound.Play2D(GameSound.Kind.ZonePaint, 0.55f);
             return changed;
         }
 
-        public static void EraseStroke(Vector3 from, Vector3 to, float radius)
+        public static void EraseStroke(Vector3 from, Vector3 to, int size)
         {
-            int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, to) / (radius * 0.5f)));
+            int steps = StrokeSteps(from, to, size);
             int erased = 0;
-            for (int i = 1; i <= steps; i++) erased += ZoneMap.Erase(Vector3.Lerp(from, to, i / (float)steps), radius);
+            for (int i = 0; i <= steps; i++) erased += ZoneMap.EraseSquare(Vector3.Lerp(from, to, i / (float)steps), size);
             if (erased > 0) GameSound.Play2D(GameSound.Kind.ZoneErase, 0.5f);
+        }
+
+        /// <summary>Points along a stroke no further apart than half a cell: a diagonal drag leaves no gaps, whatever the size.</summary>
+        private static int StrokeSteps(Vector3 from, Vector3 to, int size)
+        {
+            Vector3 d = to - from;
+            d.y = 0f;
+            return Mathf.Max(1, Mathf.CeilToInt(d.magnitude / (ZoneMap.CellSize * 0.5f)));
         }
 
         private Material Material()
@@ -210,14 +218,14 @@ namespace BattleOfAges.UI
             if (preview != null && preview.activeSelf != show) preview.SetActive(show);
             if (!show || Material() == null) return;
             if (preview == null) previewMesh = Layer("ZoneBrush", ref preview);
-            Vector2Int cell = ZoneMap.CellOf(cursor);
+            Vector2Int cell = ZoneMap.SquareStart(cursor, Brush);
             if (cell == previewCell && Tool == previewTool && Erasing == previewErase && Brush == previewBrush && ZoneMap.Version == previewVersion) return;
             previewCell = cell; previewTool = Tool; previewErase = Erasing; previewBrush = Brush; previewVersion = ZoneMap.Version;
 
             Color good = Erasing ? new Color(1f, 1f, 1f, 0.55f) : ZoneMap.Colour(Tool);
             good.a = Erasing ? 0.55f : 0.72f;
             Color bad = new Color(0.86f, 0.2f, 0.16f, 0.5f);
-            ZoneMap.CellsIn(cursor, Brush, brushCells);
+            ZoneMap.SquareCells(cursor, Brush, brushCells);
             float e = ZoneMap.CellSize * 0.96f;
             foreach (Vector2Int c in brushCells)
             {
