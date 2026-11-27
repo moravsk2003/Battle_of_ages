@@ -17,13 +17,18 @@ namespace BattleOfAges.UI
     public sealed class HudFirstPerson : MonoBehaviour
     {
         private const float BarWidth = 290f;
-        private static readonly InputKey[] AbilityKeys = { InputKey.Ability, InputKey.Ability2, InputKey.UseFullHeal, InputKey.UseLightning };
+        private const int SkillSlotCount = HeroSkills.MaxActiveSlots;
+        private static readonly InputKey[] AbilityKeys =
+        {
+            InputKey.Ability, InputKey.Ability2, InputKey.Ability3, InputKey.Ability4,
+            InputKey.UseFullHeal, InputKey.UseLightning
+        };
 
         private RectTransform crosshair, hpFill, hpTrail, xpFill, abilityBar;
         private TMP_Text hpText, levelText;
         private float trail = 1f, trailHold, lastHpFill = -1f, lastHpTrail = -1f, lastXpFill = -1f;
         private Shown hpShown, levelShown;
-        private readonly Shown[] abilitySeconds = new Shown[4], abilityKeys = new Shown[4];
+        private readonly Shown[] abilitySeconds = new Shown[6], abilityKeys = new Shown[6];
         private readonly List<(RectTransform rt, Image icon, Image cooldown, TMP_Text seconds, TMP_Text key)> slots = new List<(RectTransform, Image, Image, TMP_Text, TMP_Text)>();
         private HealthComponent health;
         private HeroSkills skills;
@@ -71,8 +76,8 @@ namespace BattleOfAges.UI
             xpFill = UiTheme.Rect(xpBack, "Fill", new Vector2(0f, 0.5f), new Vector2(2f, 0f), new Vector2(0f, 7f));
             UiTheme.PanelImage(xpFill, UiTheme.BarSprite, UiTheme.Gold);
 
-            // Q / R skills and the one-shot artifacts (1 / 2) at the bottom middle
-            abilityBar = UiTheme.Rect(group, "Abilities", new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(4 * 86f, 80f));
+            // Q / R / 3 / 4 skills and the one-shot artifacts (1 / 2) at the bottom middle
+            abilityBar = UiTheme.Rect(group, "Abilities", new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(AbilityKeys.Length * 86f, 80f));
             foreach (InputKey key in AbilityKeys) slots.Add(Slot(key));
             for (int i = 0; i < slots.Count; i++)
             {
@@ -157,20 +162,20 @@ namespace BattleOfAges.UI
                 var s = slots[i];
                 bool on;
                 float left = 0f, total = 1f;
-                if (i < 2)
+                if (i < SkillSlotCount)
                 {
                     on = skills != null && skills.HasActiveIn(i);
                     if (on)
                     {
                         left = skills.CooldownLeftIn(i);
                         total = Mathf.Max(0.01f, skills.CooldownOf(i));
-                        Sprite sp = SkillIcon(skills.Class, i);
+                        Sprite sp = SkillIcon(skills.ActiveKind(i));
                         if (s.icon.sprite != sp) s.icon.sprite = sp;
                     }
                 }
                 else
                 {
-                    ArtifactType a = i == 2 ? ArtifactType.FullHeal : ArtifactType.Lightning;
+                    ArtifactType a = i == SkillSlotCount ? ArtifactType.FullHeal : ArtifactType.Lightning;
                     on = artifacts != null && artifacts.Has(a);
                     if (on)
                     {
@@ -194,20 +199,22 @@ namespace BattleOfAges.UI
             if (abilityBar.sizeDelta != barSize) abilityBar.sizeDelta = barSize;
         }
 
-        private static Sprite SkillIcon(HeroClass c, int slot)
+        private static Sprite SkillIcon(ActiveSkillKind kind)
         {
-            switch (c)
+            switch (kind)
             {
-                case HeroClass.Tank: return UiTheme.IconSprite(UiTheme.Icon.Heart);
-                case HeroClass.Mage: return UiTheme.IconSprite(slot == 0 ? UiTheme.Icon.Fire : UiTheme.Icon.Meteor);
-                case HeroClass.Archer: return UiTheme.ItemSprite(ItemType.Bow, 4);
-                default: return slot == 0 ? UiTheme.ItemSprite(ItemType.Boots, 4) : UiTheme.ItemSprite(ItemType.Sword, 4);
+                case ActiveSkillKind.Heal: return UiTheme.IconSprite(UiTheme.Icon.Heart);
+                case ActiveSkillKind.FireFan: return UiTheme.IconSprite(UiTheme.Icon.Fire);
+                case ActiveSkillKind.Meteor: return UiTheme.IconSprite(UiTheme.Icon.Meteor);
+                case ActiveSkillKind.PiercingArrow: return UiTheme.ItemSprite(ItemType.Bow, 4);
+                case ActiveSkillKind.Dash: return UiTheme.ItemSprite(ItemType.Boots, 4);
+                default: return UiTheme.ItemSprite(ItemType.Sword, 4);
             }
         }
 
         private string AbilityTip(int i)
         {
-            if (i < 2)
+            if (i < SkillSlotCount)
             {
                 if (skills == null) return null;
                 float left = skills.CooldownLeftIn(i);
@@ -215,7 +222,7 @@ namespace BattleOfAges.UI
                        + "\n" + skills.ActiveDescription(i)
                        + "\n" + (left > 0f ? TipText.Dim(Loc.Pick($"Перезарядка ще {left:0} с", $"Cooldown: {left:0}s remaining")) : TipText.Good(Loc.Pick("Готове до дії", "Ready")));
             }
-            ArtifactType a = i == 2 ? ArtifactType.FullHeal : ArtifactType.Lightning;
+            ArtifactType a = i == SkillSlotCount ? ArtifactType.FullHeal : ArtifactType.Lightning;
             return TipText.Title(Artifacts.Name(a), UiTheme.Gold) + "  " + TipText.Key(HudTips.Key(AbilityKeys[i])) + "\n" + Artifacts.Description(a) + "\n" + TipText.Dim(Loc.Pick("Одноразовий: після використання зникає", "Single-use: consumed on activation"));
         }
     }

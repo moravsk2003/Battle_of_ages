@@ -42,10 +42,42 @@ namespace BattleOfAges.Tests
             BattleFront.Recompute();
 
             Assert.IsTrue(BattleFront.InBattle(UnitSpatialGrid.TeamPlayer));
-            Assert.AreEqual(1.05f, BattleFront.Factor(UnitSpatialGrid.TeamPlayer, Vector3.forward), 1e-4f, "Towards the enemy: +5%.");
-            Assert.AreEqual(0.95f, BattleFront.Factor(UnitSpatialGrid.TeamPlayer, Vector3.back), 1e-4f, "Away: -5%.");
+            Assert.AreEqual(1f + GameBalance.BattlePull, BattleFront.Factor(UnitSpatialGrid.TeamPlayer, Vector3.forward), 1e-4f, "Towards the enemy: +BattlePull.");
+            Assert.AreEqual(1f - GameBalance.BattlePull, BattleFront.Factor(UnitSpatialGrid.TeamPlayer, Vector3.back), 1e-4f, "Away: -BattlePull.");
             Assert.AreEqual(1f, BattleFront.Factor(UnitSpatialGrid.TeamPlayer, Vector3.right), 1e-4f, "Sideways: no change.");
-            Assert.AreEqual(1.05f, BattleFront.Factor(UnitSpatialGrid.TeamHostile, Vector3.back), 1e-4f, "The other side is pulled the other way.");
+            Assert.AreEqual(1f + GameBalance.BattlePull, BattleFront.Factor(UnitSpatialGrid.TeamHostile, Vector3.back), 1e-4f, "The other side is pulled the other way.");
+            Assert.AreEqual(0.07f, GameBalance.BattlePull, 1e-5f);
+        }
+
+        [Test]
+        public void AntiKite_MeleeHitSlowsTargetBy6Percent_AndRangedShotsStackGentleKiteFatigue()
+        {
+            var attackerObj = new GameObject("Attacker", typeof(HealthComponent), typeof(CombatUnit));
+            var targetObj = new GameObject("Target", typeof(HealthComponent), typeof(CombatUnit));
+            objects.Add(attackerObj);
+            objects.Add(targetObj);
+
+            CombatUnit attacker = attackerObj.GetComponent<CombatUnit>();
+            CombatUnit target = targetObj.GetComponent<CombatUnit>();
+            attackerObj.GetComponent<HealthComponent>().InitializeHealth(100);
+            targetObj.GetComponent<HealthComponent>().InitializeHealth(100);
+            attacker.InitializeCombatStats(10, 0f, 3f);
+            target.InitializeCombatStats(10, 0f, 20f); // ranged target
+
+            float baseSpeed = target.BaseMoveSpeed;
+            Assert.AreEqual(1f, target.MeleeHitSlowFactor, 1e-5f);
+            Assert.AreEqual(0f, target.KiteFatigue, 1e-5f);
+
+            // Melee hit slows target by MeleeHitSlowShare (6%)
+            Assert.IsTrue(attacker.TryAttack(targetObj.GetComponent<HealthComponent>()));
+            PendingHits.FlushAll();
+            Assert.AreEqual(1f - GameBalance.MeleeHitSlowShare, target.MeleeHitSlowFactor, 1e-5f);
+            Assert.AreEqual(baseSpeed * (1f - GameBalance.MeleeHitSlowShare), target.MoveSpeed, 1e-3f);
+
+            // Ranged shots gently stack kite fatigue up to KiteFatigueMax
+            for (int i = 0; i < 10; i++) target.AddKiteFatigue();
+            Assert.AreEqual(GameBalance.KiteFatigueMax, target.KiteFatigue, 1e-5f);
+            Assert.AreEqual(baseSpeed * (1f - GameBalance.MeleeHitSlowShare) * (1f - GameBalance.KiteFatigueMax), target.MoveSpeed, 1e-3f);
         }
 
         [Test]

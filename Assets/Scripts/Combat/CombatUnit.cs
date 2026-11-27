@@ -48,10 +48,20 @@ namespace BattleOfAges.Combat
             return baseMoveSpeed;
         }
 
-        /// <summary>Global x SpeedModifier x sqrt(body), body from strength and HP; cached base speed with active combat modifiers.</summary>
-        public float MoveSpeed => (Time.time < boostUntil || Time.time < recoveryUntil)
-            ? BaseMoveSpeed * (Time.time < boostUntil ? boostFactor : 1f) * RecoveryFactor
-            : BaseMoveSpeed;
+        /// <summary>Global x SpeedModifier x sqrt(body), body from strength and HP; cached base speed with active combat modifiers (O(1), lazy decay).</summary>
+        public float MoveSpeed
+        {
+            get
+            {
+                float speed = BaseMoveSpeed;
+                if (Time.time < boostUntil) speed *= boostFactor;
+                if (Time.time < recoveryUntil) speed *= recoveryFactor;
+                if (Time.time < hitSlowUntil) speed *= 1f - GameBalance.MeleeHitSlowShare;
+                float fatigue = KiteFatigue;
+                if (fatigue > 0f) speed *= 1f - fatigue;
+                return speed;
+            }
+        }
 
         private float boostFactor = 1f, boostUntil = float.NegativeInfinity;
         /// <summary>Runs this many times faster for a while (the DD's Dash).</summary>
@@ -60,6 +70,28 @@ namespace BattleOfAges.Combat
         private float recoveryFactor = 1f, recoveryUntil = float.NegativeInfinity;
         /// <summary>Speed share right after an attack: slowed after a melee hit, rooted after a ranged shot (§11.1).</summary>
         public float RecoveryFactor => Time.time < recoveryUntil ? recoveryFactor : 1f;
+
+        private float hitSlowUntil = float.NegativeInfinity;
+        /// <summary>Speed share while slowed by an incoming melee hit (GameBalance.MeleeHitSlowShare).</summary>
+        public float MeleeHitSlowFactor => Time.time < hitSlowUntil ? 1f - GameBalance.MeleeHitSlowShare : 1f;
+        /// <summary>Briefly slows this unit after being struck in melee (O(1), no Update).</summary>
+        public void ApplyMeleeHitSlow()
+        {
+            if (GameBalance.MeleeHitSlowShare > 0f && GameBalance.MeleeHitSlowSeconds > 0f)
+                hitSlowUntil = Mathf.Max(hitSlowUntil, Time.time + GameBalance.MeleeHitSlowSeconds);
+        }
+
+        private float kiteFatigue, kiteFatigueAt;
+        /// <summary>Current gentle run-speed slow from repeated ranged shots/spells (lazy decay, O(1)).</summary>
+        public float KiteFatigue => kiteFatigue <= 0f ? 0f
+            : Mathf.Max(0f, kiteFatigue - GameBalance.KiteFatigueDecayPerSecond * Mathf.Max(0f, Time.time - kiteFatigueAt));
+        /// <summary>Stacks a gentle slow on ranged shots/spells so continuous kiting gradually loses pace.</summary>
+        public void AddKiteFatigue()
+        {
+            if (GameBalance.KiteFatiguePerShot <= 0f || GameBalance.KiteFatigueMax <= 0f) return;
+            kiteFatigue = Mathf.Min(GameBalance.KiteFatigueMax, KiteFatigue + GameBalance.KiteFatiguePerShot);
+            kiteFatigueAt = Time.time;
+        }
         /// <summary>Shoots from afar: the mage's bolts or a bow's reach.</summary>
         public bool IsRanged => FiresBolts || attackRange >= ItemStatCalculator.BOW_RANGE - 0.01f;
         public bool CanAttack => Time.time >= nextAttackTime;
@@ -100,8 +132,10 @@ namespace BattleOfAges.Combat
         public void StartLooseShot()
         {
             nextAttackTime = Time.time + attackCooldown;
-            recoveryFactor = 0f;
-            recoveryUntil = Time.time + Windup + GameBalance.RangedRootSeconds;
+            bool rangedRecovery = IsRanged && !MeleeTimingOnBow;
+            recoveryFactor = rangedRecovery ? 0f : GameBalance.MeleeSlowFactor;
+            recoveryUntil = Time.time + Windup + (rangedRecovery ? GameBalance.RangedRootSeconds : GameBalance.MeleeSlowSeconds);
+            if (IsRanged) AddKiteFatigue();
         }
 
         public bool TryAttack(HealthComponent target)
@@ -114,18 +148,21 @@ namespace BattleOfAges.Combat
 
             nextAttackTime = Time.time + attackCooldown;
             // The swing lands after its wind-up (PendingHits), so the one walked up to can swing back (docs/GAME_DESIGN.md §11.1).
-            // No hit-and-run: the striker is slowed (melee) or rooted (ranged) from the swing until a moment after it lands.
+            // No hit-and-run: the striker is slowed (melee or Archer+DD bow) or rooted (ranged) from the swing until a moment after it lands.
             float windup = Windup;
-            recoveryFactor = IsRanged ? 0f : GameBalance.MeleeSlowFactor;
-            recoveryUntil = Time.time + windup + (IsRanged ? GameBalance.RangedRootSeconds : GameBalance.MeleeSlowSeconds);
+            bool rangedRecovery = IsRanged && !MeleeTimingOnBow;
+            recoveryFactor = rangedRecovery ? 0f : GameBalance.MeleeSlowFactor;
+            recoveryUntil = Time.time + windup + (rangedRecovery ? GameBalance.RangedRootSeconds : GameBalance.MeleeSlowSeconds);
+            if (IsRanged) AddKiteFatigue();
             int finalDamage = ItemStatCalculator.CalculateDamageWithHighGround(
                 attackDamage, transform.position.y, target.transform.position.y);
             if (OnWall) finalDamage = Mathf.RoundToInt(finalDamage * (1f + Building.Fortifications.DamageBonus)); // the walls' level
             bool critical = NextHitCritical;
             if (critical) { finalDamage = Mathf.RoundToInt(finalDamage * GameBalance.CritMultiplier); NextHitCritical = false; } // the DD's Critical hit
-            bool piercing = NextShotPiercing && IsRanged && !FiresBolts;
-            if (piercing) { NextShotPiercing = false; finalDamage = Mathf.RoundToInt(finalDamage * GameBalance.PierceShotMultiplier); }
-            PendingHits.Add(this, target, finalDamage, FiresBolts, windup, AttackRange, piercing, critical);
+            bool piercingArrow = NextShotPiercing && IsRanged && !FiresBolts;
+            bool piercingBolts = NextShotPiercing && FiresBolts; // Archer+Mage: empowers next bolt volley to ×2 damage
+            if (piercingArrow || piercingBolts) { NextShotPiercing = false; finalDamage = Mathf.RoundToInt(finalDamage * GameBalance.PierceShotMultiplier); }
+            PendingHits.Add(this, target, finalDamage, FiresBolts, windup, AttackRange, piercingArrow, critical);
 
             TriggerAttackAnimation();
             return true;
@@ -135,10 +172,14 @@ namespace BattleOfAges.Combat
         /// <summary>Side in the unit grid (own units by default; hostile AI sets its own): its arrows, bolts and spells look for the sides hostile to it (UnitSpatialGrid.Hostile).</summary>
         public int Team { get; set; } = RTS.UnitSpatialGrid.TeamPlayer;
 
-        public float Windup => FiresBolts ? GameBalance.MageWindup : IsRanged ? GameBalance.BowWindup : GameBalance.MeleeWindup;
+        public float Windup => FiresBolts ? GameBalance.MageWindup : (IsRanged && !MeleeTimingOnBow) ? GameBalance.BowWindup : GameBalance.MeleeWindup;
 
         /// <summary>The mage (§8.1): its attack is a volley of homing bolts through armour instead of a direct hit.</summary>
         public bool FiresBolts { get; set; }
+        /// <summary>Bolts fired per staff volley (5 for mage, 10 for Archer+Mage; 0 if not a caster).</summary>
+        public int BoltCount { get; set; }
+        /// <summary>Archer + DD: shoots a bow with sword wind-up and post-hit slow instead of bow draw and root.</summary>
+        public bool MeleeTimingOnBow { get; set; }
         /// <summary>A mage without a staff: no attack at all (its skills still work); Equipment sets it.</summary>
         public bool NeedsStaff { get; set; }
 

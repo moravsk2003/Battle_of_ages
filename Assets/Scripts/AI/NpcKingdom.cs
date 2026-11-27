@@ -108,14 +108,18 @@ namespace BattleOfAges.AI
         }
 
         /// <summary>
-        /// Random starting squad of 4..6 mixed-rank units (at least 1 person, at least 2 distinct ranks) whose effective
-        /// combat strength (sqrt of mixed PowerOf formula) stays within ±10% of KingdomStartSquadStrength.
+        /// Random starting squad of mixed-rank units (at least 1 person, at least 2 distinct ranks) whose effective
+        /// combat strength (sqrt of mixed PowerOf formula) stays within ±10% of KingdomStartSquadStrength x strengthFactor
+        /// (the Central Empire's is 1.5 and up to 9 units; Multiclass's is 0.85 and 3..5 units).
         /// </summary>
-        public static List<UnitRank> RandomStartSquad(System.Random rng = null)
+        public static List<UnitRank> RandomStartSquad(System.Random rng = null, float strengthFactor = 1f, int minUnits = -1, int maxUnits = -1)
         {
-            float minStr = GameBalance.KingdomStartSquadStrength * (1f - GameBalance.KingdomStartSquadTolerance) - 0.01f;
-            float maxStr = GameBalance.KingdomStartSquadStrength * (1f + GameBalance.KingdomStartSquadTolerance) + 0.01f;
-            int minN = GameBalance.KingdomStartPeopleMin, maxN = GameBalance.KingdomStartPeopleMax;
+            strengthFactor = Mathf.Max(0.1f, strengthFactor);
+            float target = GameBalance.KingdomStartSquadStrength * strengthFactor;
+            float minStr = target * (1f - GameBalance.KingdomStartSquadTolerance) - 0.01f;
+            float maxStr = target * (1f + GameBalance.KingdomStartSquadTolerance) + 0.01f;
+            int minN = minUnits > 0 ? minUnits : GameBalance.KingdomStartPeopleMin;
+            int maxN = maxUnits > 0 ? maxUnits : Mathf.CeilToInt(GameBalance.KingdomStartPeopleMax * Mathf.Max(1f, strengthFactor) - 0.001f);
             var combos = new List<(int p, int w, int k)>();
             for (int k = 0; k <= maxN; k++)
                 for (int w = 0; w + k <= maxN; w++)
@@ -131,7 +135,8 @@ namespace BattleOfAges.AI
             var squad = new List<UnitRank>();
             if (combos.Count == 0)
             {
-                for (int i = 0; i < GameBalance.KingdomStartPeople; i++) squad.Add(UnitRank.Person);
+                int fallback = Mathf.Clamp(Mathf.RoundToInt(GameBalance.KingdomStartPeople * strengthFactor), minN, maxN);
+                for (int i = 0; i < fallback; i++) squad.Add(UnitRank.Person);
                 return squad;
             }
             (int cp, int cw, int ck) = combos[rng != null ? rng.Next(combos.Count) : Random.Range(0, combos.Count)];
@@ -193,6 +198,8 @@ namespace BattleOfAges.AI
 
         /// <summary>The Central Empire of this world (§9.1.1): everyone armed by rank, no one works, the hall rises for nothing; its emperor's death ends it and opens an epoch.</summary>
         public bool IsEmpire { get; private set; }
+        /// <summary>The world's stateless wandering Demon hero (§9.1.1): 0 units, no hall, at war with everyone.</summary>
+        public bool IsDemon { get; private set; }
 
         /// <summary>The buildings round its hall (not a free hero's band).</summary>
         public KingdomTown Town { get; private set; }
@@ -256,8 +263,8 @@ namespace BattleOfAges.AI
             if (unit.GetComponent<HeroSkills>() == null) unit.gameObject.AddComponent<HeroSkills>();
             hero.ChooseClass(cls);
             Equipment kingGear = unit.GetComponent<Equipment>();
-            if (cls == HeroClass.Archer && kingGear != null) kingGear.Equip(new Item(ItemType.Bow, Mathf.Max(1, kingGear.LevelOf(ItemType.Sword))));
-            if (cls == HeroClass.Mage && kingGear != null) // the mage strikes only with a staff: the kingdom's smiths make one
+            if (HeroClassRules.UsesBow(cls) && kingGear != null) kingGear.Equip(new Item(ItemType.Bow, Mathf.Max(1, kingGear.LevelOf(ItemType.Sword))));
+            if (HeroClassRules.UsesStaff(cls) && kingGear != null) // the mage (and mage multiclasses) strikes only with a staff: the kingdom's smiths make one
                 kingGear.Equip(new Item(ItemType.Staff, Mathf.Max(1, kingGear.LevelOf(ItemType.Sword))));
             hero.Changed -= OnHeroChanged;
             hero.Changed += OnHeroChanged;
@@ -603,8 +610,8 @@ namespace BattleOfAges.AI
         {
             if (m != null && m.TryGetComponent(out HeroProgress hero))
             {
-                if (hero.Class == HeroClass.Mage) return ItemType.Staff;
-                if (hero.Class == HeroClass.Archer) return ItemType.Bow;
+                if (HeroClassRules.UsesStaff(hero.Class)) return ItemType.Staff;
+                if (HeroClassRules.UsesBow(hero.Class)) return ItemType.Bow;
                 return ItemType.Sword;
             }
             return gear != null && gear.HasBow ? ItemType.Bow : ItemType.Sword;
@@ -1120,7 +1127,7 @@ namespace BattleOfAges.AI
             {
                 Id = stateIds.Id, Name = KingdomName, Home = Home, Hall = Economy.HallLevel, HallHealth = Hall != null ? Hall.CurrentHealth : 0,
                 Wood = Economy.Wood, Ore = Economy.Ore, Births = Economy.BirthCarry, Age = Age, Interregnum = InterregnumLeft, Defeated = IsDefeated,
-                Free = Free, Team = Team, Empire = IsEmpire, GuestToken = GuestToken, LastRaidEnd = float.IsInfinity(LastRaidEnd) ? -1000f : LastRaidEnd
+                Free = Free, Team = Team, Empire = IsEmpire, Demon = IsDemon, GuestToken = GuestToken, LastRaidEnd = float.IsInfinity(LastRaidEnd) ? -1000f : LastRaidEnd
             };
             s.Hero.Id = stateIds.Hero;
             s.Capital.Id = stateIds.Settlement;
@@ -1181,9 +1188,11 @@ namespace BattleOfAges.AI
             k.Free = s.Free;
             k.GuestToken = s.GuestToken;
             k.IsEmpire = s.Empire;
+            k.IsDemon = s.Demon;
             k.Economy.Free = s.Empire;
             k.Team = s.Team >= UnitSpatialGrid.TeamKingdomFirst ? s.Team : NewSide();
             if (k.Team >= nextTeam) nextTeam = k.Team + 1;
+            if (k.IsDemon && !s.Defeated) Diplomacy.SetWorldEnemy(k.Team, true);
             k.Economy.Wood = s.Wood; k.Economy.Ore = s.Ore; k.Economy.BirthCarry = s.Births; k.Economy.HallLevel = s.Hall;
             k.Economy.Ruins = new List<int>(s.Capital.Ruins ?? new List<int>());
             k.Economy.RepairClock = s.Capital.RepairClock;
@@ -1298,7 +1307,16 @@ namespace BattleOfAges.AI
                 Fall("імператор загинув");
                 return;
             }
+            if (IsDemon)
+            {
+                if (King != null) ArtifactPickup.Spawn(ArtifactType.Demon, King.transform.position, shard: true, owner: null);
+                Diplomacy.SetWorldEnemy(Team, false);
+                Fall("демон загинув");
+                return;
+            }
             if (Guardian) { StrategyHud.Notify($"Героя {KingdomName} вбито"); return; } // no heir, nobody leaves: it is its player's
+            if (King != null && King.TryGetComponent(out HeroProgress fallenHero) && HeroClassRules.IsMulticlass(fallenHero.Class))
+                ArtifactPickup.Spawn(ArtifactType.Multiclass, King.transform.position, shard: true, owner: null);
             if (Raiding) EndRaid(retreat: true);
             InterregnumLeft = GameBalance.InterregnumSeconds;
             StrategyHud.Notify($"Король {KingdomName} загинув! Міжцарів'я");

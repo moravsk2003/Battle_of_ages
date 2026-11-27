@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!43 &-2741060670422014828
+--- !u!43 &-5179450538580887567
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -178,36 +178,7 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
---- !u!114 &11400000
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
-  m_Name: SpruceTree2
-  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
-  Category: Plants
-  Parts:
-  - Name: SpruceTree2_Body
-    Parent: 
-    Position: {x: 0, y: 0, z: 0}
-    Rotation: {x: 0, y: 0, z: 0, w: 1}
-    Mesh: {fileID: -2741060670422014828}
-  Sockets: []
-  Far: {fileID: 7396015338383339419}
-  NearTriangles: 1060
-  FarTriangles: 50
-  Bounds:
-    m_Center: {x: -0.03758979, y: 4.547828, z: 0.010520935}
-    m_Extent: {x: 1.4833195, y: 4.850884, z: 1.3851119}
-  BaseMap: {fileID: 2800000, guid: 02f7cb36f90725242bb6d830c8d8e712, type: 3}
-  NormalMap: {fileID: 2800000, guid: 14b6d0b04973e704696bab0907da67d7, type: 3}
-  OrmMap: {fileID: 2800000, guid: 293fe4f6a2d2eb14dab874a2fde42646, type: 3}
---- !u!43 &7396015338383339419
+--- !u!43 &-5052884897028233090
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -385,3 +356,32 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
+  m_Name: SpruceTree2
+  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
+  Category: Plants
+  Parts:
+  - Name: SpruceTree2_Body
+    Parent: 
+    Position: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0, w: 1}
+    Mesh: {fileID: -5179450538580887567}
+  Sockets: []
+  Far: {fileID: -5052884897028233090}
+  NearTriangles: 1060
+  FarTriangles: 50
+  Bounds:
+    m_Center: {x: -0.03758979, y: 4.547828, z: 0.010520935}
+    m_Extent: {x: 1.4833195, y: 4.850884, z: 1.3851119}
+  BaseMap: {fileID: 2800000, guid: 02f7cb36f90725242bb6d830c8d8e712, type: 3}
+  NormalMap: {fileID: 2800000, guid: 14b6d0b04973e704696bab0907da67d7, type: 3}
+  OrmMap: {fileID: 2800000, guid: 293fe4f6a2d2eb14dab874a2fde42646, type: 3}

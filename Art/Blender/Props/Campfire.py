@@ -76,7 +76,7 @@ def layout():
     logs = []
     for i in range(6):
         phi = math.radians(i / 6 * 360 + U(-12, 12) + 15)
-        L, tilt, R = U(0.82, 1.0), math.radians(U(46, 58)), U(0.05, 0.068)
+        L, tilt, R = U(0.82, 1.0), math.radians(U(46, 58)), U(0.045, 0.08)  # thin sticks to stout billets
         u = Vector((math.cos(phi), math.sin(phi), 0))
         foot = u * 0.46 + Vector((0, 0, 0.03))
         axis = (-u * math.sin(tilt) + Vector((0, 0, math.cos(tilt)))).normalized()
@@ -86,7 +86,7 @@ def layout():
         phi = (gap + 0.5) / 11 * 2 * math.pi
         u = Vector((math.cos(phi), math.sin(phi), 0))
         inner, outer = 0.13, 0.84
-        R = 0.058
+        R = U(0.052, 0.072)
         p0 = u * outer
         p0.z = ash_height(p0.x, p0.y) * 0.3 + R * 0.85
         p1 = u * inner
@@ -325,7 +325,11 @@ def log_material():
     obj = nt.nodes.new("ShaderNodeTexCoord").outputs["Object"]
     w = world_terms(nt)
     bc, orm, nrm = bt.tex_node(nt, "T_Bark_BC.png", False), bt.tex_node(nt, "T_Bark_ORM.png", True), bt.tex_node(nt, "T_Bark_N.png", True)
-    bark = bt.mix(nt, bc.outputs["Color"], (1.0, 0.8, 0.6), 1.0, "MULTIPLY")  # firewood brown (the trunks' tile is grey)
+    bark = bt.mix(nt, bc.outputs["Color"], (0.58, 0.48, 0.4), 1.0, "MULTIPLY")  # dry firewood, dark: the fire's light right above lifts it a lot in the game
+    bark = bt.mix(nt, bark, bt.mix(nt, bark, bc.outputs["Color"], 1.0, "MULTIPLY"), 0.65)  # deeper crevices
+    bark = bt.mix(nt, bark, bt.mix(nt, bark, (2.0, 1.85, 1.7), 1.0, "MULTIPLY"), mul(nt, gray(nt, bc.outputs["Color"]), 0.6))
+    rnd = nt.nodes.new("ShaderNodeObjectInfo").outputs["Random"]
+    bark = bt.mix(nt, bark, bt.ramp(nt, rnd, [(0.0, (0.82, 0.78, 0.74)), (0.5, (1.0, 0.92, 0.84)), (1.0, (1.12, 0.9, 0.7))]), 1.0, "MULTIPLY")
     n = tex_noise(nt, obj, 6.0, 3.0)
     # heat: near the fire's heart, more on the faces turned to it; the feet stay bark
     d = add(nt, add(nt, w["dist"], mul(nt, w["facing"], -0.06)), mul(nt, add(nt, n, -0.5), 0.12))
@@ -341,12 +345,15 @@ def log_material():
     along = bt.mnode(nt, "SUBTRACT", bt.mnode(nt, "DIVIDE", sp.outputs["Z"], at[0]), at[1])
     along = add(nt, along, mul(nt, add(nt, n, -0.5), 0.16))
     heat = bt.mnode(nt, "MAXIMUM", heat, mul(nt, rv(nt, along, -0.12, 0.3), 0.82))
-    scorch = rv(nt, heat, 0.1, 0.4)
+    scorch = rv(nt, add(nt, heat, mul(nt, add(nt, tex_noise(nt, obj, 14.0, 3.0), -0.5), 0.25)), 0.02, 0.4)  # soot streaks up the log
     charm = rv(nt, heat, 0.38, 0.55)
-    col = bt.mix(nt, bark, bt.mix(nt, bark, (0.35, 0.27, 0.22), 1.0, "MULTIPLY"), scorch)
-    char, crack = char_terms(nt, obj, 38.0)
+    col = bt.mix(nt, bark, bt.mix(nt, bark, (0.22, 0.19, 0.17), 1.0, "MULTIPLY"), scorch)
+    char, crack = char_terms(nt, obj, 26.0)  # blocks big enough to read in the game
     col = bt.mix(nt, col, char, charm)
-    glow = mul(nt, mul(nt, mul(nt, crack, charm), rv(nt, heat, 0.78, 0.95)), rv(nt, tex_noise(nt, obj, 9.0), 0.45, 0.55))
+    gm = node(nt, "ShaderNodeMapping", Vector=obj)  # the same cells as the char, their cracks drawn wider where they glow
+    gm.inputs["Scale"].default_value = (1.0, 1.0, 0.7)
+    wide = inv(nt, rv(nt, voronoi(nt, gm.outputs["Vector"], 26.0, "DISTANCE_TO_EDGE").outputs["Distance"], 0.01, 0.09))
+    glow = mul(nt, mul(nt, mul(nt, wide, charm), rv(nt, heat, 0.72, 0.9)), rv(nt, tex_noise(nt, obj, 9.0), 0.5, 0.6))
     col = bt.mix(nt, col, bt.mix(nt, EMBER_DEEP, EMBER_HOT, rv(nt, n, 0.45, 0.7)), mul(nt, glow, 0.95))
     ash = mul(nt, mul(nt, rv(nt, heat, 0.72, 0.95), rv(nt, tex_noise(nt, obj, 11.0), 0.48, 0.6)), rv(nt, w["nz"], -0.3, 0.5))
     col = bt.mix(nt, col, (0.38, 0.37, 0.35), mul(nt, ash, inv(nt, crack)))  # white ash on the burnt tips
@@ -359,7 +366,7 @@ def log_material():
     nt.links.new(gray(nt, rough), bsdf.inputs["Roughness"])
     nm = nt.nodes.new("ShaderNodeNormalMap")
     nt.links.new(nrm.outputs["Color"], nm.inputs["Color"])
-    nm.inputs["Strength"].default_value = 0.8
+    nm.inputs["Strength"].default_value = 1.6  # the bark's ridges must survive the bake to a thin log
     bump(nt, bsdf, mul(nt, mul(nt, crack, charm), -1.0), 0.8, 0.004, nm.outputs["Normal"])
     return m
 
@@ -516,15 +523,16 @@ def log_bm(lg, sides, ts, high):
         for j in range(sides):
             a = 2 * math.pi * j / sides
             local = Vector((math.cos(a), math.sin(a), 0))
-            r = R * log_profile(lg, t)
-            world = fm @ Vector((local.x * r, local.y * r, t * L))
+            r = R * log_profile(lg, t) * (1 + 0.1 * noise.noise(Vector((lg["seed"] * 1.3, 0.2, t * L * 2.5))))
+            bend = Vector((0.018 * noise.noise(Vector((lg["seed"], 3.1, t * L * 1.4))), 0.018 * noise.noise(Vector((lg["seed"], 7.7, t * L * 1.4))), 0))
+            world = fm @ Vector((bend.x + local.x * r, bend.y + local.y * r, t * L))
             h = max(heat_at(world), 0.85 * min(1.0, max(0.0, (t - (0.5 if lg["tip"] else 0.72) + 0.12) / 0.42)))
             if high:
                 nz = noise.noise(seed + Vector((local.x * 2, local.y * 2, t * L * 8)))
                 r *= 1 + 0.035 * nz - h * (0.1 + 0.12 * noise.noise(seed * 2 + Vector((local.x * 6, local.y * 6, t * L * 20))))
             else:
                 r *= 1 - 0.1 * h
-            ring.append(bm.verts.new((local.x * r, local.y * r, t * L)))
+            ring.append(bm.verts.new((bend.x + local.x * r, bend.y + local.y * r, t * L)))
         rings.append(ring)
     for k in range(len(ts) - 1):
         last = lg["tip"] and k == len(ts) - 2
@@ -559,10 +567,10 @@ def build_logs(logs, mats, coll, high):
             ts = [0.0, 0.012] + [0.012 + (1 - 0.012) * k / 90 for k in range(1, 91)]
             sides = 40
         elif lg["tip"]:
-            ts = [0.0, 0.012, 0.5, 0.8, 0.95, 0.985, 1.0]
+            ts = [0.0, 0.012, 0.3, 0.55, 0.8, 0.95, 0.985, 1.0]
             sides = 8
         else:
-            ts = [0.0, 0.012, 0.5, 0.988, 1.0]
+            ts = [0.0, 0.012, 0.35, 0.65, 0.988, 1.0]
             sides = 8
         bm = log_bm(lg, sides, ts, high)
         me = to_mesh(bm, f"Log{'High' if high else 'Low'}{i:02}", mats, None if high else 50)
@@ -657,12 +665,34 @@ def bake_apart(body, groups, sign):
     bpy.context.view_layer.update()
 
 
-def unwrap(ob):
+def unwrap(ob, scales=None):
+    """Smart project and pack, each piece (face attribute grp) grown by scales[grp] meanwhile so its islands get that much
+    more texture: the logs' thin strips had ~100 px/m against the stones' ~400 and their bark and char cracks blurred to a
+    smooth brown in the game. (Scaling the UVs after the projection and packing again left the islands overlapping.)"""
     for o in bpy.context.view_layer.objects:
         if o is not None:
             o.select_set(False)
     ob.select_set(True)
     bpy.context.view_layer.objects.active = ob
+    me = ob.data
+    keep = [v.co.copy() for v in me.vertices]
+    if scales:  # each piece grown about its centre for the unwrap only: its islands come out that much bigger
+        grp = [0] * len(me.polygons)
+        me.attributes["grp"].data.foreach_get("value", grp)
+        vg = {}
+        for p in me.polygons:
+            for vi in p.vertices:
+                vg[vi] = grp[p.index]
+        cents = {}
+        for vi, g in vg.items():
+            c = cents.setdefault(g, [Vector(), 0])
+            c[0] += keep[vi]
+            c[1] += 1
+        for vi, g in vg.items():
+            k = scales.get(g, 1.0)
+            c = cents[g][0] / cents[g][1]
+            me.vertices[vi].co = c + (keep[vi] - c) * k
+        me.update()
     with bpy.context.temp_override(active_object=ob, object=ob, selected_objects=[ob], selected_editable_objects=[ob]):
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
@@ -670,6 +700,9 @@ def unwrap(ob):
                                  scale_to_bounds=False)
         bpy.ops.uv.pack_islands(rotate=True, margin=0.008)
         bpy.ops.object.mode_set(mode="OBJECT")
+    for v, co in zip(me.vertices, keep):
+        v.co = co
+    me.update()
 
 
 def join(obs, name):
@@ -733,7 +766,7 @@ def main():
     low = [link(to_mesh(ash_bm(16, [0.35, 0.65, 0.88, 1.0], False), "AshLow", [m_ash], 60), game_c)]
     groups = [[highs[0]]]  # each low piece bakes from its own high pieces only (see bake_apart)
     for i, s in enumerate(stones_hi):
-        lo = decimated(s, 72, f"StoneLow{i:02}", game_c)
+        lo = decimated(s, 66, f"StoneLow{i:02}", game_c)
         lo.data.set_sharp_from_angle(angle=math.radians(48))
         drop_underground(lo)
         low.append(lo)
@@ -761,7 +794,7 @@ def main():
     for p in body.data.polygons:
         p.material_index = 0
     bpy.context.view_layer.update()
-    unwrap(body)
+    unwrap(body, {0: 0.7, **{12 + j: 2.2 for j in range(len(logs))}})
 
     # The low mesh lies over the high in its hollows: the high's AO nodes saw it and baked black blotches
     for attr in ("visible_diffuse", "visible_glossy", "visible_shadow", "visible_transmission", "visible_volume_scatter"):

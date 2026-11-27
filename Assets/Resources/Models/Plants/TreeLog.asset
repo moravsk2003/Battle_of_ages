@@ -1,35 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!114 &11400000
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
-  m_Name: TreeLog
-  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
-  Category: Plants
-  Parts:
-  - Name: TreeLog_Body
-    Parent: 
-    Position: {x: 0, y: 0, z: 0}
-    Rotation: {x: 0, y: 0, z: 0, w: 1}
-    Mesh: {fileID: 8047713017602140713}
-  Sockets: []
-  Far: {fileID: 3726508100917447715}
-  NearTriangles: 172
-  FarTriangles: 58
-  Bounds:
-    m_Center: {x: 0, y: 0.000029981136, z: 0.000000074505806}
-    m_Extent: {x: 0.7853538, y: 0.16524874, z: 0.16993472}
-  BaseMap: {fileID: 2800000, guid: 8bee6cf77d2392145a459448b66e74e9, type: 3}
-  NormalMap: {fileID: 2800000, guid: 39704ac7f4339814c9bf52e16224a0a1, type: 3}
-  OrmMap: {fileID: 2800000, guid: 995b12bae904ac5449f8899a662c8558, type: 3}
---- !u!43 &3726508100917447715
+--- !u!43 &-4452791832059460642
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -207,7 +178,36 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
---- !u!43 &8047713017602140713
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
+  m_Name: TreeLog
+  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
+  Category: Plants
+  Parts:
+  - Name: TreeLog_Body
+    Parent: 
+    Position: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0, w: 1}
+    Mesh: {fileID: 562123583107166978}
+  Sockets: []
+  Far: {fileID: -4452791832059460642}
+  NearTriangles: 172
+  FarTriangles: 58
+  Bounds:
+    m_Center: {x: 0, y: 0.000029981136, z: 0.000000074505806}
+    m_Extent: {x: 0.7853538, y: 0.16524874, z: 0.16993472}
+  BaseMap: {fileID: 2800000, guid: 8bee6cf77d2392145a459448b66e74e9, type: 3}
+  NormalMap: {fileID: 2800000, guid: 39704ac7f4339814c9bf52e16224a0a1, type: 3}
+  OrmMap: {fileID: 2800000, guid: 995b12bae904ac5449f8899a662c8558, type: 3}
+--- !u!43 &562123583107166978
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

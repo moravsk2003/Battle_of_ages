@@ -17,22 +17,21 @@ namespace BattleOfAges.Combat
             HeroSkills skills = go.GetComponent<HeroSkills>();
             if (hero == null) return;
             HeroClass cls = hero.Class;
+            bool pureTank = cls == HeroClass.Tank;
+            bool alternating = cls == HeroClass.None || (HeroClassRules.IsMulticlass(cls) && HeroClassRules.Has(cls, HeroClass.Tank));
             for (int i = hero.StrengthPoints + hero.HealthPoints; hero.AttributePoints > 0; i++)
             {
-                bool health = cls == HeroClass.Tank || (cls == HeroClass.None && i % 2 == 1);
+                bool health = pureTank || (alternating && i % 2 == 1);
                 if (!(health ? hero.SpendOnHealth() : hero.SpendOnStrength())) break;
             }
             if (skills == null) return;
             for (int guard = 0; hero.SkillPoints > 0 && guard < 50; guard++)
             {
-                bool learnt = cls switch
-                {
-                    HeroClass.Tank => skills.LearnRegenStart() || (!skills.CanLearnHeal && skills.LearnRegenMax()) || skills.LearnHeal() || skills.LearnRegenMax(),
-                    HeroClass.Archer => skills.LearnLongShot() || skills.LearnPierce(),
-                    HeroClass.Mage => skills.LearnFireFan() || skills.LearnMeteor(),
-                    HeroClass.Dd => skills.LearnDash() || skills.LearnCriticalHit(),
-                    _ => false
-                };
+                bool learnt =
+                    (HeroClassRules.Has(cls, HeroClass.Mage) && (skills.LearnFireFan() || skills.LearnMeteor()))
+                    || (HeroClassRules.Has(cls, HeroClass.Archer) && (skills.LearnLongShot() || skills.LearnPierce()))
+                    || (HeroClassRules.HasSkillBranch(cls, HeroClass.Dd) && (skills.LearnDash() || skills.LearnCriticalHit()))
+                    || (HeroClassRules.Has(cls, HeroClass.Tank) && (skills.LearnRegenStart() || (!skills.CanLearnHeal && skills.LearnRegenMax()) || skills.LearnHeal() || skills.LearnRegenMax()));
                 if (!learnt) break;
             }
         }
@@ -62,15 +61,16 @@ namespace BattleOfAges.Combat
             if (skills == null || hero == null || !skills.HasActive) return;
             Vector3 to = target.transform.position - me.transform.position;
             float d = to.magnitude, reach = me.AttackRange;
-            switch (hero.Class)
+            if (self != null && self.CurrentHealth < self.MaxHealth / 2) skills.UseActiveKind(ActiveSkillKind.Heal, to);
+            if (d > reach + 3f) skills.UseActiveKind(ActiveSkillKind.Dash, to);
+            if (d <= reach + 0.5f && me.CanAttack)
             {
-                case HeroClass.Tank: if (self != null && self.CurrentHealth < self.MaxHealth / 2) skills.UseActive(0, to); break;
-                case HeroClass.Mage: if (d <= reach && me.CanAttack && !skills.UseActive(1, to)) skills.UseActive(0, to); break;
-                case HeroClass.Archer: if (d <= reach + 0.5f && me.CanAttack) skills.UseActive(0, to); break;
-                case HeroClass.Dd:
-                    if (d > reach + 3f) skills.UseActive(0, to);
-                    else if (d <= reach + 0.5f && me.CanAttack) skills.UseActive(1, to);
-                    break;
+                skills.UseActiveKind(ActiveSkillKind.PiercingArrow, to);
+                skills.UseActiveKind(ActiveSkillKind.CriticalHit, to);
+            }
+            if (d <= reach && me.CanAttack)
+            {
+                if (!skills.UseActiveKind(ActiveSkillKind.Meteor, to)) skills.UseActiveKind(ActiveSkillKind.FireFan, to);
             }
         }
     }

@@ -60,6 +60,29 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
+        public void TheEmpire_StartsWithASquadOneAndAHalfTimesAsStrong()
+        {
+            WorldSettings.Set(2024, WorldSettings.DefaultSize);
+            float factor = GameBalance.EmpireStartSquadFactor;
+            float target = GameBalance.KingdomStartSquadStrength * factor;
+            float minStr = target * (1f - GameBalance.KingdomStartSquadTolerance) - 0.01f;
+            float maxStr = target * (1f + GameBalance.KingdomStartSquadTolerance) + 0.01f;
+            int maxN = Mathf.CeilToInt(GameBalance.KingdomStartPeopleMax * factor - 0.001f);
+            for (int seed = 1; seed <= 10; seed++)
+            {
+                KingdomState s = KingdomRealm.NewState(new Vector3(3000f, 0f, -2000f), "Імперія", false, 5, new System.Random(seed), factor);
+                var rankList = new List<UnitRank>();
+                var ranks = new HashSet<int>();
+                foreach (UnitState u in s.Subjects) { ranks.Add(u.Rank); rankList.Add((UnitRank)u.Rank); }
+                float str = NpcKingdom.SquadStrength(rankList);
+                TestContext.WriteLine($"seed {seed}: {s.Subjects.Count} units, strength {str:0.0} (target {target:0})");
+                Assert.That(str, Is.InRange(minStr, maxStr), "the empire's squad: ×1.5 the usual strength, ±10%");
+                Assert.That(s.Subjects.Count, Is.InRange(GameBalance.KingdomStartPeopleMin, maxN), "up to ×1.5 the units");
+                Assert.GreaterOrEqual(ranks.Count, 2, "still a mixed squad");
+            }
+        }
+
+        [Test]
         public void AHeroStarts_WithFivePeopleAndSomeWood_NoHall()
         {
             WorldSettings.Set(2024, WorldSettings.DefaultSize);

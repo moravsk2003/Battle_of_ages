@@ -24,7 +24,14 @@ namespace BattleOfAges.UI
 
         public RectTransform Panel { get; private set; }
 
-        private static readonly HeroClass[] Classes = { HeroClass.Tank, HeroClass.Archer, HeroClass.Mage, HeroClass.Dd };
+        private static readonly HeroClass[] Classes = HeroClassRules.BaseClasses;
+        private static readonly HeroClass[] Multiclasses = HeroClassRules.Multiclasses;
+        private static readonly HeroClass[] DemonOnly = { HeroClass.Demon };
+        private HeroClass[] ActiveClasses =>
+            Artifacts.All[artifactIndex] == ArtifactType.Demon ? DemonOnly
+            : Artifacts.All[artifactIndex] == ArtifactType.Multiclass ? Multiclasses
+            : Classes;
+        private HeroClass SelectedClass => ActiveClasses[Wrap(classIndex, ActiveClasses.Length)];
 
         /// <summary>A network game's campaign: its world only, the heroes are chosen in the lobby (§14.4); null: one's own game.</summary>
         private Action<CampaignSetup> toLobby;
@@ -72,9 +79,15 @@ namespace BattleOfAges.UI
             else
             {
                 Heading(-92f, 290f, "Ваш герой");
-                Cycler(-150f, 290f, "Клас", () => HeroClassRules.Name(Classes[classIndex]), d => classIndex = Wrap(classIndex + d, Classes.Length), out classText);
+                Cycler(-150f, 290f, "Клас", () => HeroClassRules.Name(SelectedClass), d => classIndex = Wrap(classIndex + d, ActiveClasses.Length), out classText);
+                classText.enableAutoSizing = true; classText.fontSizeMin = 12; classText.fontSizeMax = 17;
                 classDescription = Description(-195f, 290f);
-                Cycler(-330f, 290f, "Стартовий артефакт", () => Artifacts.Name(Artifacts.All[artifactIndex], Classes[classIndex]), d => artifactIndex = Wrap(artifactIndex + d, Artifacts.All.Length), out artifactText);
+                Cycler(-330f, 290f, "Стартовий артефакт", () => Artifacts.Name(Artifacts.All[artifactIndex], SelectedClass), d =>
+                {
+                    HeroClass[] prev = ActiveClasses;
+                    artifactIndex = Wrap(artifactIndex + d, Artifacts.All.Length);
+                    if (ActiveClasses != prev) classIndex = 0;
+                }, out artifactText);
                 artifactDescription = Description(-375f, 290f);
             }
 
@@ -160,7 +173,10 @@ namespace BattleOfAges.UI
             if (classDescription != null)
             {
                 LocText.Detach(classDescription);
-                classDescription.text = HeroClassRules.Description(Classes[classIndex]) + "\n" + TipText.Dim(Loc.Pick("Клас обирається один раз.", "Class is chosen once."));
+                string note = SelectedClass == HeroClass.Demon
+                    ? Loc.Pick("Для артефакту Демон клас не обирається.", "Class cannot be chosen with the Demon artifact.")
+                    : Loc.Pick("Клас обирається один раз.", "Class is chosen once.");
+                classDescription.text = HeroClassRules.Description(SelectedClass) + "\n" + TipText.Dim(note);
             }
             if (artifactDescription != null)
             {
@@ -175,7 +191,7 @@ namespace BattleOfAges.UI
             setup.Size = CampaignSetup.Sizes[sizeIndex];
             setup.Heroes = CampaignSetup.HeroCounts[heroesIndex];
             setup.KingShare = CampaignSetup.KingShares[shareIndex];
-            setup.Class = Classes[classIndex];
+            setup.Class = SelectedClass;
             setup.HasArtifact = true;
             setup.Artifact = Artifacts.All[artifactIndex];
             Advisor.Hidden = !tips;

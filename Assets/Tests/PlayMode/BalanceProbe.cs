@@ -217,8 +217,209 @@ namespace BattleOfAges.PlayModeTests
             found(hi, hiResult);
         }
 
-        /// <summary>Hero general of the class; the archer and the mage kite, the rest stand and fight.</summary>
+        /// <summary>
+        /// Multiclass balance at levels 1, 5 and 10: 6x6 multiclass duels, 6x4 multiclass vs base classes, and each
+        /// multiclass against packs of every rank. Writes balance_multiclass.md to CAPTURE_DIR.
+        /// </summary>
+        [UnityTest, Timeout(3600000)]
+        public IEnumerator PlayMulticlass()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            string dir = Environment.GetEnvironmentVariable("CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Directory.GetCurrentDirectory();
+            Directory.CreateDirectory(dir);
+            int gearLevel = 2;
+            string gearEnv = Environment.GetEnvironmentVariable("BALANCE_GEAR");
+            if (!string.IsNullOrEmpty(gearEnv)) int.TryParse(gearEnv, out gearLevel);
+            int heroGear = 3;
+            string heroGearEnv = Environment.GetEnvironmentVariable("BALANCE_HERO_GEAR");
+            if (!string.IsNullOrEmpty(heroGearEnv)) int.TryParse(heroGearEnv, out heroGear);
+            sim.GearLevel = gearLevel;
+            sim.HeroGearLevel = heroGear;
+            sim.EquipFullHeroKit = heroGear > 0;
+            Time.timeScale = 50f;
+            Time.maximumDeltaTime = 0.1f;
+
+            HeroClass[] multis = HeroClassRules.Multiclasses;
+            HeroClass[] bases = HeroClassRules.BaseClasses;
+
+            report.Clear();
+            report.AppendLine("# Баланс мультикласів: рівні 1, 5 і 10\n");
+            report.AppendLine($"Спорядження героїв: повний комплект рівня {heroGear} (зброя, шолом, нагрудник, рукавиці, чоботи і щит де дозволено класом); не-герої (загони): зброя й нагрудник рівня {gearLevel}.\n");
+
+            foreach (int level in new[] { 1, 5, 10 })
+            {
+                heroLevel = level;
+                yield return DuelMatrix($"Рівень {level}: мультикласи 1 на 1 (6 × 6)", multis, multis);
+                yield return DuelMatrix($"Рівень {level}: мультикласи проти базових класів (6 × 4)", multis, bases);
+                yield return RanksTableFor($"Рівень {level}: скількох бійців кожного рангу перемагає мультиклас", multis,
+                    new[] { UnitRank.Warrior, UnitRank.Knight, UnitRank.General }, maxPack: 80, maxSec: 180f);
+                File.WriteAllText(Path.Combine(dir, "balance_multiclass.md"), report.ToString(), new UTF8Encoding(true));
+            }
+
+            heroLevel = 1;
+            sim.HeroGearLevel = 0;
+            sim.EquipFullHeroKit = false;
+            Time.timeScale = 1f;
+            Time.maximumDeltaTime = 1f / 3f;
+            File.WriteAllText(Path.Combine(dir, "balance_multiclass.md"), report.ToString(), new UTF8Encoding(true));
+        }
+
+        private IEnumerator DuelMatrix(string title, HeroClass[] rowClasses, HeroClass[] colClasses)
+        {
+            report.AppendLine($"\n## {title}\n");
+            var header = new StringBuilder("| Рядок проти стовпця |");
+            var line = new StringBuilder("|---|");
+            foreach (HeroClass c in colClasses) { header.Append($" {HeroClassRules.Name(c)} |"); line.Append("---|"); }
+            if (rowClasses == colClasses) { header.Append(" Перемог |"); line.Append("---|"); }
+            report.AppendLine(header.ToString()).AppendLine(line.ToString());
+            foreach (HeroClass a in rowClasses)
+            {
+                var row = new StringBuilder($"| **{HeroClassRules.Name(a)}** |");
+                float wins = 0f;
+                int total = 0;
+                foreach (HeroClass b in colClasses)
+                {
+                    if (a == b) { row.Append(" — |"); continue; }
+                    total++;
+                    BattleSim.Result first = default, second = default;
+                    AddHero(0, a); AddHero(1, b);
+                    yield return sim.Run(240f, x => first = x);
+                    AddHero(0, b); AddHero(1, a);
+                    yield return sim.Run(240f, x => second = x);
+                    if (first.Winner == 0) wins += 0.5f;
+                    if (second.Winner == 1) wins += 0.5f;
+                    row.Append($" {Duel(first, 0, second, 1)} |");
+                }
+                if (rowClasses == colClasses) row.Append($" **{wins:0.#}/{total}** |");
+                report.AppendLine(row.ToString());
+            }
+            report.AppendLine("\n✅ N% — рядок переміг обидва рази (середній залишок N% HP); ❌ — програв обидва; ≈ — 1:1; 💀 — взаємна смерть; ⏱ — тайм-аут.");
+        }
+
+        private IEnumerator RanksTableFor(string title, HeroClass[] list, UnitRank[] ranks, int maxPack = 80, float maxSec = 180f)
+        {
+            report.AppendLine($"\n## {title}\n");
+            var head3 = new StringBuilder("| Клас |");
+            var line3 = new StringBuilder("|---|");
+            foreach (UnitRank rank in ranks) { head3.Append($" {HeroUI.RankName(rank)} |"); line3.Append("---|"); }
+            report.AppendLine(head3.ToString()).AppendLine(line3.ToString());
+            foreach (HeroClass c in list)
+            {
+                var row = new StringBuilder($"| **{HeroClassRules.Name(c)}** |");
+                foreach (UnitRank rank in ranks)
+                {
+                    HeroClass cls = c; UnitRank enemy = rank;
+                    int beaten = -1;
+                    yield return Smallest(k => HeroFightTimed(cls, k, enemy, maxSec), (k, r) => beaten = k, sideWins: 1, max: maxPack);
+                    int best = beaten > 0 ? beaten - 1 : maxPack;
+                    float left = 0f;
+                    if (best > 0) { BattleSim.Result r = default; yield return HeroFightTimed(cls, best, enemy, maxSec, x => r = x); left = r.HpLeft[0]; }
+                    row.Append(beaten > 0 ? $" {best} ({left * 100f:0}% HP) |" : $" ≥ {maxPack} |");
+                }
+                report.AppendLine(row.ToString());
+            }
+        }
+
+        private IEnumerator HeroFightTimed(HeroClass c, int n, UnitRank enemy, float maxSec, Action<BattleSim.Result> done = null)
+        {
+            AddHero(0, c);
+            for (int i = 0; i < n; i++) sim.Add(1, enemy);
+            BattleSim.Result r = default;
+            yield return sim.Run(maxSec, x => r = x);
+            last = r;
+            done?.Invoke(r);
+        }
+
+        /// <summary>
+        /// Demon (solo, 1000 HP / 100 str, sword/staff/bow) vs each base hero with Vampiric artifact + starting squad (+1 villager),
+        /// on levels 1, 5 and 10 at starting gear (I) and mid-game gear (heroes III / units II). Writes balance_demon.md.
+        /// </summary>
+        [UnityTest, Timeout(3600000)]
+        public IEnumerator PlayDemon()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            string dir = Environment.GetEnvironmentVariable("CAPTURE_DIR");
+            if (string.IsNullOrEmpty(dir)) dir = Directory.GetCurrentDirectory();
+            Directory.CreateDirectory(dir);
+            Time.timeScale = 50f;
+            Time.maximumDeltaTime = 0.1f;
+
+            report.Clear();
+            report.AppendLine("# Баланс: Демон (соло) проти героя з Вампіризмом + стартовий загін (+1 селянин)\n");
+
+            var presets = new (string label, int unitGear, int heroGear, bool fullKit)[]
+            {
+                ("Старт (спорядження I, щит I на героях)", 1, 1, true),
+                ("Середина гри (герої повний комплект III, загони II)", 2, 3, true)
+            };
+            var demonWeapons = new (string label, Crafting.ItemType wep, bool kite)[]
+            {
+                ("Демон (меч + щит)", Crafting.ItemType.Sword, false),
+                ("Демон (посох + щит)", Crafting.ItemType.Staff, true),
+                ("Демон (лук + щит)", Crafting.ItemType.Bow, true)
+            };
+
+            foreach (var preset in presets)
+            {
+                sim.GearLevel = preset.unitGear;
+                sim.HeroGearLevel = preset.heroGear;
+                sim.EquipFullHeroKit = preset.fullKit;
+                report.AppendLine($"\n## {preset.label}\n");
+
+                foreach (int level in new[] { 1, 5, 10 })
+                {
+                    heroLevel = level;
+                    report.AppendLine($"### Рівень {level}\n");
+                    report.AppendLine("| Демон \\ Суперник (Вампіризм + старт. загін + 1 людина) | Вартовий | Лучник | Маг | Дуелянт |\n|---|---|---|---|---|");
+                    foreach (var dw in demonWeapons)
+                    {
+                        var row = new StringBuilder($"| **{dw.label}** |");
+                        foreach (HeroClass opp in HeroClassRules.BaseClasses)
+                        {
+                            int demonWins = 0, oppWins = 0;
+                            float demonHpSum = 0f, oppHpSum = 0f;
+                            int seeds = 3;
+                            for (int s = 1; s <= seeds; s++)
+                            {
+                                var rng = new System.Random(100 * level + s * 17 + (int)opp);
+                                var squad = AI.NpcKingdom.RandomStartSquad(rng);
+                                squad.Add(UnitRank.Person); // +1 селянин
+                                // Side 0 = Demon, Side 1 = Vampiric hero + squad
+                                sim.Add(0, UnitRank.General, hero: true, HeroClass.Demon, kite: dw.kite, level: level, weaponOverride: dw.wep);
+                                sim.Add(1, UnitRank.General, hero: true, opp, kite: HeroClassRules.IsRangedClass(opp), level: level, artifact: ArtifactType.Vampiric);
+                                int warriors = 0;
+                                foreach (UnitRank r in squad)
+                                {
+                                    bool isBow = r == UnitRank.Warrior && GameBalance.KingdomArcherEvery > 0 && ++warriors % GameBalance.KingdomArcherEvery == 0;
+                                    sim.Add(1, r, hero: false, kite: isBow, weaponOverride: isBow ? Crafting.ItemType.Bow : (Crafting.ItemType?)null);
+                                }
+                                BattleSim.Result res = default;
+                                yield return sim.Run(240f, x => res = x);
+                                if (res.Winner == 0) { demonWins++; demonHpSum += res.HpLeft[0]; }
+                                else if (res.Winner == 1) { oppWins++; oppHpSum += res.HpLeft[1]; }
+                            }
+                            string cell = demonWins == seeds ? $"✅ Демон ({demonHpSum / demonWins * 100f:0}% HP)"
+                                        : oppWins == seeds ? $"❌ Суперник ({oppHpSum / oppWins * 100f:0}% HP)"
+                                        : $"≈ {demonWins}:{oppWins}";
+                            row.Append($" {cell} |");
+                        }
+                        report.AppendLine(row.ToString());
+                    }
+                    report.AppendLine();
+                }
+            }
+
+            heroLevel = 1;
+            sim.HeroGearLevel = 0;
+            sim.EquipFullHeroKit = false;
+            Time.timeScale = 1f;
+            Time.maximumDeltaTime = 1f / 3f;
+            File.WriteAllText(Path.Combine(dir, "balance_demon.md"), report.ToString(), new UTF8Encoding(true));
+        }
+
+        /// <summary>Hero general of the class; ranged classes kite, melee stand and fight.</summary>
         private void AddHero(int side, HeroClass c) =>
-            sim.Add(side, UnitRank.General, hero: true, c, kite: c == HeroClass.Archer || c == HeroClass.Mage, level: heroLevel);
+            sim.Add(side, UnitRank.General, hero: true, c, kite: HeroClassRules.IsRangedClass(c), level: heroLevel);
     }
 }

@@ -34,9 +34,10 @@ TEX = os.path.join(HERE, "textures")
 MODELS = os.path.join(bt.PROJECT, "Assets", "Models", "Props")
 VARIANTS = 4
 SPACING = 4.0  # variants side by side for the bake (a unit rock is ~2.2 m wide)
-NEAR_TRIS, FAR_TRIS = 900, 150
-# per variant: moss, lichen, earth, seed
-LOOKS = [(0.75, 1.0, 1.0, 11), (1.0, 0.7, 0.9, 23), (0.35, 1.25, 1.1, 37), (0.85, 0.9, 1.0, 51)]
+NEAR_TRIS, FAR_TRIS = 900, 200
+# per variant: moss, lichen, earth, seed, stone tone (four of the same grey read as one rock copied: author, 2026-11-27)
+LOOKS = [(0.75, 1.0, 1.0, 11, (1.0, 1.0, 1.0)), (1.0, 0.7, 0.9, 23, (1.1, 1.0, 0.86)),
+         (0.35, 1.25, 1.1, 37, (0.9, 0.96, 1.06)), (0.85, 0.9, 1.0, 51, (1.14, 1.11, 1.05))]
 
 
 # ---------------------------------------------------------------- the high model
@@ -72,15 +73,15 @@ def high_mesh(v):
         bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
     lo0 = Vector((min(p.x for p in verts), min(p.y for p in verts), min(p.z for p in verts)))
     hi0 = Vector((max(p.x for p in verts), max(p.y for p in verts), max(p.z for p in verts)))
-    # rounded: the icosahedron's facets gone, the old envelope kept
+    # the old facets softened, not rounded away: they give it its steep sides and volume (rounded, it read as a pancake)
     for _ in range(3):
         bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=1, use_grid_fill=True)
-    for _ in range(8):
+    for _ in range(2):
         bmesh.ops.smooth_vert(bm, verts=list(bm.verts), factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
     co = np.array([vv.co[:] for vv in bm.verts])
     lo, hi = co.min(0), co.max(0)
     c0, c1 = (np.array(lo0) + np.array(hi0)) / 2, (lo + hi) / 2
-    co = (co - c1) * ((np.array(hi0) - np.array(lo0)) / (hi - lo)) * 1.03 + c0  # a little over: the cuts take some off
+    co = (co - c1) * ((np.array(hi0) - np.array(lo0)) / (hi - lo)) * 1.06 + c0  # a little over: the cuts take some off
     for vv, p in zip(bm.verts, co):
         vv.co = p
     me = bpy.data.meshes.new(f"BoulderHigh{v}")
@@ -96,18 +97,18 @@ def high_mesh(v):
     centre = (co.min(0) + co.max(0)) / 2
     size = float((co.max(0) - co.min(0)).max())
     # fracture planes: whole facets sheared off, mostly on the sides and top (the foot is in the ground)
-    for _ in range(30):
+    for _ in range(40):
         z = rnd.uniform(-0.25, 0.92)
         a = rnd.uniform(0, 2 * math.pi)
         n = np.array((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z))
         d = co @ n
-        h = d.max() - rnd.uniform(0.03, 0.13) * size * 0.5
+        h = d.max() - rnd.uniform(0.05, 0.2) * size * 0.5
         over = np.maximum(0.0, d - h)
-        co -= over[:, None] * n[None, :] * 0.96
+        co -= over[:, None] * n[None, :]
     # soften the fracture edges a little (a boulder has weathered for centuries)
     write_co(ob, co)
     sm = ob.modifiers.new("smooth", "SMOOTH")
-    sm.factor, sm.iterations = 0.5, 2
+    sm.factor, sm.iterations = 0.3, 1
     apply_mods(ob)
     co = np.array([vv.co[:] for vv in ob.data.vertices])
     nrm = np.array([vv.normal[:] for vv in ob.data.vertices])
@@ -126,9 +127,13 @@ def high_mesh(v):
     # (a scoop pushed in across a thin ridge folded the surface into a slit that baked black: smooth them out)
     write_co(ob, co)
     sm = ob.modifiers.new("smooth", "SMOOTH")
-    sm.factor, sm.iterations = 0.5, 2
+    sm.factor, sm.iterations = 0.3, 1
     apply_mods(ob)
     co = np.array([vv.co[:] for vv in ob.data.vertices])
+    # back into the old rock's box on every axis (the cuts took up to a quarter off one side): the collider fits it
+    lo1, hi1 = co.min(0), co.max(0)
+    co = (co - (lo1 + hi1) / 2) * ((np.array(hi0) - np.array(lo0)) / (hi1 - lo1)) + c0
+    write_co(ob, co)
     nrm = np.array([vv.normal[:] for vv in ob.data.vertices])
     # weathering: a low, broad unevenness and a finer pitting
     disp = np.empty(len(co))
@@ -212,7 +217,7 @@ def mul(nt, a, b):
     return bt.mnode(nt, "MULTIPLY", a, b)
 
 
-def rock_material(v, moss_amt, lichen_amt, earth_amt, seed):
+def rock_material(v, moss_amt, lichen_amt, earth_amt, seed, tone=(1.0, 1.0, 1.0)):
     m = bpy.data.materials.new(f"M_RockHigh{v}")
     nt = m.node_tree
     bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
@@ -233,9 +238,10 @@ def rock_material(v, moss_amt, lichen_amt, earth_amt, seed):
 
     # stone: two greys in broad clouds, granite grain, rain streaks down the sides
     clouds = tex_noise(nt, P, 1.3, 4.0, 0.6).outputs["Fac"]
-    col = bt.mix(nt, (0.165, 0.152, 0.134), (0.118, 0.119, 0.114), bt.ramp_value(nt, clouds, 0.38, 0.66))
+    col = bt.mix(nt, (0.215, 0.205, 0.19), (0.16, 0.16, 0.155), bt.ramp_value(nt, clouds, 0.38, 0.66))
+    col = bt.mix(nt, col, tone, 1.0, "MULTIPLY")
     warm = tex_noise(nt, P, 3.5, 2.0).outputs["Fac"]
-    col = bt.mix(nt, col, (0.23, 0.19, 0.145), mul(nt, bt.ramp_value(nt, warm, 0.55, 0.75), 0.45))
+    col = bt.mix(nt, col, (0.25, 0.215, 0.17), mul(nt, bt.ramp_value(nt, warm, 0.55, 0.75), 0.3))
     grain = tex_voronoi(nt, P, 160.0)
     gsep = nt.nodes.new("ShaderNodeSeparateColor")
     nt.links.new(grain.outputs["Color"], gsep.inputs["Color"])
@@ -245,7 +251,7 @@ def rock_material(v, moss_amt, lichen_amt, earth_amt, seed):
     nt.links.new(P, smap.inputs["Vector"])
     streak = tex_noise(nt, smap.outputs["Vector"], 2.5, 3.0).outputs["Fac"]
     side = inv(nt, bt.ramp_value(nt, bt.mnode(nt, "ABSOLUTE", nz), 0.55, 0.9))
-    col = bt.mix(nt, col, bt.mix(nt, col, (0.55, 0.55, 0.55), 1.0, "MULTIPLY"), mul(nt, mul(nt, bt.ramp_value(nt, streak, 0.5, 0.7), side), 0.6))
+    col = bt.mix(nt, col, bt.mix(nt, col, (0.55, 0.55, 0.55), 1.0, "MULTIPLY"), mul(nt, mul(nt, bt.ramp_value(nt, streak, 0.5, 0.7), side), 0.4))
     # cracks: a network of thin dark lines in a few places
     wn = tex_noise(nt, P, 2.0, 2.0)
     wv = vmath(nt, "SUBTRACT", wn.outputs["Color"], (0.5, 0.5, 0.5))
@@ -260,7 +266,7 @@ def rock_material(v, moss_amt, lichen_amt, earth_amt, seed):
     # worn ridges lighter and warmer, hollows dark with old dirt
     col = bt.mix(nt, col, bt.mix(nt, col, (1.22, 1.18, 1.12), 1.0, "MULTIPLY"), mul(nt, edge, 0.7))
     col = bt.mix(nt, col, bt.mix(nt, col, (0.38, 0.36, 0.34), 1.0, "MULTIPLY"), mul(nt, crack, 0.75))
-    col = bt.mix(nt, col, bt.mix(nt, col, (0.42, 0.38, 0.33), 1.0, "MULTIPLY"), mul(nt, cavity, 0.8))
+    col = bt.mix(nt, col, bt.mix(nt, col, (0.55, 0.5, 0.45), 1.0, "MULTIPLY"), mul(nt, cavity, 0.6))
 
     # crustose lichen: round pale grey-green rosettes and a few orange ones, on the sides and the top
     lv = tex_voronoi(nt, P, 9.0, "F1", 0.9)
@@ -291,11 +297,11 @@ def rock_material(v, moss_amt, lichen_amt, earth_amt, seed):
 
     # earth up from the ground line (it meets the rock ~0.1 above the origin), splashed higher in places
     splash = tex_noise(nt, P, 5.0, 4.0, 0.65).outputs["Fac"]
-    gz = bt.mnode(nt, "ADD", z.outputs["Z"], mul(nt, bt.mnode(nt, "SUBTRACT", splash, 0.5), 0.22))
-    earth = mul(nt, inv(nt, bt.ramp_value(nt, gz, 0.08 + 0.06 * earth_amt, 0.3 + 0.08 * earth_amt)), 1.0)
-    ecol = bt.mix(nt, (0.085, 0.062, 0.040), (0.16, 0.125, 0.085), bt.ramp_value(nt, tex_noise(nt, P, 14.0, 3.0).outputs["Fac"], 0.4, 0.65))
-    dust = mul(nt, mul(nt, bt.ramp_value(nt, nz, 0.3, 0.8), inv(nt, moss_edge)), 0.25)  # steppe dust settled on top
-    col = bt.mix(nt, col, (0.30, 0.26, 0.20), dust)
+    gz = bt.mnode(nt, "ADD", z.outputs["Z"], mul(nt, bt.mnode(nt, "SUBTRACT", splash, 0.5), 0.12))
+    earth = mul(nt, inv(nt, bt.ramp_value(nt, gz, 0.05 + 0.03 * earth_amt, 0.17 + 0.04 * earth_amt)), 1.0)
+    ecol = bt.mix(nt, (0.12, 0.092, 0.062), (0.2, 0.165, 0.118), bt.ramp_value(nt, tex_noise(nt, P, 14.0, 3.0).outputs["Fac"], 0.4, 0.65))
+    dust = mul(nt, mul(nt, bt.ramp_value(nt, nz, 0.3, 0.8), inv(nt, moss_edge)), 0.35)  # steppe dust settled on top
+    col = bt.mix(nt, col, (0.34, 0.31, 0.25), dust)
     col = bt.mix(nt, col, ecol, earth)
     nt.links.new(col, bsdf.inputs["Base Color"])
 
@@ -353,6 +359,7 @@ def atlas_mesh(parts):
     me = bpy.data.meshes.new("BoulderAtlas")
     bm.to_mesh(me)
     bm.free()
+    me.set_sharp_from_angle(angle=math.radians(38))  # the facets stay crisp at any distance (smooth, it read as a lump)
     ob = bpy.data.objects.new(me.name, me)
     bpy.context.scene.collection.objects.link(ob)
     return ob
@@ -462,6 +469,46 @@ def bake_ao(highs, kw):
     shutil.copyfile(os.path.join(TEX, "T_Boulder_E.png"), os.path.join(TEX, "T_Boulder_AO.png"))
 
 
+def pushpull(px, mask):
+    """Gaps of an atlas filled from the islands round them (pull down a pyramid, push back up): the far mips no longer
+    mix the black between islands into the stone (it darkened the boulders from afar)."""
+    pyr = []
+    c, m = px * mask[..., None], mask.astype(np.float32)
+    while c.shape[0] > 1:
+        pyr.append((c, m))
+        h, w = c.shape[0] // 2, c.shape[1] // 2
+        c = c.reshape(h, 2, w, 2, -1).sum((1, 3))
+        m = m.reshape(h, 2, w, 2).sum((1, 3))
+    col = c / np.maximum(m, 1e-8)[..., None]
+    for c, m in reversed(pyr):
+        up = np.repeat(np.repeat(col, 2, 0), 2, 1)
+        w = np.clip(m, 0.0, 1.0)[..., None]
+        col = c / np.maximum(m, 1e-8)[..., None] * w + up * (1.0 - w)
+    return col
+
+
+def fill_gaps():
+    imgs = {s: bpy.data.images.load(os.path.join(TEX, f"T_Boulder_{s}.png"), check_existing=False) for s in ("BC", "N", "ORM")}
+    size = imgs["BC"].size[0]
+    px = {}
+    for s, im in imgs.items():
+        a = np.empty(size * size * 4, dtype=np.float32)
+        im.pixels.foreach_get(a)
+        px[s] = a.reshape(size, size, 4)
+    mask = (px["BC"][..., :3].max(-1) > 1.5 / 255).astype(np.float32)
+    for s, im in imgs.items():
+        rgb = pushpull(px[s][..., :3], mask)
+        if s == "N":
+            v = rgb * 2 - 1
+            rgb = v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-6) * 0.5 + 0.5
+        out = np.concatenate([rgb, np.ones((size, size, 1), np.float32)], -1)
+        im.pixels.foreach_set(out.ravel())
+        im.filepath_raw, im.file_format = os.path.join(TEX, f"T_Boulder_{s}.png"), "PNG"
+        im.save()
+        bpy.data.images.remove(im)
+    print("FILLED", round(float(1 - mask.mean()), 3), "of the atlas was gaps")
+
+
 def tris(ob):
     return sum(len(p.vertices) - 2 for p in ob.data.polygons)
 
@@ -472,9 +519,9 @@ def main():
     os.makedirs(TEX, exist_ok=True)
     highs, game = [], []
     for v in range(VARIANTS):
-        moss, lichen, earth, seed = LOOKS[v]
+        moss, lichen, earth, seed, tone = LOOKS[v]
         hi, centre, size = high_mesh(v)
-        hi.data.materials.append(rock_material(v, moss, lichen, earth, seed))
+        hi.data.materials.append(rock_material(v, moss, lichen, earth, seed, tone))
         near = decimated(hi, f"Boulder{v}_Body", NEAR_TRIS)
         far = decimated(hi, f"Boulder{v}_Far", FAR_TRIS)
         for ob in (hi, near, far):
@@ -495,6 +542,7 @@ def main():
     res = bake_maps.run(maps=["normal", "basecolor", "roughness"], **kw)
     print("BAKE", res["ok"], res.get("device"))
     bake_ao(highs, kw)
+    fill_gaps()
 
     # back into a model each, at the origin
     for ob in game:
@@ -510,7 +558,6 @@ def main():
             ob = split_part(atlas, idx, f"Boulder{v}_{suffix}")
             ob.data.transform(Matrix.Translation((-v * SPACING, 0, 0)))
             ob.data.materials.append(mat)
-            ob.data.shade_smooth()
             coll.objects.link(ob)
             ob.parent = root
             if suffix == "Far":

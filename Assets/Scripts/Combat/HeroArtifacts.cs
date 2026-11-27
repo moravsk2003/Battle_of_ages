@@ -34,7 +34,7 @@ namespace BattleOfAges.Combat
         /// <summary>The weapon multiplier with the artifact sword taking the weapon slot (×3.4 melee, ×3 archer/mage).</summary>
         public float WeaponMultiplier(float worn, HeroClass cls = HeroClass.None) =>
             Has(ArtifactType.SwordX5)
-                ? (cls == HeroClass.Archer || cls == HeroClass.Mage ? GameBalance.RangedArtifactMultiplier : GameBalance.SwordArtifactMultiplier)
+                ? (HeroClassRules.IsRangedClass(cls) ? GameBalance.RangedArtifactMultiplier : GameBalance.SwordArtifactMultiplier)
                 : worn;
         /// <summary>The damage reduction: the artifact armour set (helmet, chest, gloves, boots, shield) locks all defensive slots at −70%.</summary>
         public float DamageReduction(float wornElsewhere) => Has(ArtifactType.Armor90) ? GameBalance.ArmorArtifactReduction : wornElsewhere;
@@ -67,10 +67,16 @@ namespace BattleOfAges.Combat
             // The ×5 weapon takes the slot and stays: an archer's is a bow, a mage's a staff, whatever it holds now
             if (a == ArtifactType.SwordX5 && !held.Contains(a) && TryGetComponent(out HeroProgress bearer))
                 Crafting.StartingKits.GiveClassWeapon(GetComponent<Crafting.Equipment>(), bearer.Class);
+            bool newlyMulticlass = a == ArtifactType.Multiclass && !held.Contains(a);
             bool secondWorld = Artifacts.Tier(a) == ArtifactTier.WorldChanging && held.Exists(h => Artifacts.Tier(h) == ArtifactTier.WorldChanging);
             held.Add(a);
             ApplyEffects();
             Changed?.Invoke(this);
+            if (newlyMulticlass && TryGetComponent(out HeroProgress hp) && hp.Class != HeroClass.None && !HeroClassRules.IsMulticlass(hp.Class) && !HeroClassRules.IsSpecial(hp.Class)
+                && GetComponent<HeroSuccession>() != null)
+            {
+                UI.StrategyHud.Notify(UI.Loc.Pick("Мультиклас: оберіть другий клас у вікні героя (H)", "Multiclass: choose a second class in the Hero window (H)"));
+            }
             if (secondWorld)
             {
                 UI.GameSound.At(UI.GameSound.Kind.MeteorImpact, transform.position);
@@ -131,7 +137,11 @@ namespace BattleOfAges.Combat
                 combat.LifeStealFlat = LifeStealFlat;
             }
             GetComponent<HeroProgress>()?.ApplyStats();
-            if (GetComponent<HeroSuccession>() != null) CentralEmpire.SetActive(Has(ArtifactType.CentralEmpire), gameObject);
+            if (GetComponent<HeroSuccession>() != null)
+            {
+                CentralEmpire.SetActive(Has(ArtifactType.CentralEmpire), gameObject);
+                DemonMode.SetActive(Has(ArtifactType.Demon), gameObject);
+            }
         }
 
         private void OnHeroDied(HeroSuccession s, Vector3 where)
@@ -142,8 +152,9 @@ namespace BattleOfAges.Combat
             {
                 if (Artifacts.IsConsumable(a)) continue; // used up with the hero
                 Vector3 p = where + Quaternion.Euler(0f, i++ * 72f, 0f) * Vector3.forward * 1.2f;
-                // The Central Empire's artifact turns into a shard at once (§9.3)
-                ArtifactPickup.Spawn(a, p, shard: a == ArtifactType.CentralEmpire, owner: a == ArtifactType.CentralEmpire ? null : s);
+                // World-changing artifacts (Central Empire, Demon) turn into a shard at once (§9.3)
+                bool world = Artifacts.Tier(a) == ArtifactTier.WorldChanging;
+                ArtifactPickup.Spawn(a, p, shard: world, owner: world ? null : s);
             }
             held.Clear();
             ApplyEffects();

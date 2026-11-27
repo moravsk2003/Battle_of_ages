@@ -156,7 +156,25 @@ namespace BattleOfAges.PlayModeTests
                 ("wall_foot_low", () => (wallAt + fwd * 3.2f + Vector3.up * 0.15f, wallAt - fwd * 3f + Vector3.up * 0.05f)),
                 ("workbench_vise", () => (bench.transform.TransformPoint(new Vector3(1.9f, 1.25f, 1.7f)), bench.transform.TransformPoint(new Vector3(1.08f, 0.85f, 0.75f)))),
                 ("wall_walkway", () => (wallStairs.transform.position - fwd * 1.6f - right * 1.5f + Vector3.up * 5.4f, gate.transform.position + Vector3.up * 3.8f)),
+                // The wall line from a player's eye height, far off (the far meshes)
+                ("wall_far_60", () => (Ground(wallAt + fwd * 60f + right * 2f) + Vector3.up * 1.7f, wallAt + right * 2f + Vector3.up * 3f)),
+                ("wall_far_100", () => (Ground(wallAt + fwd * 100f + right * 2f) + Vector3.up * 1.7f, wallAt + right * 2f + Vector3.up * 3f)),
+                ("wall_far_150", () => (Ground(wallAt + fwd * 150f + right * 2f) + Vector3.up * 1.7f, wallAt + right * 2f + Vector3.up * 3f)),
+                // The scene's own fortress wall by the base, far off from either side
+                ("fortress_far_100", () => FarOff(fortress, 1f, 100f)),
+                ("fortress_far_150", () => FarOff(fortress, 1f, 150f)),
+                ("fortress_back_100", () => FarOff(fortress, -1f, 100f)),
+                ("fortress_back_150", () => FarOff(fortress, -1f, 150f)),
             };
+            (Vector3, Vector3) FarOff(GameObject g, float side, float dist)
+            {
+                Bounds b = B(g);
+                Vector3 c = b.center;
+                Vector3 d = g.transform.forward * side;
+                d.y = 0f;
+                return (Ground(c + d.normalized * dist) + Vector3.up * 1.7f, c);
+            }
+            if (fortress != null) Debug.Log($"[ObjectCapture] fortress {fortress.transform.position} bounds {B(fortress).size}: " + string.Join("; ", System.Linq.Enumerable.Select(fortress.GetComponentsInChildren<Renderer>(true), r => $"{r.name} on={r.enabled} mesh={(r.GetComponent<MeshFilter>()?.sharedMesh != null ? r.GetComponent<MeshFilter>().sharedMesh.name : "NULL")} mat={(r.sharedMaterial != null ? r.sharedMaterial.name + "/" + (r.sharedMaterial.mainTexture != null ? r.sharedMaterial.mainTexture.name : "notex") : "NULL")}")));
 
             // CAPTURE_FOCUS = house / chest / mine / workbench / wall / dummy / camp / tent / barricade / standard / clutter / ore / boulder / campfire: 14 views around that one object instead
             var focusObjects = new Dictionary<string, GameObject>

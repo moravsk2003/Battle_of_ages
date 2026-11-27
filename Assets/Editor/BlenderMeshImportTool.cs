@@ -170,14 +170,31 @@ namespace BattleOfAges.EditorTools
             }
             else
             {
+                // The meshes already in the asset keep their sub-assets (file ids), the new data copied in: a scene that
+                // saved a spawned model (RebuildScenePropsTool) points at them, and new sub-assets left it with no mesh
+                var old = new Dictionary<string, Mesh>();
                 foreach (UnityEngine.Object sub in AssetDatabase.LoadAllAssetRepresentationsAtPath(outPath))
-                    if (sub is Mesh) AssetDatabase.RemoveObjectFromAsset(sub);
+                    if (sub is Mesh m && !old.ContainsKey(m.name)) old[m.name] = m;
+                    else if (sub is Mesh) AssetDatabase.RemoveObjectFromAsset(sub);
                 EditorUtility.CopySerialized(model, existing);
                 existing.name = Path.GetFileNameWithoutExtension(outPath);
+                Mesh Keep(Mesh fresh)
+                {
+                    if (fresh == null || !old.TryGetValue(fresh.name, out Mesh kept)) return fresh;
+                    old.Remove(fresh.name);
+                    string name = fresh.name;
+                    EditorUtility.CopySerialized(fresh, kept);
+                    kept.name = name;
+                    UnityEngine.Object.DestroyImmediate(fresh);
+                    return kept;
+                }
+                foreach (ImportedModel.Part p in existing.Parts) p.Mesh = Keep(p.Mesh);
+                existing.Far = Keep(existing.Far);
+                foreach (Mesh gone in old.Values) AssetDatabase.RemoveObjectFromAsset(gone);
             }
             foreach (ImportedModel.Part p in target.Parts)
-                if (p.Mesh != null) AssetDatabase.AddObjectToAsset(p.Mesh, target);
-            if (target.Far != null) AssetDatabase.AddObjectToAsset(target.Far, target);
+                if (p.Mesh != null && !AssetDatabase.IsSubAsset(p.Mesh)) AssetDatabase.AddObjectToAsset(p.Mesh, target);
+            if (target.Far != null && !AssetDatabase.IsSubAsset(target.Far)) AssetDatabase.AddObjectToAsset(target.Far, target);
             EditorUtility.SetDirty(target);
             if (existing != null) UnityEngine.Object.DestroyImmediate(model);
             report.Add($"  -> {outPath}");

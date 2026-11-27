@@ -90,22 +90,53 @@ namespace BattleOfAges.AI
             int kings = Mathf.RoundToInt(sites.Count * kingShare);
             var rng = new System.Random(WorldSettings.Seed ^ 0x4B49);
             int empire = CentralEmpire.Active ? -1 : EmpireSite(sites);
+            int demon = DemonMode.Active ? -1 : DemonSite(sites, empire, kings);
             for (int i = 0; i < sites.Count; i++)
             {
-                bool free = i >= kings && i != empire;
-                string name = NpcKingdom.CampaignNames[i % NpcKingdom.CampaignNames.Length];
-                KingdomState state = NewState(sites[i], i == empire ? "Центральна імперія" : free ? "Ватага: " + name : name, free, RTS.UnitSpatialGrid.TeamKingdomFirst + i, rng);
+                bool isDemon = i == demon;
+                bool free = isDemon || (i >= kings && i != empire);
+                bool multi = i != empire && !isDemon && rng.NextDouble() < GameBalance.NpcMulticlassChance;
+                HeroClass forced = isDemon ? HeroClass.Demon
+                    : multi ? HeroClassRules.Multiclasses[rng.Next(HeroClassRules.Multiclasses.Length)] : HeroClass.None;
+                float squadFactor = i == empire ? GameBalance.EmpireStartSquadFactor : multi ? GameBalance.MulticlassStartSquadFactor : 1f;
+                int minU = multi ? GameBalance.MulticlassStartPeopleMin : -1;
+                int maxU = multi ? GameBalance.MulticlassStartPeopleMax : -1;
+                string name = isDemon ? "Демон" : i == empire ? "Центральна імперія" : free ? "Ватага: " + NpcKingdom.CampaignNames[i % NpcKingdom.CampaignNames.Length] : NpcKingdom.CampaignNames[i % NpcKingdom.CampaignNames.Length];
+                KingdomState state = NewState(sites[i], name, free, RTS.UnitSpatialGrid.TeamKingdomFirst + i, rng,
+                                              squadFactor, forced, minU, maxU);
                 if (i == empire)
                 {
                     state.Empire = true;
                     state.Hall = 1;
                     state.HallHealth = GameBalance.TownHallHealth[1];
-                    foreach (UnitState u in state.Subjects) u.Rank = (int)UnitRank.Person;
+                }
+                else if (isDemon)
+                {
+                    state.Demon = true;
+                    state.Subjects.Clear();
+                    state.Wood = 0f;
+                    Diplomacy.SetWorldEnemy(state.Team, true);
                 }
                 far.Add(state);
             }
             Ensure();
             instance.Sync();
+        }
+
+        /// <summary>Site for the world's wandering NPC Demon: furthest from the player's start other than the Empire (preferring a free-hero slot).</summary>
+        private static int DemonSite(List<Vector3> sites, int empire, int kings)
+        {
+            int best = -1;
+            float bestSqr = -1f;
+            for (int pass = 0; pass < 2 && best < 0; pass++)
+                for (int i = 0; i < sites.Count; i++)
+                {
+                    if (i == empire) continue;
+                    if (pass == 0 && i < kings) continue; // prefer a free-hero slot first
+                    float d = sites[i].x * sites[i].x + sites[i].z * sites[i].z;
+                    if (d > bestSqr) { bestSqr = d; best = i; }
+                }
+            return best;
         }
 
         /// <summary>
@@ -124,17 +155,17 @@ namespace BattleOfAges.AI
             return best;
         }
 
-        /// <summary>A hero's start (§7.1): the hero, KingdomStartPeople people and KingdomStartWood wood on level ground, no hall.</summary>
-        public static KingdomState NewState(Vector3 site, string name, bool free, int team, System.Random rng)
+        /// <summary>A hero's start (§7.1): the hero, a mixed starting squad (squadFactor times as strong) and KingdomStartWood wood on level ground, no hall.</summary>
+        public static KingdomState NewState(Vector3 site, string name, bool free, int team, System.Random rng, float squadFactor = 1f, HeroClass forcedClass = HeroClass.None, int minUnits = -1, int maxUnits = -1)
         {
             BuildSite.FindLevel(site, 7f, GameBalance.KingdomSiteSearchRadius, GameBalance.KingdomSiteMaxRise, out site);
             var s = new KingdomState
             {
                 Name = name, Home = site, Hall = 0, Wood = GameBalance.KingdomStartWood, Free = free, Team = team, HasKing = true,
-                KingClass = rng.Next((int)HeroClass.Tank, (int)HeroClass.Dd + 1),
+                KingClass = forcedClass != HeroClass.None ? (int)forcedClass : rng.Next((int)HeroClass.Tank, (int)HeroClass.Dd + 1),
                 King = new UnitState { Rank = (int)UnitRank.General, Position = Around(site, rng) }
             };
-            foreach (UnitRank r in NpcKingdom.RandomStartSquad(rng)) s.Subjects.Add(new UnitState { Rank = (int)r, Position = Around(site, rng) });
+            foreach (UnitRank r in NpcKingdom.RandomStartSquad(rng, squadFactor, minUnits, maxUnits)) s.Subjects.Add(new UnitState { Rank = (int)r, Position = Around(site, rng) });
             return s.EnsureIds();
         }
 
@@ -174,6 +205,7 @@ namespace BattleOfAges.AI
             NpcKingdom.RemoveAll();
             far.Clear();
             far.AddRange(states);
+            foreach (KingdomState s in far) if (s != null && s.Demon && !s.Defeated) Diplomacy.SetWorldEnemy(s.Team, true);
             Ensure();
             instance.Sync();
         }

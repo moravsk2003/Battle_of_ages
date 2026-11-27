@@ -107,8 +107,9 @@ namespace BattleOfAges.UI
         }
 
         private ArtifactType[] Offered => OfferedArtifacts(NetSession.IsHost);
-        private HeroClass Class => LobbyHost.Classes[classIndex];
         private ArtifactType Artifact => Offered[Mathf.Clamp(artifactIndex, 0, Offered.Length - 1)];
+        private HeroClass[] ActiveClasses => LobbyHost.ClassesFor(true, Artifact);
+        private HeroClass Class => ActiveClasses[((classIndex % ActiveClasses.Length) + ActiveClasses.Length) % ActiveClasses.Length];
 
         private void Send()
         {
@@ -121,10 +122,10 @@ namespace BattleOfAges.UI
         /// <summary>The choices on screen from one's place in the lobby (the first time, or when the host did not take one).</summary>
         private void SyncFrom(LobbySeat me)
         {
-            int c = Array.IndexOf(LobbyHost.Classes, (HeroClass)me.Class);
-            classIndex = c >= 0 ? c : 0;
             int a = Array.IndexOf(Offered, (ArtifactType)me.Artifact);
             artifactIndex = a >= 0 ? a : 0;
+            int c = Array.IndexOf(ActiveClasses, (HeroClass)me.Class);
+            classIndex = c >= 0 ? c : 0;
             ready = me.Ready && !me.IsHost;
             synced = true;
         }
@@ -248,9 +249,15 @@ namespace BattleOfAges.UI
             heroNote.textWrappingMode = TextWrappingModes.Normal;
 
             choicePane = UiTheme.Rect(Panel, "Choice", new Vector2(0.5f, 1f), Vector2.zero, new Vector2(1f, 1f));
-            classValue = Cycler(choicePane, -222f, "Клас", d => { Step(ref classIndex, LobbyHost.Classes.Length, d); });
+            classValue = Cycler(choicePane, -222f, "Клас", d => { Step(ref classIndex, ActiveClasses.Length, d); });
+            classValue.enableAutoSizing = true; classValue.fontSizeMin = 12; classValue.fontSizeMax = 17;
             classDescription = Description(choicePane, -248f);
-            artifactValue = Cycler(choicePane, -380f, "Артефакт", d => { Step(ref artifactIndex, Offered.Length, d); });
+            artifactValue = Cycler(choicePane, -380f, "Артефакт", d =>
+            {
+                HeroClass[] prev = ActiveClasses;
+                Step(ref artifactIndex, Offered.Length, d);
+                if (ActiveClasses != prev) classIndex = 0;
+            });
             artifactDescription = Description(choicePane, -406f);
 
             status = UiTheme.Label(UiTheme.Rect(Panel, "Status", new Vector2(0.5f, 0f), new Vector2(0f, 92f), new Vector2(1100f, 28f)), "Text", "", 17, TextAnchor.MiddleCenter, UiTheme.Bad);

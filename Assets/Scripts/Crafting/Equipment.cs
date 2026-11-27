@@ -233,9 +233,12 @@ namespace BattleOfAges.Crafting
                 combat.Strength = EffectiveStrength; // the characteristic; damage = strength x weapon
                 combat.SpeedStrength = Modifier != null ? Modifier.SpeedStrength(EffectiveStrength) : EffectiveStrength;
                 combat.SpeedHealth = Modifier != null ? Modifier.SpeedHealth(baseHealth) : baseHealth; // the body's, not the armour's
-                bool caster = Modifier != null && Modifier.CastsWithStaff;
-                combat.FiresBolts = caster && HasStaff;
-                combat.NeedsStaff = caster && !HasStaff;
+                bool mustStaff = Modifier != null && Modifier.CastsWithStaff;
+                bool canCastStaff = Modifier != null && Modifier.BoltCount > 0;
+                combat.BoltCount = canCastStaff && HasStaff ? Modifier.BoltCount : 0;
+                combat.FiresBolts = combat.BoltCount > 0;
+                combat.NeedsStaff = mustStaff && !HasStaff;
+                combat.MeleeTimingOnBow = HasBow && Modifier != null && Modifier.UsesMeleeTimingOnBow;
                 combat.InitializeCombatStats(Damage, Cooldown, Range);
                 combat.RecalculateSpeed();
             }
@@ -300,8 +303,9 @@ namespace BattleOfAges.Crafting
         public static void GiveClassWeapon(Equipment gear, Combat.HeroClass cls)
         {
             if (gear == null) return;
-            if (cls == Combat.HeroClass.Archer && !gear.HasBow) gear.Equip(I(ItemType.Bow, Mathf.Max(1, gear.LevelOf(ItemType.Sword))));
-            else if (cls == Combat.HeroClass.Mage && !gear.HasStaff) gear.Equip(I(ItemType.Staff, Mathf.Max(1, gear.LevelOf(ItemType.Sword))));
+            int lvl = Mathf.Max(1, gear[EquipSlot.Weapon].IsEmpty ? 1 : gear[EquipSlot.Weapon].Level);
+            if (Combat.HeroClassRules.UsesBow(cls) && !gear.HasBow) gear.Equip(I(ItemType.Bow, lvl));
+            else if (Combat.HeroClassRules.UsesStaff(cls) && !gear.HasStaff) gear.Equip(I(ItemType.Staff, lvl));
         }
 
         public static Item[] For(HumanoidModelBuilder.HumanType type)

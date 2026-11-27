@@ -34,15 +34,20 @@ namespace BattleOfAges.PlayModeTests
         public const float SideDistance = 30f, Spacing = 2f;
         /// <summary>0: no gear (units bare, heroes a weapon I); 1 and up: everyone wears a weapon and armour of this level.</summary>
         public int GearLevel;
+        /// <summary>Optional separate gear level for heroes (0: uses GearLevel).</summary>
+        public int HeroGearLevel;
+        /// <summary>When true and hero gear level > 0, heroes wear a full kit (helmet, chest, gloves, boots, and shield where allowed).</summary>
+        public bool EquipFullHeroKit;
         private readonly List<Unit> units = new List<Unit>();
         private readonly List<GameObject> spawned = new List<GameObject>();
         private readonly List<int> gridIds = new List<int>();
 
-        /// <summary>The class's weapon: the archer a bow, the mage a staff, others a sword.</summary>
-        private static ItemType WeaponOf(HeroClass cls) => cls == HeroClass.Archer ? ItemType.Bow : cls == HeroClass.Mage ? ItemType.Staff : ItemType.Sword;
+        /// <summary>The class's weapon: bow-archers a bow, mages a staff, others a sword.</summary>
+        private static ItemType WeaponOf(HeroClass cls) => HeroClassRules.UsesBow(cls) ? ItemType.Bow : HeroClassRules.UsesStaff(cls) ? ItemType.Staff : ItemType.Sword;
 
         /// <summary>Real units of a rank; a hero gets its class and a weapon (the archer a bow, the mage a staff, others a sword I).</summary>
-        public Unit Add(int side, UnitRank rank, bool hero = false, HeroClass cls = HeroClass.None, bool kite = false, bool weapon = false, int level = 1)
+        public Unit Add(int side, UnitRank rank, bool hero = false, HeroClass cls = HeroClass.None, bool kite = false, bool weapon = false, int level = 1,
+                        ArtifactType? artifact = null, ItemType? weaponOverride = null)
         {
             int index = units.FindAll(u => u.Side == side).Count;
             var go = new GameObject(side == 0 ? "SideA" : "SideB", typeof(HealthComponent), typeof(CombatUnit));
@@ -56,14 +61,25 @@ namespace BattleOfAges.PlayModeTests
                 HeroProgress progress = go.AddComponent<HeroProgress>();
                 if (cls != HeroClass.None) progress.ChooseClass(cls);
                 go.AddComponent<HeroSkills>();
+                if (artifact.HasValue) go.AddComponent<HeroArtifacts>().Add(artifact.Value);
             }
-            if (GearLevel > 0)
+            ItemType wep = weaponOverride ?? WeaponOf(cls);
+            int gl = hero && HeroGearLevel > 0 ? HeroGearLevel : GearLevel;
+            if (gl > 0)
             {
-                gear.Equip(new Item(WeaponOf(cls), GearLevel));
-                gear.Equip(new Item(ItemType.Armor, GearLevel));
+                gear.Equip(new Item(wep, gl));
+                gear.Equip(new Item(ItemType.Armor, gl));
+                if (hero && EquipFullHeroKit)
+                {
+                    gear.Equip(new Item(ItemType.Helmet, gl));
+                    gear.Equip(new Item(ItemType.Gloves, gl));
+                    gear.Equip(new Item(ItemType.Boots, gl));
+                    gear.Equip(new Item(ItemType.Shield, gl));
+                }
             }
-            else if (weapon || hero) gear.Equip(new Item(WeaponOf(cls), 1));
+            else if (weapon || hero) gear.Equip(new Item(wep, 1));
             if (hero && level > 1) Develop(go, cls, level);
+            if (hero && artifact.HasValue) go.GetComponent<HeroArtifacts>()?.ApplyEffects();
             HealthComponent hp = go.GetComponent<HealthComponent>();
             hp.InitializeHealth(hp.MaxHealth);
             spawned.Add(go);

@@ -1,6 +1,35 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!43 &-2593056855038803516
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
+  m_Name: RaiderTent
+  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
+  Category: Props
+  Parts:
+  - Name: RaiderTent_Body
+    Parent: 
+    Position: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0, w: 1}
+    Mesh: {fileID: 5146115665617429613}
+  Sockets: []
+  Far: {fileID: 176289044835945620}
+  NearTriangles: 1784
+  FarTriangles: 294
+  Bounds:
+    m_Center: {x: -0.0021084547, y: 1.0849999, z: 0}
+    m_Extent: {x: 1.8466117, y: 1.185, z: 2.8375034}
+  BaseMap: {fileID: 2800000, guid: 58b42e83f7d713740a2036138bcb580d, type: 3}
+  NormalMap: {fileID: 2800000, guid: 6ff9389ac0439714ca2178af8b74c940, type: 3}
+  OrmMap: {fileID: 2800000, guid: 25f384dce9a9aef4791aac3c870f93ef, type: 3}
+--- !u!43 &176289044835945620
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -178,36 +207,7 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
---- !u!114 &11400000
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
-  m_Name: RaiderTent
-  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
-  Category: Props
-  Parts:
-  - Name: RaiderTent_Body
-    Parent: 
-    Position: {x: 0, y: 0, z: 0}
-    Rotation: {x: 0, y: 0, z: 0, w: 1}
-    Mesh: {fileID: 3945363717077724885}
-  Sockets: []
-  Far: {fileID: -2593056855038803516}
-  NearTriangles: 1784
-  FarTriangles: 294
-  Bounds:
-    m_Center: {x: -0.0021084547, y: 1.0849999, z: 0}
-    m_Extent: {x: 1.8466117, y: 1.185, z: 2.8375034}
-  BaseMap: {fileID: 2800000, guid: 58b42e83f7d713740a2036138bcb580d, type: 3}
-  NormalMap: {fileID: 2800000, guid: 6ff9389ac0439714ca2178af8b74c940, type: 3}
-  OrmMap: {fileID: 2800000, guid: 25f384dce9a9aef4791aac3c870f93ef, type: 3}
---- !u!43 &3945363717077724885
+--- !u!43 &5146115665617429613
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

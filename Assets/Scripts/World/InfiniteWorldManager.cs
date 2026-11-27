@@ -72,6 +72,7 @@ namespace BattleOfAges.World
         private void Start()
         {
             steppeTerrainRef = GameObject.Find("SteppeTerrain");
+            if (steppeTerrainRef != null && steppeTerrainRef.TryGetComponent(out MeshRenderer baseGround)) GroundTextures.Apply(baseGround.sharedMaterial); // (the scene's own material)
             FindViewerTarget();
             if (viewerTarget != null) currentViewerChunk = GetChunkCoordFromWorldPos(viewerTarget.position); // not the (99999, 99999) placeholder
             UpdateChunksAroundViewer();
@@ -346,6 +347,7 @@ namespace BattleOfAges.World
             snowMat.SetColor("_GrassLight", new Color(0.98f, 0.99f, 1.00f));
             snowMat.SetColor("_DirtColor", new Color(0.35f, 0.24f, 0.14f));
             snowMat.SetColor("_RockColor", new Color(0.45f, 0.43f, 0.40f));
+            foreach (Material m in new[] { steppeMat, forestMat, desertMat, snowMat }) GroundTextures.Apply(m); // baked trampled soil
         }
 
         public BiomeType GetBiomeAtWorldPos(Vector3 worldPos) =>

@@ -69,8 +69,17 @@ namespace BattleOfAges.Combat
         public static float MaxDamageReduction = 0.9f;
         /// <summary>Central Empire: gear levels of the hero, warriors and up, people.</summary>
         public static int EmpireHeroGear = 5, EmpireSoldierGear = 4, EmpirePersonGear = 3;
+        /// <summary>Central Empire: its starting squad is picked for this many times KingdomStartSquadStrength (the author's word 2026-11-27: ×1.5 ≈ 63), up to as many times more units.</summary>
+        public static float EmpireStartSquadFactor = 1.5f;
         /// <summary>A new world epoch also begins once the Central Empire has destroyed this share of the world's kingdoms (§9.1.1).</summary>
         public static float EmpireConquestShare = 0.2f;
+        /// <summary>Multiclass (§9.1.1): starting squad strength factor (−15%) and unit count range (3..5 instead of 4..6).</summary>
+        public static float MulticlassStartSquadFactor = 0.85f;
+        public static int MulticlassStartPeopleMin = 3, MulticlassStartPeopleMax = 5;
+        /// <summary>Share of non-empire NPC heroes that start with the Multiclass artifact (and its weaker starting squad).</summary>
+        public static float NpcMulticlassChance = 0.15f;
+        /// <summary>Demon world-changing artifact (§9.1.1): base HP and strength of a Demon hero (no country, global war).</summary>
+        public static int DemonBaseHealth = 1000, DemonBaseStrength = 100;
 
         // ------------------------------------------------------------------ hero death (§7.2)
 
@@ -81,13 +90,16 @@ namespace BattleOfAges.Combat
 
         // ------------------------------------------------------------------ hero classes (§8.1)
 
-        public static float TankHealthBonus = 0.2f, ArcherHealthPenalty = 0.2f;
+        public static float TankHealthBonus = 0.4f, ArcherHealthPenalty = 0.2f; // Tank: +40% HP (700 HP for hero general)
         public static int TankIgnoreEveryNthHit = 10;
         /// <summary>Archer and mage shoot as far as they run in this many seconds, but never less than MinClassRange.</summary>
         public static float ClassRangeRunSeconds = 3f, MinClassRange = 12f;
         /// <summary>The mage's attack: this many homing bolts, each this share of the damage, through armour.</summary>
         public static int MageBolts = 5;
         public static float MageBoltShare = 0.2f;
+        /// <summary>Archer + Mage multiclass: fires this many homing bolts per volley (at MageBoltShare each = 200% damage) with twice the attack cooldown.</summary>
+        public static int ArcherMageBolts = 10;
+        public static float ArcherMageCooldownFactor = 2f;
         /// <summary>
         /// The mage runs like this share of its rank's strength and of its HP; strength points add only to its spells. Its
         /// attack (the bolts) needs a staff in hand; without one it has only its skills.
@@ -148,8 +160,12 @@ namespace BattleOfAges.Combat
         /// <summary>Archers among the enemies: every this many of a camp's bandits or goblins, and of a kingdom's warriors, has a bow.</summary>
         public static int CampArcherEvery = 4, KingdomArcherEvery = 3;
         public static float RangedRootSeconds = 0.5f;
-        /// <summary>The pull of a battle (BattleFront): 5% faster towards the enemy, slower away, checked this often within this radius.</summary>
-        public static float BattlePull = 0.05f, BattleFrontSeconds = 10f, BattleRadius = 30f;
+        /// <summary>The pull of a battle (BattleFront): 7% faster towards the enemy, slower away, checked this often within this radius.</summary>
+        public static float BattlePull = 0.07f, BattleFrontSeconds = 10f, BattleRadius = 30f;
+        /// <summary>A melee hit briefly slows its target (anti-kite, O(1) — one timestamp on CombatUnit).</summary>
+        public static float MeleeHitSlowShare = 0.06f, MeleeHitSlowSeconds = 1.5f;
+        /// <summary>Kite fatigue (anti-kite, O(1) lazy decay on CombatUnit): each ranged shot/spell adds a gentle run-speed slow up to KiteFatigueMax.</summary>
+        public static float KiteFatiguePerShot = 0.02f, KiteFatigueMax = 0.12f, KiteFatigueDecayPerSecond = 0.004f;
         /// <summary>A hit enemy goes after its attacker for this long, past its usual leash.</summary>
         public static float ProvokedSeconds = 15f;
         /// <summary>

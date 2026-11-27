@@ -17,6 +17,8 @@ namespace BattleOfAges.UI
     public sealed class Advisor : MonoBehaviour
     {
         private const string HiddenKey = "Settings_AdvisorHidden";
+        private const float PanelWidth = 400f, MarginX = 16f, TextWidth = PanelWidth - MarginX * 2f;
+        private const float TitleTop = 36f, TitleGap = 6f, BottomPad = 16f, MinHeight = 136f;
 
         public static bool Hidden
         {
@@ -25,8 +27,9 @@ namespace BattleOfAges.UI
         }
 
         private static Advisor instance;
-        private RectTransform panel;
+        private RectTransform panel, titleRect, hintRect;
         private TMP_Text title, hint, count;
+        private string shownTitle, shownHint;
         private float timer;
 
         private static string K(KeyAction a) => TipText.Key(HudTips.Key(a));
@@ -135,18 +138,22 @@ namespace BattleOfAges.UI
         {
             // The component lives on a full-screen holder so it keeps running while the panel is hidden
             root.anchorMin = Vector2.zero; root.anchorMax = Vector2.one; root.offsetMin = root.offsetMax = Vector2.zero;
-            panel = UiTheme.Rect(root, "Panel", new Vector2(1f, 1f), new Vector2(-18f, -250f), new Vector2(380f, 166f));
+            panel = UiTheme.Rect(root, "Panel", new Vector2(1f, 1f), new Vector2(-18f, -250f), new Vector2(PanelWidth, MinHeight));
             UiTheme.PanelImage(panel);
-            RectTransform head = UiTheme.Rect(panel, "Head", new Vector2(0f, 1f), new Vector2(16f, -8f), new Vector2(250f, 24f));
-            UiTheme.Label(head, "Text", "Порада", 15, TextAnchor.MiddleLeft, UiTheme.InkDim, FontStyle.Bold);
+            RectTransform head = UiTheme.Rect(panel, "Head", new Vector2(0f, 1f), new Vector2(MarginX, -8f), new Vector2(240f, 24f));
+            UiTheme.Label(head, "Text", "Порада", 16, TextAnchor.MiddleLeft, UiTheme.InkDim, FontStyle.Bold);
             RectTransform cnt = UiTheme.Rect(panel, "Count", new Vector2(1f, 1f), new Vector2(-46f, -8f), new Vector2(80f, 24f));
-            count = UiTheme.Label(cnt, "Text", "", 15, TextAnchor.MiddleRight, UiTheme.InkDim);
-            RectTransform t = UiTheme.Rect(panel, "Goal", new Vector2(0f, 1f), new Vector2(16f, -32f), new Vector2(350f, 28f));
-            title = UiTheme.Label(t, "Text", "", 20, TextAnchor.MiddleLeft, UiTheme.Gold, FontStyle.Bold);
-            RectTransform h = UiTheme.Rect(panel, "How", new Vector2(0f, 1f), new Vector2(16f, -62f), new Vector2(350f, 96f));
-            hint = UiTheme.Label(h, "Text", "", 15, TextAnchor.UpperLeft, UiTheme.Ink);
+            count = UiTheme.Label(cnt, "Text", "", 16, TextAnchor.MiddleRight, UiTheme.InkDim);
+            LocText.Detach(count);
+            titleRect = UiTheme.Rect(panel, "Goal", new Vector2(0f, 1f), new Vector2(MarginX, -TitleTop), new Vector2(TextWidth, 30f));
+            title = UiTheme.Label(titleRect, "Text", "", 22, TextAnchor.UpperLeft, UiTheme.Gold, FontStyle.Bold);
+            title.textWrappingMode = TextWrappingModes.Normal;
+            LocText.Detach(title);
+            hintRect = UiTheme.Rect(panel, "How", new Vector2(0f, 1f), new Vector2(MarginX, -(TitleTop + 30f + TitleGap)), new Vector2(TextWidth, 96f));
+            hint = UiTheme.Label(hintRect, "Text", "", 18, TextAnchor.UpperLeft, UiTheme.Ink);
             hint.textWrappingMode = TextWrappingModes.Normal;
             hint.richText = true;
+            LocText.Detach(hint);
             Button close = UiTheme.TextButton(panel, "Close", "×", new Vector2(1f, 1f), new Vector2(-6f, -6f), new Vector2(30f, 28f), () => Hidden = true, 20);
             Tooltip.Set(close.gameObject, "Сховати поради" + "\n" + TipText.Dim("Повернути — у налаштуваннях"));
             Refresh();
@@ -177,8 +184,26 @@ namespace BattleOfAges.UI
             // (not in the first seconds: a scene or a save fills in and several goals tick at once)
             if (shownIndex >= 0 && i > shownIndex && Time.unscaledTime - bornAt > 4f) { StrategyHud.Notify("Ціль виконано!"); UiSound.Play(UiSound.Kind.Success); }
             shownIndex = i;
-            title.text = Goals[i].goal;
-            hint.text = Goals[i].how();
+            string goal = Goals[i].goal, how = Goals[i].how();
+            if (goal == shownTitle && how == shownHint) return;
+            shownTitle = goal;
+            shownHint = how;
+            title.text = goal;
+            hint.text = how;
+            FitHeight();
+        }
+
+        /// <summary>Grows or shrinks the panel to hold the title and the hint with a clear rim around both.</summary>
+        private void FitHeight()
+        {
+            float titleH = Mathf.Max(28f, Mathf.Ceil(title.GetPreferredValues(shownTitle, TextWidth, 2000f).y));
+            titleRect.anchoredPosition = new Vector2(MarginX, -TitleTop);
+            titleRect.sizeDelta = new Vector2(TextWidth, titleH);
+            float hintTop = TitleTop + titleH + TitleGap;
+            float hintH = Mathf.Ceil(hint.GetPreferredValues(shownHint, TextWidth, 2000f).y) + 2f;
+            hintRect.anchoredPosition = new Vector2(MarginX, -hintTop);
+            hintRect.sizeDelta = new Vector2(TextWidth, hintH);
+            panel.sizeDelta = new Vector2(PanelWidth, Mathf.Max(MinHeight, hintTop + hintH + BottomPad));
         }
     }
 }

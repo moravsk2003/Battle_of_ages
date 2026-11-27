@@ -122,9 +122,11 @@ namespace BattleOfAges.Player
                 PerformPlayerAttack();
             }
 
-            // The class's active skills: the first on Q, the second on R (fire fan / meteor, dash / critical hit, heal)
+            // The class's active skills: Q, R (and 3, 4 for multiclass)
             if (KeybindsManager.GetKeyDown(KeyAction.Ability)) UseSkill(0);
             if (KeybindsManager.GetKeyDown(KeyAction.Ability2)) UseSkill(1);
+            if (KeybindsManager.GetKeyDown(KeyAction.Ability3)) UseSkill(2);
+            if (KeybindsManager.GetKeyDown(KeyAction.Ability4)) UseSkill(3);
             // The one-shot artifacts on their own keys (1, 2)
             if (KeybindsManager.GetKeyDown(KeyAction.UseFullHeal)) UseArtifact(ArtifactType.FullHeal);
             if (KeybindsManager.GetKeyDown(KeyAction.UseLightning)) UseArtifact(ArtifactType.Lightning);

@@ -88,7 +88,7 @@ namespace BattleOfAges.AI
         {
             ehp = Mathf.Max(0f, currentHealth);
             if (ignoreEveryNthHit > 1) ehp *= ignoreEveryNthHit / (ignoreEveryNthHit - 1f);
-            if (cls == HeroClass.Tank)
+            if (HeroClassRules.Has(cls, HeroClass.Tank))
             {
                 ehp *= GameBalance.PowerTankHealthFactor;
                 if (healShare > 0f) ehp += maxHealth * healShare;
@@ -110,21 +110,21 @@ namespace BattleOfAges.AI
                 }
             }
             if (piercesArmour) edps *= GameBalance.PowerPiercingDpsFactor;
-            switch (cls)
+            if (HeroClassRules.HasSkillBranch(cls, HeroClass.Dd))
             {
-                case HeroClass.Dd:
-                    edps *= GameBalance.PowerDdDpsFactor;
-                    if (dashLevel > 0) edps *= 1f + 0.03f * dashLevel;
-                    if (crit) edps *= 1.05f;
-                    break;
-                case HeroClass.Mage:
-                    if (fireFan) edps *= 1f + GameBalance.PowerMageFanBonus;
-                    if (meteor) edps *= 1f + GameBalance.PowerMageMeteorBonus;
-                    break;
-                case HeroClass.Archer:
-                    if (longShot) edps *= 1.05f;
-                    if (pierceArrow) edps *= 1.08f;
-                    break;
+                if (!ranged && HeroClassRules.Has(cls, HeroClass.Dd)) edps *= GameBalance.PowerDdDpsFactor;
+                if (dashLevel > 0) edps *= 1f + 0.03f * dashLevel;
+                if (crit) edps *= 1.05f;
+            }
+            if (HeroClassRules.Has(cls, HeroClass.Mage))
+            {
+                if (fireFan) edps *= 1f + GameBalance.PowerMageFanBonus;
+                if (meteor) edps *= 1f + GameBalance.PowerMageMeteorBonus;
+            }
+            if (HeroClassRules.Has(cls, HeroClass.Archer))
+            {
+                if (longShot) edps *= 1.05f;
+                if (pierceArrow) edps *= 1.08f;
             }
         }
 
@@ -154,31 +154,37 @@ namespace BattleOfAges.AI
             if (grown > 0 && cls != HeroClass.None)
             {
                 // HeroProgress.ApplyStats + HeroAutoPilot.SpendPoints growth on top of level-1 General hero stats
-                float baseHp0 = UnitRanks.Health(UnitRank.General, hero: true);
-                float baseStr0 = UnitRanks.Strength(UnitRank.General, hero: true);
-                float addHp = grown * GameBalance.HeroHealthPerLevel + (cls == HeroClass.Tank ? grown * GameBalance.HealthPerPoint : 0);
-                float addStr = grown * GameBalance.HeroStrengthPerLevel + (cls != HeroClass.Tank ? grown * GameBalance.StrengthPerPoint : 0);
+                float baseHp0 = cls == HeroClass.Demon ? GameBalance.DemonBaseHealth : UnitRanks.Health(UnitRank.General, hero: true);
+                float baseStr0 = cls == HeroClass.Demon ? GameBalance.DemonBaseStrength : UnitRanks.Strength(UnitRank.General, hero: true);
+                bool pureTank = cls == HeroClass.Tank;
+                bool tankHybrid = HeroClassRules.IsMulticlass(cls) && HeroClassRules.Has(cls, HeroClass.Tank);
+                int hpPts = pureTank ? grown : tankHybrid ? grown / 2 : 0;
+                int strPts = grown - hpPts;
+                float addHp = grown * GameBalance.HeroHealthPerLevel + hpPts * GameBalance.HealthPerPoint;
+                float addStr = grown * GameBalance.HeroStrengthPerLevel + strPts * GameBalance.StrengthPerPoint;
                 hp *= (baseHp0 + addHp) / Mathf.Max(1f, baseHp0);
                 dps *= (baseStr0 + addStr) / Mathf.Max(1f, baseStr0);
-                switch (cls)
+                int sp = grown;
+                if (HeroClassRules.Has(cls, HeroClass.Mage) && sp > 0)
                 {
-                    case HeroClass.Tank:
-                        int hl = Mathf.Clamp(grown - 2, 0, GameBalance.HealMaxLevel);
-                        if (hl > 0) healShare = GameBalance.HealFirst + GameBalance.HealStep * (hl - 1);
-                        break;
-                    case HeroClass.Archer:
-                        longShot = grown >= GameBalance.LongShotCost;
-                        pierceArrow = grown >= GameBalance.LongShotCost + 1;
-                        if (longShot) range *= 1f + GameBalance.LongShotRangeBonus;
-                        break;
-                    case HeroClass.Mage:
-                        fireFan = grown >= 1;
-                        meteor = grown >= 2;
-                        break;
-                    case HeroClass.Dd:
-                        dashLevel = Mathf.Min(grown, GameBalance.DashMaxLevel);
-                        crit = grown > GameBalance.DashMaxLevel;
-                        break;
+                    if (sp >= 1) { fireFan = true; sp--; }
+                    if (sp >= 1) { meteor = true; sp--; }
+                }
+                if (HeroClassRules.Has(cls, HeroClass.Archer) && sp >= GameBalance.LongShotCost)
+                {
+                    longShot = true; sp -= GameBalance.LongShotCost;
+                    range *= 1f + GameBalance.LongShotRangeBonus;
+                    if (sp >= 1) { pierceArrow = true; sp--; }
+                }
+                if (HeroClassRules.HasSkillBranch(cls, HeroClass.Dd) && sp > 0)
+                {
+                    dashLevel = Mathf.Min(sp, GameBalance.DashMaxLevel); sp -= dashLevel;
+                    if (sp >= 1) { crit = true; sp--; }
+                }
+                if (HeroClassRules.Has(cls, HeroClass.Tank) && sp >= 3)
+                {
+                    int hl = Mathf.Clamp(sp - 2, 0, GameBalance.HealMaxLevel);
+                    if (hl > 0) healShare = GameBalance.HealFirst + GameBalance.HealStep * (hl - 1);
                 }
             }
             EvaluateForPower(hp * healthShare, hp, Reduction, Tank ? GameBalance.TankIgnoreEveryNthHit : 0,
@@ -243,15 +249,17 @@ namespace BattleOfAges.AI
             var cls = g.IsHero ? (HeroClass)g.HeroClass : HeroClass.None;
             Item[] kit = Kit(g.IsHero && rank == UnitRank.Person ? UnitRank.Warrior : rank, g.Gear);
             if (g.Archers) kit = ArcherKit(kit);
-            if (cls == HeroClass.Archer || cls == HeroClass.Mage)
+            if (HeroClassRules.UsesBow(cls) || HeroClassRules.UsesStaff(cls))
             {
                 // NpcKingdom.Crown: a bow or a staff of the sword's level in the sword's place
                 int level = Mathf.Max(1, kit[(int)EquipSlot.Weapon].IsEmpty ? 1 : kit[(int)EquipSlot.Weapon].Level);
-                kit[(int)EquipSlot.Weapon] = new Item(cls == HeroClass.Archer ? ItemType.Bow : ItemType.Staff, level);
+                kit[(int)EquipSlot.Weapon] = new Item(HeroClassRules.UsesBow(cls) ? ItemType.Bow : ItemType.Staff, level);
             }
             if (HeroClassRules.ForbidsShield(cls)) kit[(int)EquipSlot.Shield] = Item.None;
             bool bow = !kit[(int)EquipSlot.Weapon].IsEmpty && kit[(int)EquipSlot.Weapon].Type == ItemType.Bow;
-            float health = UnitRanks.Health(rank, g.IsHero), strength = UnitRanks.Strength(rank, g.IsHero), damage = 1f, cooldown = GameBalance.UnitBaseCooldown, reduction = 0f, healthBonus = 0f;
+            float health = cls == HeroClass.Demon ? GameBalance.DemonBaseHealth : UnitRanks.Health(rank, g.IsHero);
+            float strength = cls == HeroClass.Demon ? GameBalance.DemonBaseStrength : UnitRanks.Strength(rank, g.IsHero);
+            float damage = 1f, cooldown = GameBalance.UnitBaseCooldown, reduction = 0f, healthBonus = 0f;
             foreach (Item it in kit)
             {
                 damage = Mathf.Max(damage, ItemStatCalculator.WeaponDamageMultiplier(it));
@@ -262,16 +270,19 @@ namespace BattleOfAges.AI
             health = Mathf.Round(health * (1f + healthBonus) * HeroClassRules.HealthFactor(cls));
             strength *= HeroClassRules.StrengthFactor(cls, bow);
             cooldown *= HeroClassRules.CooldownFactor(cls, bow);
-            bool ranged = bow || cls == HeroClass.Mage;
+            bool usesStaff = HeroClassRules.UsesStaff(cls);
+            bool ranged = bow || usesStaff;
             float range = 3f;
             if (g.IsHero && HeroClassRules.IsRanged(cls, bow))
             {
-                float speedStr = cls == HeroClass.Mage ? UnitRanks.Strength(rank, true) * GameBalance.MageBodyStrengthShare : strength;
-                float speedHp = cls == HeroClass.Mage ? UnitRanks.Health(rank, true) * GameBalance.MageBodyStrengthShare : UnitRanks.Health(rank, true);
+                float speedStr = usesStaff ? UnitRanks.Strength(rank, true) * GameBalance.MageBodyStrengthShare : strength;
+                float speedHp = usesStaff ? UnitRanks.Health(rank, true) * GameBalance.MageBodyStrengthShare : UnitRanks.Health(rank, true);
                 range = HeroClassRules.Range(CharacterSpeed.Of(CharacterSpeed.HeroModifier, speedStr, speedHp));
             }
             else if (bow) range = ItemStatCalculator.BOW_RANGE;
-            return new UnitStats(health, Mathf.Max(1f, Mathf.Round(strength * damage)), cooldown, Mathf.Min(reduction, ItemStatCalculator.MAX_DAMAGE_REDUCTION), range, ranged, cls == HeroClass.Mage, cls == HeroClass.Tank);
+            // Archer+Mage fires 10 bolts at 20% = 200% damage per volley (and cooldown ×2)
+            float volleyFactor = usesStaff ? HeroClassRules.BoltCount(cls) * GameBalance.MageBoltShare : 1f;
+            return new UnitStats(health, Mathf.Max(1f, Mathf.Round(strength * damage * volleyFactor)), cooldown, Mathf.Min(reduction, ItemStatCalculator.MAX_DAMAGE_REDUCTION), range, ranged, usesStaff, HeroClassRules.Has(cls, HeroClass.Tank));
         }
     }
 

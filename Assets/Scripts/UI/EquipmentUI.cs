@@ -187,8 +187,8 @@ namespace BattleOfAges.UI
             {
                 if (t != null && t.TryGetComponent(out HeroProgress hp))
                 {
-                    if (hp.Class == HeroClass.Archer) return ItemType.Bow;
-                    if (hp.Class == HeroClass.Mage) return ItemType.Staff;
+                    if (HeroClassRules.UsesBow(hp.Class)) return ItemType.Bow;
+                    if (HeroClassRules.UsesStaff(hp.Class)) return ItemType.Staff;
                 }
                 return ItemType.Sword;
             }
@@ -198,7 +198,7 @@ namespace BattleOfAges.UI
 
         private void OnSlotClicked(EquipSlot slot)
         {
-            if (Target != null && Target.IsForbidden(slot)) { UiSound.Play(UiSound.Kind.Error); StrategyHud.Notify(Loc.Pick("Дуелянт не носить щита", "Duelist cannot wear a shield")); return; }
+            if (Target != null && Target.IsForbidden(slot)) { UiSound.Play(UiSound.Kind.Error); StrategyHud.Notify(Loc.Pick("Цей клас не носить щита", "This class cannot wear a shield")); return; }
             if (Target != null && Target.IsLocked(slot)) { UiSound.Play(UiSound.Kind.Error); StrategyHud.Notify(Loc.Pick("Артефакт не знімається", "Artifact cannot be unequipped")); return; }
             Net.CommandBus.Submit(new Net.EquipCommand { Units = new[] { Net.WorldEntity.IdOf(Target).Value }, TakeOff = true, Slot = slot });
             GameSound.Play2D(GameSound.Kind.EquipGear);
@@ -285,7 +285,7 @@ namespace BattleOfAges.UI
                     // The artifact sword or a piece of the artifact armour set holds the slot: shown as the artifact, it does not come off
                     v.icon.enabled = true;
                     v.icon.sprite = UiTheme.ItemSprite(ArtifactLook(s, t), 5);
-                    string weaponTag = t.TryGetComponent(out HeroProgress hp) && (hp.Class == HeroClass.Archer || hp.Class == HeroClass.Mage) ? "×3" : "×3,4";
+                    string weaponTag = t.TryGetComponent(out HeroProgress hp) && HeroClassRules.IsRangedClass(hp.Class) ? "×3" : "×3,4";
                     v.level.text = s == EquipSlot.Weapon ? weaponTag : s == EquipSlot.Chest ? "70%" : "";
                     v.level.color = ArtifactGold;
                     v.caption.text = Loc.Pick("артефакт", "artifact");

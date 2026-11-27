@@ -32,7 +32,10 @@ namespace BattleOfAges.InputSystem
         /// <summary>Held: in first person every unit in view gets its side's marker, rank and side written (UI.HudUnitMarkers).</summary>
         ShowMarkers,
         /// <summary>The diplomacy window (UI.DiplomacyUI, §22.12): stances, attitudes, declaring war or a weakening.</summary>
-        Diplomacy
+        Diplomacy,
+        /// <summary>Third and fourth class active skills (Multiclass: Q, R, 3, 4).</summary>
+        Ability3,
+        Ability4
     }
 
     /// <summary>
@@ -67,7 +70,9 @@ namespace BattleOfAges.InputSystem
             { KeyAction.CenterSelection, KeyCode.L },
             { KeyAction.RunWalk,         KeyCode.LeftShift },
             { KeyAction.ShowMarkers,     KeyCode.LeftAlt },
-            { KeyAction.Diplomacy,       KeyCode.J }
+            { KeyAction.Diplomacy,       KeyCode.J },
+            { KeyAction.Ability3,        KeyCode.Alpha3 },
+            { KeyAction.Ability4,        KeyCode.Alpha4 }
         };
 
         private static readonly Dictionary<KeyAction, string> actionNamesUk = new Dictionary<KeyAction, string>
@@ -95,7 +100,9 @@ namespace BattleOfAges.InputSystem
             { KeyAction.CenterSelection, "Камера до обраних (мапа)" },
             { KeyAction.RunWalk,         "Ходьба / біг (утримувати)" },
             { KeyAction.ShowMarkers,     "Свої й чужі: позначки всіх (утримувати)" },
-            { KeyAction.Diplomacy,       "Дипломатія" }
+            { KeyAction.Diplomacy,       "Дипломатія" },
+            { KeyAction.Ability3,        "Третє вміння класу" },
+            { KeyAction.Ability4,        "Четверте вміння класу" }
         };
 
         private static readonly Dictionary<KeyAction, string> actionNamesEn = new Dictionary<KeyAction, string>
@@ -123,7 +130,9 @@ namespace BattleOfAges.InputSystem
             { KeyAction.CenterSelection, "Center Camera on Selected" },
             { KeyAction.RunWalk,         "Walk / Run (hold)" },
             { KeyAction.ShowMarkers,     "Own and foreign: mark everyone (hold)" },
-            { KeyAction.Diplomacy,       "Diplomacy" }
+            { KeyAction.Diplomacy,       "Diplomacy" },
+            { KeyAction.Ability3,        "Class Skill 3" },
+            { KeyAction.Ability4,        "Class Skill 4" }
         };
 
         private static readonly Dictionary<KeyAction, KeyCode> currentKeybinds = new Dictionary<KeyAction, KeyCode>();

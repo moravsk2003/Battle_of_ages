@@ -172,6 +172,12 @@ namespace BattleOfAges.Building
 
         public void StartPlacement(BuildingType type)
         {
+            if (Combat.DemonMode.Active)
+            {
+                UI.UiSound.Play(UI.UiSound.Kind.Error);
+                UI.StrategyHud.Notify(UI.Loc.Pick("Демон не будує поселень", "A Demon builds no settlements"));
+                return;
+            }
             if (isPlacing)
             {
                 CancelPlacement();
@@ -457,6 +463,7 @@ namespace BattleOfAges.Building
         /// <summary>Pays for and raises a building where the interface has found room for it (Net.PlaceBuildingCommand); not if the stock can no longer pay.</summary>
         public void PlaceNow(BuildingType type, Vector3 buildPos, Quaternion buildRot, int tier)
         {
+            if (Combat.DemonMode.Active) return;
             BuildingDefinition def = BuildingData.GetDefinition(type);
             ResourceManager rm = ResourceManager.Instance;
             int oreTier = WallSegment.IsWall(type) ? tier : def.OreTierRequired;
@@ -490,6 +497,7 @@ namespace BattleOfAges.Building
         public static bool IsAllowed(BuildingType type, out string reason)
         {
             reason = null;
+            if (Combat.DemonMode.Active) { reason = UI.Loc.Pick("Демон не будує поселень", "A Demon builds no settlements"); return false; }
             if (type == BuildingType.TownHall && TownHall.Current != null && !World.WorldSettings.Bounded) { reason = "Ратуша вже є: її можна покращити"; return false; }
             if (type == BuildingType.TownHall && TownHall.Current != null && TownHall.Current.Level < Combat.GameBalance.FoundingHallLevel) { reason = $"Нове поселення — від ратуші {ItemTypeNames.Roman(Combat.GameBalance.FoundingHallLevel)}"; return false; }
             if (type == BuildingType.TownHall && ConstructionSite.IsBuilding(type)) { reason = "Ратуша вже будується"; return false; }

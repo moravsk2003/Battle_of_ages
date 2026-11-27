@@ -376,6 +376,7 @@ namespace BattleOfAges.SaveLoad
         {
             Net.NetSession.Stop();
             pending = null;
+            DemonMode.SetActive(false, null);
             AI.KingdomRealm.Clear();
             WorldPersistence.Suspended = true;
             Time.timeScale = 1f;
@@ -434,6 +435,7 @@ namespace BattleOfAges.SaveLoad
                 Crafting.StartingKits.GiveClassWeapon(player.GetComponent<Crafting.Equipment>(), setup.Class);
             }
             if (setup.HasArtifact) player.GetComponent<HeroArtifacts>()?.ChooseStart(setup.Artifact);
+            if (DemonMode.Active && player.TryGetComponent(out HealthComponent demonHp)) demonHp.InitializeHealth(demonHp.MaxHealth);
             SpawnPlayerStartSquad(player, World.WorldSettings.Seed);
         }
 
@@ -445,8 +447,24 @@ namespace BattleOfAges.SaveLoad
                 u.gameObject.SetActive(false);
                 UnityEngine.Object.Destroy(u.gameObject);
             }
+            if (DemonMode.Active)
+            {
+                // Stateless Demon hero (§9.1.1): no starting units, no settlement/camp buildings
+                foreach (BuildingNode b in new List<BuildingNode>(BuildingNode.Active))
+                {
+                    if (b == null || BuildGhost.Is(b)) continue;
+                    b.gameObject.SetActive(false);
+                    UnityEngine.Object.Destroy(b.gameObject);
+                }
+                return;
+            }
             var rng = new System.Random(seed ^ 0x504C);
-            List<UnitRank> squad = AI.NpcKingdom.RandomStartSquad(rng);
+            HeroArtifacts bag = player.GetComponent<HeroArtifacts>();
+            bool multi = !CentralEmpire.Active && bag != null && bag.Has(ArtifactType.Multiclass);
+            float factor = CentralEmpire.Active ? GameBalance.EmpireStartSquadFactor : multi ? GameBalance.MulticlassStartSquadFactor : 1f;
+            int minU = multi ? GameBalance.MulticlassStartPeopleMin : -1;
+            int maxU = multi ? GameBalance.MulticlassStartPeopleMax : -1;
+            List<UnitRank> squad = AI.NpcKingdom.RandomStartSquad(rng, factor, minU, maxU); // empire: ×1.5; multiclass: −15% and 3..5 (§9.1.1)
             Vector3 center = player.transform.position;
             int warriorsMade = 0;
             for (int i = 0; i < squad.Count; i++)

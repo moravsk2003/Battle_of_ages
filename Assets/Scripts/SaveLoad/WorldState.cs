@@ -112,6 +112,8 @@ namespace BattleOfAges.SaveLoad
         public bool Free;
         /// <summary>The world's Central Empire (§9.1.1).</summary>
         public bool Empire;
+        /// <summary>The world's wandering stateless Demon hero (§9.1.1): 0 units, no hall, at war with everyone.</summary>
+        public bool Demon;
         /// <summary>A player's kingdom kept by a bot while the player is away (§14.4): only guards, never grows. Net.GuestBot.</summary>
         public string GuestToken;
         public bool Guardian => !string.IsNullOrEmpty(GuestToken);

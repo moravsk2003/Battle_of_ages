@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!43 &-5601576475740918284
+--- !u!43 &-7185166126161130621
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -196,9 +196,9 @@ MonoBehaviour:
     Parent: 
     Position: {x: 0, y: 0, z: 0}
     Rotation: {x: 0, y: 0, z: 0, w: 1}
-    Mesh: {fileID: 4876928083166642108}
+    Mesh: {fileID: 2017535645148441713}
   Sockets: []
-  Far: {fileID: -5601576475740918284}
+  Far: {fileID: -7185166126161130621}
   NearTriangles: 430
   FarTriangles: 90
   Bounds:
@@ -207,7 +207,7 @@ MonoBehaviour:
   BaseMap: {fileID: 2800000, guid: c5c053cf5fe126d4e9de8fa7611411b8, type: 3}
   NormalMap: {fileID: 2800000, guid: 8e566e1417705d4469a97dd4b49081e2, type: 3}
   OrmMap: {fileID: 2800000, guid: 4cf7b4f8c64a07e4186e7cdc3017b59f, type: 3}
---- !u!43 &4876928083166642108
+--- !u!43 &2017535645148441713
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

@@ -1,8 +1,10 @@
 Shader "Custom/StylizedTerrain"
 {
-    // Procedural terrain surface (no textures): biome colour from vertex colours (blended per vertex by
-    // ProceduralBiomeChunk), multi-scale noise variation, dirt and stratified rock on slopes, snow above the
-    // snow line, noise-derived micro relief, lit with URP PBR (shadows, SSAO, additional lights, fog).
+    // Procedural terrain surface: biome colour from vertex colours (blended per vertex by ProceduralBiomeChunk),
+    // multi-scale noise variation, dirt and stratified rock on slopes, snow above the snow line, noise-derived micro
+    // relief, lit with URP PBR (shadows, SSAO, additional lights, fog). Bare trampled ground (the base's clearing,
+    // paths and patches, dirt slopes) takes a baked seamless soil tile when _GroundTextured = 1 (World.GroundTextures
+    // sets it; Art/Blender/Terrain/GroundSoil.py bakes it; docs/MODELS.md "Земля").
     Properties
     {
         _GrassDeep ("Deep Green Grass", Color) = (0.18, 0.42, 0.12, 1)
@@ -16,6 +18,13 @@ Shader "Custom/StylizedTerrain"
         _SnowColor ("Snow Color", Color) = (0.86, 0.89, 0.93, 1)
         _SnowHeight ("Snow Line Height", Float) = 46
         _DetailStrength ("Micro Relief Strength", Range(0, 2)) = 0.9
+        _FarMeadow ("Far Meadow Depth (clumps, tone, relief past the blades)", Range(0, 1)) = 1
+        [NoScaleOffset] _GroundMap ("Trampled Soil (RGB albedo, A height)", 2D) = "grey" {}
+        [NoScaleOffset] _GroundNormal ("Trampled Soil Normal", 2D) = "bump" {}
+        [NoScaleOffset] _GroundORM ("Trampled Soil (R occlusion, G roughness, B grass mask)", 2D) = "white" {}
+        _GroundTextured ("Baked Soil (0 procedural, 1 the textures)", Float) = 0
+        _GroundTile ("Soil Tile Size (m)", Float) = 2
+        _GroundTint ("Soil Tint", Color) = (1, 1, 1, 1)
     }
 
     SubShader
@@ -31,7 +40,12 @@ Shader "Custom/StylizedTerrain"
             float4 _FlowerYellow, _FlowerBlue, _FlowerRed;
             float4 _DirtColor, _RockColor, _SnowColor;
             float _SnowHeight, _DetailStrength;
+            float _FarMeadow, _GroundTextured, _GroundTile;
+            float4 _GroundTint;
         CBUFFER_END
+        TEXTURE2D(_GroundMap); SAMPLER(sampler_GroundMap);
+        TEXTURE2D(_GroundNormal);
+        TEXTURE2D(_GroundORM);
         float _SurfaceDetailCut; // global, set by the graphics preset: 0 all fine detail, 1 none
 
         float hash21(float2 p)
@@ -198,6 +212,24 @@ Shader "Custom/StylizedTerrain"
                 float3 flowerCol = flowerPick < 0.45 ? _FlowerYellow.rgb : (flowerPick < 0.75 ? _FlowerBlue.rgb : _FlowerRed.rgb);
                 grass = lerp(grass, flowerCol * 0.85, flowers * 0.6);
 
+                // ---- Far meadow: past the blades (they end at ~38 m) the ground alone is the meadow, and a flat even
+                // carpet read pale and flat: a mosaic of deeper and sun-dried patches (big enough to last to the
+                // horizon), tufted clumps nearer, the blades' deeper tone, gentle swells that catch the light
+                float farW = smoothstep(30.0, 90.0, camDist) * _FarMeadow * saturate((biome.g - max(biome.r, biome.b)) * 16.0);
+                float hFar = 0.0;
+                UNITY_BRANCH if (farW > 0.001)
+                {
+                    float mosaic = noise2D(uv * 0.07 + float2(4.1, 2.6)) * 0.55 + lerp(0.5, noise2D(uv * 0.19 + float2(9.3, 3.7)), Fade(aa, 10.0)) * 0.45;
+                    float clump = lerp(0.5, noise2D(uv * 0.45 + float2(2.3, 8.1)), Fade(aa, 4.0)) * 0.6
+                                + lerp(0.5, noise2D(uv * 1.3 + float2(6.6, 1.2)), Fade(aa, 1.5)) * 0.4;
+                    grass *= lerp(1.0, lerp(0.58, 1.12, mosaic) * lerp(0.80, 1.10, clump), farW);
+                    grass = lerp(grass, grass * float3(1.12, 1.04, 0.72), smoothstep(0.62, 0.85, mosaic) * 0.65 * farW); // sun-dried
+                    float gl = dot(grass, float3(0.3, 0.59, 0.11));
+                    grass = lerp(grass, lerp(gl.xxx, grass, 1.3) * 0.9, farW);
+                    hFar = (noise2D(uv * 0.04 + 7.7) * 0.5 + lerp(0.5, noise2D(uv * 0.11 + 1.9), Fade(aa, 18.0)) * 0.3
+                          + lerp(0.5, noise2D(uv * 0.35 + 4.2), Fade(aa, 6.0)) * 0.2) * 1.4 * farW;
+                }
+
                 // ---- Where the ground is bare: paths and patches, slopes, rock, the camp's clearing
                 float slope = 1.0 - saturate(N.y);
                 float dirtPatch = smoothstep(0.66, 0.80, m2 * 0.65 + m3 * 0.35) * 0.7;
@@ -211,7 +243,8 @@ Shader "Custom/StylizedTerrain"
                 // ---- Dirt: clods, pebbles and stones, cracks where it dried (only where soil shows: not on the open meadow)
                 float3 dirt = _DirtColor.rgb * lerp(0.80, 1.15, m3) * lerp(0.92, 1.06, m4) * lerp(0.85, 1.1, f1) * lerp(0.9, 1.08, f3);
                 float pebble = 0.0, stone = 0.0, crack = 0.0;
-                UNITY_BRANCH if (soil > 0.01 && fade9 > 0.0)
+                bool textured = _GroundTextured > 0.5;
+                UNITY_BRANCH if (!textured && soil > 0.01 && fade9 > 0.0)
                 {
                     stone = (1.0 - smoothstep(0.08, 0.22, Cells(uv * 3.0 + 9.0))) * fade9;
                     UNITY_BRANCH if (fade31 > 0.0)
@@ -240,7 +273,42 @@ Shader "Custom/StylizedTerrain"
                     rock = lerp(rock, rock * float3(0.92, 1.0, 0.90), smoothstep(0.4, 0.8, m2) * 0.5); // lichen tint
                 }
 
-                float3 albedo = lerp(grass, dirt, max(dirtPatch, dirtSlope));
+                // ---- Baked trampled soil: gravel, cracks, straw; grass rosettes at the edges (mask above the trampling)
+                float trample = saturate(max(max(dirtPatch / 0.7, dirtSlope), campDirt));
+                float soilAmt = 0.0, blades = 0.0;
+                half4 sBC = half4(0.5, 0.5, 0.5, 0.5), sORM = half4(1, 0.9, 0, 1);
+                half3 sN = half3(0, 0, 1);
+                float3 bladeCol = grass;
+                UNITY_BRANCH if (textured && trample > 0.01)
+                {
+                    float2 tuv = uv / _GroundTile;
+                    sBC = SAMPLE_TEXTURE2D(_GroundMap, sampler_GroundMap, tuv);
+                    sORM = SAMPLE_TEXTURE2D(_GroundORM, sampler_GroundMap, tuv);
+                    sN = UnpackNormal(SAMPLE_TEXTURE2D(_GroundNormal, sampler_GroundMap, tuv));
+                    UNITY_BRANCH if (detailFade > 0.0 && keep > 0.5)
+                    {
+                        // A second copy, turned 37 degrees and shifted, over about half the ground: no grid of repeats
+                        const float c = 0.7986, s = 0.6018;
+                        float2 tuvB = float2(c * tuv.x - s * tuv.y, s * tuv.x + c * tuv.y) + float2(0.37, 0.61);
+                        half4 bB = SAMPLE_TEXTURE2D(_GroundMap, sampler_GroundMap, tuvB);
+                        half4 oB = SAMPLE_TEXTURE2D(_GroundORM, sampler_GroundMap, tuvB);
+                        half3 nB = UnpackNormal(SAMPLE_TEXTURE2D(_GroundNormal, sampler_GroundMap, tuvB));
+                        nB.xy = half2(c * nB.x + s * nB.y, -s * nB.x + c * nB.y); // back into the first copy's frame
+                        float wB = saturate((noise2D(uv * 0.23 + 3.7) - 0.5) * 3.0 + (bB.a - sBC.a) * 2.0 + 0.5) * detailFade;
+                        sBC = lerp(sBC, bB, wB);
+                        sORM = lerp(sORM, oB, wB);
+                        sN = normalize(lerp(sN, nB, wB));
+                    }
+                    // worn through first on the raised ground; the rosettes whose mask beats the trampling stay
+                    // (and a ragged edge: tongues of soil into the grass, islands of grass left in the soil)
+                    float rag = (noise2D(uv * 0.9 + float2(8.8, 1.4)) - 0.5) * 0.45 + (f1 - 0.5) * 0.3;
+                    soilAmt = saturate((trample - 0.12 + (sBC.a - 0.5) * 0.35 + rag * saturate(1.6 - trample * 1.6)) / 0.3);
+                    blades = smoothstep(0.0, 0.06, sORM.b - trample * 1.1 + 0.03) * step(0.02, sORM.b) * soilAmt;
+                    bladeCol = grass * lerp(0.78, 1.12, frac(sORM.b * 23.0)) * float3(1.02, 1.0, 0.9);
+                    dirt = sBC.rgb * _GroundTint.rgb * lerp(0.9, 1.08, m3);
+                }
+
+                float3 albedo = textured ? lerp(lerp(grass, dirt, soilAmt), bladeCol, blades) : lerp(grass, dirt, max(dirtPatch, dirtSlope));
                 albedo = lerp(albedo, rock, rockSlope);
 
                 // ---- Snow on flatter ground above a noisy snow line
@@ -249,7 +317,7 @@ Shader "Custom/StylizedTerrain"
                 albedo = lerp(albedo, _SnowColor.rgb * lerp(0.92, 1.03, m4), snow);
 
                 // ---- Base camp trampled clearing around the campfire
-                albedo = lerp(albedo, _DirtColor.rgb * 0.9, campDirt * 0.8);
+                if (!textured) albedo = lerp(albedo, _DirtColor.rgb * 0.9, campDirt * 0.8);
 
                 // ---- Micro relief: perturb the normal with the gradient of a small-scale height field
                 float reliefAmt = _DetailStrength * detailFade * lerp(0.35, 1.0, max(rockSlope, dirtSlope)) * (1.0 - snow * 0.6);
@@ -258,7 +326,15 @@ Shader "Custom/StylizedTerrain"
                         + (f1 * 0.006 + f2 * 0.002) * lerp(1.0, 0.5, bare)                   // tufts, clods
                         + (pebble * 0.004 + stone * 0.025 - crack * 0.004) * (bare * (1.0 - rockSlope))
                         + (strata * 0.03 + rockGrain * 0.06) * rockSlope;                  // ledges and cracks in rock
-                float3 Nd = BumpNormal(N, P, h * reliefAmt * 2.0);
+                float3 Nd = BumpNormal(N, P, h * reliefAmt * 2.0 + hFar);
+                UNITY_BRANCH if (soilAmt > 0.0)
+                {
+                    // the soil tile's normal: u along world +X, v along world +Z
+                    float3 tW = normalize(float3(1, 0, 0) - Nd * Nd.x);
+                    float3 bW = cross(tW, Nd);
+                    float3 Ns = normalize(tW * sN.x + bW * sN.y + Nd * sN.z);
+                    Nd = normalize(lerp(Nd, Ns, soilAmt * (1.0 - blades * 0.7) * (1.0 - rockSlope) * (1.0 - snow)));
+                }
 
                 // ---- URP PBR lighting
                 InputData inputData = (InputData)0;
@@ -277,8 +353,9 @@ Shader "Custom/StylizedTerrain"
                 surface.metallic = 0.0;
                 surface.specular = half3(0, 0, 0);
                 // Grass ground is matte (no sky sheen: seen low across a meadow it greyed the ground under the blades); dirt a little, rock and snow more
-                surface.smoothness = lerp(lerp(lerp(0.0, 0.08, max(bare, soilShows)), 0.18, rockSlope), 0.38, snow);
-                surface.occlusion = lerp(0.82, 1.0, m3) * lerp(0.8, 1.0, f1) * (1.0 - crack * 0.3);
+                float soilCover = soilAmt * (1.0 - blades) * (1.0 - rockSlope) * (1.0 - snow);
+                surface.smoothness = lerp(lerp(lerp(lerp(0.0, 0.08, max(bare, soilShows)), (1.0 - sORM.g) * 0.6, soilCover), 0.18, rockSlope), 0.38, snow);
+                surface.occlusion = lerp(lerp(0.82, 1.0, m3) * lerp(0.8, 1.0, f1) * (1.0 - crack * 0.3), sORM.r, soilCover);
                 surface.alpha = 1.0;
                 surface.normalTS = half3(0, 0, 1);
 

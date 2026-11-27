@@ -62,6 +62,12 @@ namespace BattleOfAges.UI
         /// <summary>Takes up the brush of this zone (on the map).</summary>
         public static void Begin(ZoneType type)
         {
+            if (Combat.DemonMode.Active)
+            {
+                UiSound.Play(UiSound.Kind.Error);
+                StrategyHud.Notify(Loc.Pick("Демон не має поселень і зон", "A Demon has no settlements or zones"));
+                return;
+            }
             Tool = type;
             Erasing = false;
         }

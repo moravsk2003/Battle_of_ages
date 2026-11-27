@@ -442,7 +442,7 @@ namespace BattleOfAges.AI
         {
             s.HasKing = false;
             if (s.Guardian) return; // its player's hero: no heir, nobody leaves (it comes back with its player)
-            if (s.Empire) { Fall(s); return; }
+            if (s.Empire || s.Demon) { Fall(s); return; }
             s.Interregnum = GameBalance.InterregnumSeconds;
             // About half the people leave (NpcKingdom.Desert)
             int leave = Mathf.FloorToInt(s.Subjects.Count * GameBalance.DesertionShare);
@@ -455,6 +455,7 @@ namespace BattleOfAges.AI
             s.Defeated = true;
             s.Subjects.Clear();
             s.Armies.Clear();
+            if (s.Demon) Diplomacy.SetWorldEnemy(s.Team, false);
             if (!Application.isPlaying) return;
             if (s.Empire) CentralEmpire.NpcEmpireFell();
             else if (by != null && by.Empire && !s.Free && !s.Guardian) CentralEmpire.EmpireConquered(KingdomRealm.WorldKingdomCount());

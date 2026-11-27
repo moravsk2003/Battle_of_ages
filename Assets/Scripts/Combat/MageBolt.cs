@@ -17,10 +17,10 @@ namespace BattleOfAges.Combat
         private float life;
         private Vector3 velocity;
 
-        /// <summary>Launches the volley from the caster's chest, fanned out a little.</summary>
-        public static void Volley(CombatUnit caster, HealthComponent target, int totalDamage)
+        /// <summary>Launches the volley from the caster's chest, fanned out a little (boltCount 0 defaults to GameBalance.MageBolts).</summary>
+        public static void Volley(CombatUnit caster, HealthComponent target, int totalDamage, int boltCount = 0)
         {
-            int bolts = Mathf.Max(1, GameBalance.MageBolts);
+            int bolts = boltCount > 0 ? boltCount : Mathf.Max(1, GameBalance.MageBolts);
             int each = Mathf.Max(1, Mathf.RoundToInt(totalDamage * GameBalance.MageBoltShare));
             Vector3 origin = caster.transform.position + Vector3.up * 1.4f;
             Vector3 toTarget = (target.transform.position + Vector3.up - origin).normalized;

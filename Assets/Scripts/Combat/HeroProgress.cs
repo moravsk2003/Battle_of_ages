@@ -94,14 +94,26 @@ namespace BattleOfAges.Combat
 
         // ------------------------------------------------------------------ class (§8.1)
 
-        /// <summary>Picks the class once (the player at the start, NPC heroes at random); false if it is already set.</summary>
+        /// <summary>
+        /// Picks the class once (the player at the start, NPC heroes at random), or upgrades a single base class into a
+        /// matching multiclass when the hero holds ArtifactType.Multiclass.
+        /// </summary>
         public bool ChooseClass(HeroClass c)
         {
-            if (heroClass != HeroClass.None || c == HeroClass.None) return false;
+            if (c == HeroClass.None) return false;
+            if (heroClass != HeroClass.None)
+            {
+                // Mid-game Multiclass pickup/combine: allow upgrading a single base class into a multiclass containing it
+                HeroArtifacts bag = GetComponent<HeroArtifacts>();
+                bool canUpgrade = !HeroClassRules.IsMulticlass(heroClass) && !HeroClassRules.IsSpecial(heroClass)
+                                  && HeroClassRules.IsMulticlass(c)
+                                  && HeroClassRules.Has(c, heroClass) && bag != null && bag.Has(ArtifactType.Multiclass);
+                if (!canUpgrade) return false;
+            }
             heroClass = c;
-            // The mage strikes only with a staff: the hero's plain starting sword becomes a plain staff
+            // The mage (and mage multiclasses) strikes only with a staff: a plain starting sword becomes a plain staff
             Equipment gear = GetComponent<Equipment>();
-            if (c == HeroClass.Mage && gear != null && gear[EquipSlot.Weapon].Equals(new Item(ItemType.Sword, 0))) gear.Equip(new Item(ItemType.Staff, 0));
+            if (HeroClassRules.UsesStaff(c) && gear != null && gear[EquipSlot.Weapon].Equals(new Item(ItemType.Sword, 0))) gear.Equip(new Item(ItemType.Staff, 0));
             if (HeroClassRules.ForbidsShield(c) && gear != null && !gear[EquipSlot.Shield].IsEmpty)
             {
                 Item oldShield = gear.Unequip(EquipSlot.Shield);
@@ -109,9 +121,20 @@ namespace BattleOfAges.Combat
                     Armory.Instance?.Add(oldShield);
             }
             ApplyStats();
+            GetComponent<HeroSkills>()?.ApplyPassives();
             if (combat == null || combat.Team == RTS.UnitSpatialGrid.TeamPlayer) UI.GameSound.Play2D(UI.GameSound.Kind.Promote);
             Changed?.Invoke(this);
             return true;
+        }
+
+        /// <summary>Forces the fixed Demon class (granted by ArtifactType.Demon; overrides any prior class).</summary>
+        public void ForceDemonClass()
+        {
+            if (heroClass == HeroClass.Demon) { ApplyStats(); return; }
+            heroClass = HeroClass.Demon;
+            ApplyStats();
+            GetComponent<HeroSkills>()?.ApplyPassives();
+            Changed?.Invoke(this);
         }
 
         float IStatModifier.HealthFactor => HeroClassRules.HealthFactor(heroClass);
@@ -121,25 +144,36 @@ namespace BattleOfAges.Combat
         float IStatModifier.WeaponMultiplier(float worn) { HeroArtifacts a = GetComponent<HeroArtifacts>(); return a != null ? a.WeaponMultiplier(worn, heroClass) : worn; }
         float IStatModifier.DamageReduction(float worn) { HeroArtifacts a = GetComponent<HeroArtifacts>(); return a != null ? a.DamageReduction(worn) : worn; }
 
-        /// <summary>The mage runs like 70% of its rank's strength (a hero general: 35) and of its HP; its strength points go into its spells only.</summary>
+        /// <summary>The mage (and mage multiclasses) runs like 70% of its rank's strength (a hero general: 35) and of its HP; its strength points go into its spells only.</summary>
         float IStatModifier.SpeedStrength(float strength)
         {
-            if (heroClass != HeroClass.Mage) return strength;
+            if (!HeroClassRules.UsesStaff(heroClass)) return strength;
             UnitProgress rank = GetComponent<UnitProgress>();
             return UnitRanks.Strength(rank != null ? rank.Rank : UnitRank.General, hero: true) * GameBalance.MageBodyStrengthShare;
         }
 
-        float IStatModifier.SpeedHealth(float health) => heroClass == HeroClass.Mage ? health * GameBalance.MageBodyStrengthShare : health;
-        bool IStatModifier.CastsWithStaff => heroClass == HeroClass.Mage;
+        float IStatModifier.SpeedHealth(float health) => HeroClassRules.UsesStaff(heroClass) ? health * GameBalance.MageBodyStrengthShare : health;
+        bool IStatModifier.CastsWithStaff => HeroClassRules.UsesStaff(heroClass);
+        int IStatModifier.BoltCount => HeroClassRules.BoltCount(heroClass);
+        bool IStatModifier.UsesMeleeTimingOnBow => HeroClassRules.UsesMeleeTimingOnBow(heroClass);
         bool IStatModifier.ForbidsShield => HeroClassRules.ForbidsShield(heroClass);
 
         float IStatModifier.Range(float range, bool bow, float strength)
         {
-            if (!HeroClassRules.IsRanged(heroClass, bow)) return range;
-            if (combat == null) combat = GetComponent<CombatUnit>();
             Equipment gear = GetComponent<Equipment>();
+            bool demonStaff = heroClass == HeroClass.Demon && gear != null && gear.HasStaff;
+            if (!HeroClassRules.IsRanged(heroClass, bow) && !demonStaff) return range;
+            if (combat == null) combat = GetComponent<CombatUnit>();
+            float mod = combat != null ? combat.SpeedModifier : CharacterSpeed.HeroModifier;
+            if (demonStaff)
+            {
+                // Demon's staff uses the standard Mage range (~25.5 m from 70% of a hero general's body), not 3x Demon's own sprint speed
+                float mageStr = UnitRanks.Strength(UnitRank.General, hero: true) * GameBalance.MageBodyStrengthShare;
+                float mageHp = UnitRanks.Health(UnitRank.General, hero: true) * GameBalance.MageBodyStrengthShare;
+                return HeroClassRules.Range(CharacterSpeed.Of(mod, mageStr, mageHp), RangeBonus);
+            }
             float health = ((IStatModifier)this).SpeedHealth(gear != null ? gear.BaseHealth : strength * CharacterSpeed.RankHealthPerStrength);
-            float speed = CharacterSpeed.Of(combat != null ? combat.SpeedModifier : CharacterSpeed.HeroModifier, ((IStatModifier)this).SpeedStrength(strength), health);
+            float speed = CharacterSpeed.Of(mod, ((IStatModifier)this).SpeedStrength(strength), health);
             return HeroClassRules.Range(speed, RangeBonus);
         }
 
@@ -182,8 +216,10 @@ namespace BattleOfAges.Combat
             if (health != null) health.IgnoreEveryNthHit = HeroClassRules.IgnoredHitEvery(heroClass);
             float share = health != null && health.MaxHealth > 0 ? (float)health.CurrentHealth / health.MaxHealth : 1f;
             int grown = Mathf.Max(0, level - 1);
-            int hp = UnitRanks.Health(rank.Rank, hero: true) + healthPoints * GameBalance.HealthPerPoint + grown * GameBalance.HeroHealthPerLevel;
-            int strength = UnitRanks.Strength(rank.Rank, hero: true) + strengthPoints * GameBalance.StrengthPerPoint + grown * GameBalance.HeroStrengthPerLevel;
+            int baseHp = heroClass == HeroClass.Demon ? GameBalance.DemonBaseHealth : UnitRanks.Health(rank.Rank, hero: true);
+            int baseStr = heroClass == HeroClass.Demon ? GameBalance.DemonBaseStrength : UnitRanks.Strength(rank.Rank, hero: true);
+            int hp = baseHp + healthPoints * GameBalance.HealthPerPoint + grown * GameBalance.HeroHealthPerLevel;
+            int strength = baseStr + strengthPoints * GameBalance.StrengthPerPoint + grown * GameBalance.HeroStrengthPerLevel;
             gear.SetBaseStats(hp, strength, gear.BaseCooldown, gear.BaseRange);
             if (health != null && health.IsAlive) health.SetCurrentHealth(Mathf.Max(1, Mathf.RoundToInt(share * health.MaxHealth)));
         }

@@ -67,11 +67,13 @@ namespace BattleOfAges.Combat
             Vector3 from = h.Striker != null ? h.Striker.transform.position : h.From;
             if (h.Target.DistanceFrom(from) > h.Reach + 1f + ReachSlack) return; // it got away
             if (h.Striker == null) { h.Target.TakeDamage(h.Damage); return; }
-            if (h.Bolts) { UI.GameSound.At(UI.GameSound.Kind.Magic, h.Striker.transform.position); MageBolt.Volley(h.Striker, h.Target, h.Damage); return; }
+            if (h.Bolts) { UI.GameSound.At(UI.GameSound.Kind.Magic, h.Striker.transform.position); MageBolt.Volley(h.Striker, h.Target, h.Damage, h.Striker.BoltCount); return; }
             if (h.Striker.IsRanged) { ArrowShot.Fire(h.Striker, h.Target, h.Damage, h.Piercing); return; } // the draw is over: the arrow flies, the hit lands on arrival
             if (h.Critical) UI.GameSound.At(UI.GameSound.Kind.CritHit, h.Target.transform.position);
             else UI.GameSound.Hit(h.Target);
             h.Striker.DeliverHit(h.Target, h.Damage, ignoreArmor: false);
+            if (h.Target != null && h.Target.IsAlive && h.Target.TryGetComponent(out CombatUnit targetCombat))
+                targetCombat.ApplyMeleeHitSlow();
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

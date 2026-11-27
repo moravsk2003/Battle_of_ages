@@ -138,10 +138,24 @@ namespace BattleOfAges.AI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() { Reset(false); Changed = null; }
 
+        private static readonly HashSet<int> worldEnemies = new HashSet<int>();
+
+        /// <summary>Marks a side (e.g. a Demon bearer) as permanently at war with every other side (§9.2).</summary>
+        public static void SetWorldEnemy(int team, bool on)
+        {
+            int p = P(team);
+            if (on) worldEnemies.Add(p);
+            else worldEnemies.Remove(p);
+            dirty = true;
+        }
+
+        public static bool IsWorldEnemy(int team) => worldEnemies.Count > 0 && worldEnemies.Contains(P(team));
+
         /// <summary>A clean slate: neutral (a new game) or everyone at war (as before diplomacy).</summary>
         public static void Reset(bool neutral)
         {
             state = new DiplomacyState { Neutral = neutral };
+            worldEnemies.Clear();
             told = null;
             lastHour = -1;
             Reindex();
@@ -198,6 +212,7 @@ namespace BattleOfAges.AI
             if (!state.Neutral || !Governs(a) || !Governs(b)) return true;
             a = P(a); b = P(b);
             if (a == b) return true; // two players: they fight each other as before
+            if (worldEnemies.Count > 0 && (worldEnemies.Contains(a) || worldEnemies.Contains(b))) return true;
             if (dirty) Rebuild();
             return a < dim && b < dim && fight[a * dim + b] != 0;
         }
@@ -235,6 +250,7 @@ namespace BattleOfAges.AI
         {
             a = P(a); b = P(b); // (the players as one side)
             if (a == b) return Stance.Peace;
+            if (worldEnemies.Count > 0 && (worldEnemies.Contains(a) || worldEnemies.Contains(b))) return Stance.War;
             if (!state.Neutral) return Stance.War;
             DiplomacyRelation r = Relation(a, b);
             return r != null ? (Stance)r.Stance : Stance.Peace;
@@ -309,6 +325,7 @@ namespace BattleOfAges.AI
         public static void MakePeace(int a, int b, bool truce = true)
         {
             a = P(a); b = P(b); // (the players as one side)
+            if (worldEnemies.Count > 0 && (worldEnemies.Contains(a) || worldEnemies.Contains(b))) return;
             DiplomacyRelation r = Relation(a, b, true);
             if (r == null) return;
             bool was = r.Stance != 0;
@@ -963,6 +980,11 @@ namespace BattleOfAges.AI
             reason = null;
             if (!state.Neutral) { reason = Loc.Pick("Старе збереження: дипломатії немає", "An old save: no diplomacy"); return false; }
             if (from == to || !Governs(from) || !Governs(to)) { reason = "—"; return false; }
+            if (worldEnemies.Count > 0 && (worldEnemies.Contains(from) || worldEnemies.Contains(to)))
+            {
+                reason = Loc.Pick("З Демоном неможливий мир чи угоди", "No peace or treaties with the Demon");
+                return false;
+            }
             Stance st = StanceOf(from, to);
             DiplomacyRelation r = Relation(from, to);
             switch (kind)

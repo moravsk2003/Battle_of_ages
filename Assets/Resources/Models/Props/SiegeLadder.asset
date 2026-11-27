@@ -1,6 +1,35 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!43 &-1284916639600367954
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
+  m_Name: SiegeLadder
+  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
+  Category: Props
+  Parts:
+  - Name: SiegeLadder_Body
+    Parent: 
+    Position: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0, w: 1}
+    Mesh: {fileID: 480794742440505160}
+  Sockets: []
+  Far: {fileID: 5338857042166251521}
+  NearTriangles: 1726
+  FarTriangles: 292
+  Bounds:
+    m_Center: {x: 0, y: 2.3686602, z: 0.09434666}
+    m_Extent: {x: 0.355, y: 2.3691964, z: 0.19645306}
+  BaseMap: {fileID: 2800000, guid: 9b60a38e35a7aef4182e97ce5631a25d, type: 3}
+  NormalMap: {fileID: 2800000, guid: a5a09fa2512eb534c9cc3502018107ae, type: 3}
+  OrmMap: {fileID: 2800000, guid: 4e833117102d5ee4f9bc97ef798a8f9a, type: 3}
+--- !u!43 &480794742440505160
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -178,7 +207,7 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
---- !u!43 &-100863866833030205
+--- !u!43 &5338857042166251521
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -356,32 +385,3 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
---- !u!114 &11400000
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
-  m_Name: SiegeLadder
-  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
-  Category: Props
-  Parts:
-  - Name: SiegeLadder_Body
-    Parent: 
-    Position: {x: 0, y: 0, z: 0}
-    Rotation: {x: 0, y: 0, z: 0, w: 1}
-    Mesh: {fileID: -1284916639600367954}
-  Sockets: []
-  Far: {fileID: -100863866833030205}
-  NearTriangles: 1726
-  FarTriangles: 292
-  Bounds:
-    m_Center: {x: 0, y: 2.3686602, z: 0.09434666}
-    m_Extent: {x: 0.355, y: 2.3691964, z: 0.19645306}
-  BaseMap: {fileID: 2800000, guid: 9b60a38e35a7aef4182e97ce5631a25d, type: 3}
-  NormalMap: {fileID: 2800000, guid: a5a09fa2512eb534c9cc3502018107ae, type: 3}
-  OrmMap: {fileID: 2800000, guid: 4e833117102d5ee4f9bc97ef798a8f9a, type: 3}

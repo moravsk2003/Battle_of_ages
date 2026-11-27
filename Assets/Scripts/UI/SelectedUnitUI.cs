@@ -251,9 +251,9 @@ namespace BattleOfAges.UI
                 Equipment gear = u.GetComponent<Equipment>();
                 HeroProgress hp = u.GetComponent<HeroProgress>();
                 ItemType weapon = gear != null && !gear[EquipSlot.Weapon].IsEmpty ? gear[EquipSlot.Weapon].Type
-                                : hp != null && hp.Class == HeroClass.Archer ? ItemType.Bow
-                                : hp != null && hp.Class == HeroClass.Mage ? ItemType.Staff
-                                : hp != null && hp.Class == HeroClass.Tank ? ItemType.Shield : ItemType.Sword;
+                                : hp != null && HeroClassRules.UsesBow(hp.Class) ? ItemType.Bow
+                                : hp != null && HeroClassRules.UsesStaff(hp.Class) ? ItemType.Staff
+                                : hp != null && HeroClassRules.Has(hp.Class, HeroClass.Tank) ? ItemType.Shield : ItemType.Sword;
                 int lvl = gear != null && !gear[EquipSlot.Weapon].IsEmpty ? Mathf.Clamp(gear[EquipSlot.Weapon].Level, 1, ItemStatCalculator.MAX_LEVEL) : 5;
                 img.sprite = UiTheme.ItemSprite(weapon, lvl);
             }

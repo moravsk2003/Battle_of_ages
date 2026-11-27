@@ -68,7 +68,12 @@ namespace BattleOfAges.Net
         public const int MaxPlayers = 10;
         public const int MaxNameLength = 20;
 
-        public static readonly HeroClass[] Classes = { HeroClass.Tank, HeroClass.Archer, HeroClass.Mage, HeroClass.Dd };
+        public static readonly HeroClass[] Classes = HeroClassRules.BaseClasses;
+        private static readonly HeroClass[] DemonOnly = { HeroClass.Demon };
+        public static HeroClass[] ClassesFor(bool hasArtifact, ArtifactType artifact) =>
+            hasArtifact && artifact == ArtifactType.Demon ? DemonOnly
+            : hasArtifact && artifact == ArtifactType.Multiclass ? HeroClassRules.Multiclasses
+            : Classes;
 
         public string Campaign = "";
         public bool FromSave;
@@ -86,8 +91,8 @@ namespace BattleOfAges.Net
 
         public static bool IsReturning(GuestRecord r) => r != null && !string.IsNullOrEmpty(r.Save);
 
-        /// <summary>Whether a guest may take this artifact at the start (the empire: only the host, see above).</summary>
-        public static bool GuestMayTake(ArtifactType a) => a != ArtifactType.CentralEmpire;
+        /// <summary>Whether a guest may take this artifact at the start (world-changing artifacts: only the host).</summary>
+        public static bool GuestMayTake(ArtifactType a) => Artifacts.Tier(a) != ArtifactTier.WorldChanging;
 
         public static string CleanName(string name)
         {
@@ -148,15 +153,20 @@ namespace BattleOfAges.Net
             record.Ready = c.Ready;
             if (IsReturning(record)) return null; // its hero is its own already
             string refused = null;
-            if (Array.IndexOf(Classes, (HeroClass)c.Class) >= 0) record.Class = c.Class;
-            else refused = "Такого класу немає";
             if (c.HasArtifact)
             {
                 var a = (ArtifactType)c.Artifact;
                 if (Array.IndexOf(Artifacts.All, a) < 0) refused = "Такого артефакту немає";
-                else if (!GuestMayTake(a)) refused = "Центральну імперію в мережевій грі може взяти лише хост";
+                else if (!GuestMayTake(a)) refused = "Світозмінні артефакти в мережевій грі може взяти лише хост";
                 else { record.HasArtifact = true; record.Artifact = c.Artifact; }
             }
+            HeroClass[] allowed = ClassesFor(record.HasArtifact, (ArtifactType)record.Artifact);
+            if (Array.IndexOf(allowed, (HeroClass)c.Class) >= 0) record.Class = c.Class;
+            else if (Array.IndexOf(HeroClassRules.BaseClasses, (HeroClass)c.Class) >= 0
+                     || Array.IndexOf(HeroClassRules.Multiclasses, (HeroClass)c.Class) >= 0
+                     || HeroClassRules.IsSpecial((HeroClass)c.Class))
+                record.Class = (int)allowed[0];
+            else refused = "Такого класу немає";
             return refused;
         }
 
@@ -167,8 +177,10 @@ namespace BattleOfAges.Net
             string clean = CleanName(c.Name);
             if (clean.Length > 0) Host.Name = clean;
             if (FromSave) return;
-            if (Array.IndexOf(Classes, (HeroClass)c.Class) >= 0) Host.Class = c.Class;
             if (c.HasArtifact && Array.IndexOf(Artifacts.All, (ArtifactType)c.Artifact) >= 0) { Host.HasArtifact = true; Host.Artifact = c.Artifact; }
+            HeroClass[] allowed = ClassesFor(Host.HasArtifact, (ArtifactType)Host.Artifact);
+            if (Array.IndexOf(allowed, (HeroClass)c.Class) >= 0) Host.Class = c.Class;
+            else if (Array.IndexOf(allowed, (HeroClass)Host.Class) < 0) Host.Class = (int)allowed[0];
         }
 
         /// <summary>The guests in the lobby who are not ready yet, by name.</summary>

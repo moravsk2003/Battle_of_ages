@@ -40,16 +40,16 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
-        public void Tank_Has20PercentMoreHp_AndIgnoresEveryTenthHit()
+        public void Tank_Has40PercentMoreHp_AndIgnoresEveryTenthHit()
         {
             hero.ChooseClass(HeroClass.Tank);
-            Assert.AreEqual(600, hp.MaxHealth);
+            Assert.AreEqual(700, hp.MaxHealth);
             for (int i = 0; i < 9; i++) hp.TakeDamage(10);
-            Assert.AreEqual(510, hp.CurrentHealth);
+            Assert.AreEqual(610, hp.CurrentHealth);
             hp.TakeDamage(10);
-            Assert.AreEqual(510, hp.CurrentHealth, "The 10th hit does nothing.");
+            Assert.AreEqual(610, hp.CurrentHealth, "The 10th hit does nothing.");
             hp.TakeDamage(10);
-            Assert.AreEqual(500, hp.CurrentHealth);
+            Assert.AreEqual(600, hp.CurrentHealth);
         }
 
         [Test]
