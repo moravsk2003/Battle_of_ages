@@ -49,6 +49,10 @@ namespace BattleOfAges.Tests
         {
             DemonMode.SetActive(false, null);
             CentralEmpire.SetActive(false, null);
+            // A blown-up empire bearer opens an epoch: put the world's back, or later tests see level VI (TownHall.MaxLevel)
+            CentralEmpire.WorldEpoch = 0;
+            CentralEmpire.Conquests = 0;
+            CentralEmpire.EpochByConquest = false;
             Diplomacy.Reset(neutral: false);
             KingdomRealm.Clear();
             NpcKingdom.RemoveAll();
