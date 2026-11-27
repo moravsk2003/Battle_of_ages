@@ -81,7 +81,8 @@ def mix(nt, a, b, fac, blend="MIX"):
 
 
 # ---------------------------------------------------------------- seamless bark
-def bark_material():
+def bark_material(edge_rv=0.11, edge_scale=4.6, cross_rv=0.35, cross_scale=9.0,
+                  col_lo=(0.105, 0.088, 0.070), col_hi=(0.165, 0.145, 0.120)):
     """Furrowed bark on a periodic 4D domain: (u, v) in [0,1]^2 -> two circles, so the tile wraps both ways."""
     m = bpy.data.materials.new("M_BarkBake")
     nt = m.node_tree
@@ -142,8 +143,8 @@ def bark_material():
     sub.inputs[1].default_value = (0.5, 0.5, 0.5)
     nt.links.new(sub.outputs["Vector"], warp.inputs[0])
     warp.inputs["Scale"].default_value = 0.22
-    edge = voronoi(1.0, 0.11, 4.6, warp=warp.outputs["Vector"])
-    warp_edge = voronoi(1.0, 0.35, 9.0)
+    edge = voronoi(1.0, edge_rv, edge_scale, warp=warp.outputs["Vector"])
+    warp_edge = voronoi(1.0, cross_rv, cross_scale)
     furrow = ramp(nt, edge, [(0.0, 1.0), (0.07, 0.35), (0.16, 0.0)])
     cross = ramp(nt, warp_edge, [(0.0, 0.45), (0.035, 0.0)])
     fine = noise(1.0, 1.0, 9.0, 6.0, 0.6)
@@ -157,7 +158,7 @@ def bark_material():
     plate = mnode(nt, "SUBTRACT", 1.0, fur)
     height = mnode(nt, "ADD", mnode(nt, "MULTIPLY", plate, mnode(nt, "ADD", 0.7, mnode(nt, "MULTIPLY", fine, 0.3))),
                    mnode(nt, "MULTIPLY", big, 0.15), clamp=True)
-    col = ramp(nt, big, [(0.3, (0.105, 0.088, 0.070)), (0.7, (0.165, 0.145, 0.120))])
+    col = ramp(nt, big, [(0.3, col_lo), (0.7, col_hi)])
     col = mix(nt, col, ramp(nt, fine, [(0.3, 0.8), (0.7, 1.12)]), 1.0, "MULTIPLY")
     lichen = mnode(nt, "MULTIPLY", ramp_value(nt, lichen_n, 0.58, 0.68), plate)
     col = mix(nt, col, (0.20, 0.215, 0.15), mnode(nt, "MULTIPLY", lichen, 0.65))
@@ -186,7 +187,8 @@ def ramp_value(nt, fac, a, b):
     return s.outputs["Red"]
 
 
-def bake_bark(res=1024):
+def bake_bark(res=1024, name="Bark", **look):
+    """T_<name>_{BC,N,ORM}.png: the seamless bark tile (look = bark_material's parameters)."""
     import bake_maps
     me = bpy.data.meshes.new("BarkTile")
     me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
@@ -195,9 +197,9 @@ def bake_bark(res=1024):
         uv.data[li].uv = (u, v)
     ob = bpy.data.objects.new("BarkTile", me)
     bpy.context.scene.collection.objects.link(ob)
-    me.materials.append(bark_material())
+    me.materials.append(bark_material(**look))
     r = bake_maps.run(low="BarkTile", maps=["basecolor", "roughness", "normal", "emit"], res=res, samples=16,
-                      margin_px=0, out=TEX, name="Bark")
+                      margin_px=0, out=TEX, name=name)
     print("BARK", r)
     # ORM: occlusion from the height (deep furrows dark), roughness as baked
     def px(path):
@@ -208,10 +210,10 @@ def bake_bark(res=1024):
     h = px(r["maps"]["emit"])[..., 0]
     rough = px(r["maps"]["roughness"])[..., 0]
     orm = np.stack([np.clip(0.35 + 0.65 * h, 0, 1), rough, np.zeros_like(h), np.ones_like(h)], -1)
-    img = bpy.data.images.new("T_Bark_ORM", res, res, alpha=False, is_data=True)
+    img = bpy.data.images.new(f"T_{name}_ORM", res, res, alpha=False, is_data=True)
     img.colorspace_settings.name = "Non-Color"
     img.pixels.foreach_set(orm.ravel())
-    img.filepath_raw, img.file_format = os.path.join(TEX, "T_Bark_ORM.png"), "PNG"
+    img.filepath_raw, img.file_format = os.path.join(TEX, f"T_{name}_ORM.png"), "PNG"
     img.save()
     bpy.data.objects.remove(ob, do_unlink=True)
 
@@ -449,11 +451,11 @@ def tex_node(nt, name, data):
     return n
 
 
-def bark_preview():
+def bark_preview(name="Bark"):
     m = bpy.data.materials.new("S_Bark")
     nt = m.node_tree
     bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
-    bc, orm, nrm = tex_node(nt, "T_Bark_BC.png", False), tex_node(nt, "T_Bark_ORM.png", True), tex_node(nt, "T_Bark_N.png", True)
+    bc, orm, nrm = tex_node(nt, f"T_{name}_BC.png", False), tex_node(nt, f"T_{name}_ORM.png", True), tex_node(nt, f"T_{name}_N.png", True)
     nt.links.new(bc.outputs["Color"], bsdf.inputs["Base Color"])
     sep = nt.nodes.new("ShaderNodeSeparateColor")
     nt.links.new(orm.outputs["Color"], sep.inputs["Color"])
@@ -528,4 +530,5 @@ def main():
         print("EXPORT", [(os.path.basename(f["file"]), f["ok"]) for f in res["files"]], res["warnings"])
 
 
-main()
+if __name__ == "__main__":  # (SpruceTree.py imports the helpers)
+    main()

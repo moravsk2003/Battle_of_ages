@@ -30,7 +30,7 @@ namespace BattleOfAges.Utils
         public static GameObject CreateSteppeTree(string name = "SteppeTree", int variant = 0)
         {
             int v = Mathf.Abs(variant) % 4;
-            if (ImportedBroadleaf(v, out Model im, out Material bark, out Material leafCards))
+            if (ImportedTree("Broadleaf", v, LeafTints[v], 0.35f, 0.06f, out Model im, out Material bark, out Material leafCards))
                 return Assemble(name, im, leafCards, "SteppeCrown", BroadleafStump, bark);
             Model m = Broadleaf(v);
             Color[] leaves = { new Color(0.32f, 0.52f, 0.14f), new Color(0.22f, 0.44f, 0.15f), new Color(0.56f, 0.52f, 0.12f), new Color(0.30f, 0.50f, 0.17f) };
@@ -43,6 +43,8 @@ namespace BattleOfAges.Utils
         public static GameObject CreatePineTree(string name = "PineTree", int variant = 0)
         {
             int v = Mathf.Abs(variant) % 4;
+            if (ImportedTree("Spruce", v, NeedleTints[v], 0.25f, 0.04f, out Model im, out Material bark, out Material needleCards))
+                return Assemble(name, im, needleCards, "PineFoliageCrown", SpruceStump, bark);
             Model m = Spruce(v);
             Color[] needleColors = { new Color(0.20f, 0.38f, 0.20f), new Color(0.25f, 0.42f, 0.18f), new Color(0.19f, 0.36f, 0.27f), new Color(0.30f, 0.44f, 0.18f) };
             Color needles = needleColors[v];
@@ -55,40 +57,59 @@ namespace BattleOfAges.Utils
         }
 
         /// <summary>Stump of a felled tree (radius 0.36 at the cut): flared bark sides, a pale cut with growth rings.</summary>
-        public static Mesh StumpMesh => stumpMesh != null ? stumpMesh : (stumpMesh = BuildStump());
+        public static Mesh StumpMesh => stumpMesh != null ? stumpMesh : (stumpMesh = Felled("TreeStump") is ImportedModel m ? m.Parts[0].Mesh : BuildStump());
 
         /// <summary>A cut log along X (1.6 m, radius 0.17): bark with pale ringed ends.</summary>
-        public static Mesh LogMesh => logMesh != null ? logMesh : (logMesh = BuildLog());
+        public static Mesh LogMesh => logMesh != null ? logMesh : (logMesh = Felled("TreeLog") is ImportedModel m ? m.Parts[0].Mesh : BuildLog());
+
+        /// <summary>The stump's material: its baked set (Blender) or the shared prop material (code-built stump).</summary>
+        public static Material StumpMaterial => Felled("TreeStump") is ImportedModel m ? m.Material : MeshKit.PropMaterial();
+
+        /// <summary>The log's material, as StumpMaterial.</summary>
+        public static Material LogMaterial => Felled("TreeLog") is ImportedModel m ? m.Material : MeshKit.PropMaterial();
+
+        /// <summary>Art/Blender/Plants/FelledTree.py's axe-cut stump and chopped log (same sizes as the code-built ones), or null
+        /// (a real C# null, so `is` and the callers' tests are safe with Unity objects).</summary>
+        private static ImportedModel Felled(string name)
+        {
+            if (CodeTreesOnly) return null;
+            ImportedModel m = ImportedModel.Load("Plants", name);
+            return m != null && m.Parts.Count > 0 && m.Parts[0].Mesh != null ? m : null;
+        }
 
         private sealed class Imported { public Model Model; public Material Bark, Leaves; }
 
-        /// <summary>TREES_CODE=1: the code-built broadleaf even where the Blender one is imported (same-day A/B in the probes).</summary>
+        /// <summary>TREES_CODE=1: the code-built trees even where the Blender ones are imported (same-day A/B in the probes).</summary>
         private static readonly bool CodeTreesOnly = System.Environment.GetEnvironmentVariable("TREES_CODE") == "1";
-        private static readonly Dictionary<int, Imported> importedBroadleaf = new Dictionary<int, Imported>();
+        private static readonly Dictionary<string, Imported> importedTrees = new Dictionary<string, Imported>();
 
         // Leaf tint per variant over the atlas' own green: a fresh one, a cooler one, one turning yellow, one in between
         private static readonly Color[] LeafTints = { new Color(1f, 1f, 1f), new Color(0.86f, 0.96f, 0.92f), new Color(1.14f, 1.04f, 0.70f), new Color(0.96f, 1.02f, 1f) };
+        // Needle tint per spruce: as the atlas, a warmer one, a bluish one, a lighter one
+        private static readonly Color[] NeedleTints = { new Color(1f, 1f, 1f), new Color(1.06f, 1.05f, 0.92f), new Color(0.92f, 1f, 1.08f), new Color(1.1f, 1.08f, 0.96f) };
 
         /// <summary>
-        /// The Blender broadleaf (Art/Blender/Plants/BroadleafTree.py): wood BroadleafTree&lt;v&gt; with the tiling bark set,
-        /// crown BroadleafCrown&lt;v&gt; of leaf cards on the atlas; false (code-built tree) when they are not imported.
+        /// A Blender tree (Art/Blender/Plants/BroadleafTree.py, SpruceTree.py): wood &lt;family&gt;Tree&lt;v&gt; with its tiling
+        /// bark set, crown &lt;family&gt;Crown&lt;v&gt; of cards on the leaf or needle atlas; false (code-built tree) when they
+        /// are not imported.
         /// </summary>
-        private static bool ImportedBroadleaf(int v, out Model model, out Material bark, out Material leaves)
+        private static bool ImportedTree(string family, int v, Color tint, float translucency, float wind, out Model model, out Material bark, out Material cards)
         {
-            if (!importedBroadleaf.TryGetValue(v, out Imported im) || (im != null && im.Model.Wood == null)) // (null: looked, none)
+            string key = family + v;
+            if (!importedTrees.TryGetValue(key, out Imported im) || (im != null && im.Model.Wood == null)) // (null: looked, none)
             {
                 im = null;
-                if (CodeTreesOnly) { importedBroadleaf[v] = null; model = null; bark = leaves = null; return false; }
-                ImportedModel wood = ImportedModel.Load("Plants", "BroadleafTree" + v), crown = ImportedModel.Load("Plants", "BroadleafCrown" + v);
+                ImportedModel wood = CodeTreesOnly ? null : ImportedModel.Load("Plants", family + "Tree" + v);
+                ImportedModel crown = CodeTreesOnly ? null : ImportedModel.Load("Plants", family + "Crown" + v);
                 if (wood != null && crown != null && crown.BaseMap != null && wood.Parts.Count > 0 && crown.Parts.Count > 0)
                 {
-                    var mat = new Material(ProceduralVisualMaterials.Get(ProceduralVisualMaterials.Surface.Foliage, Color.white, 0f, 0.25f)) { name = "MAT_LeafCards_" + v, enableInstancing = true };
+                    var mat = new Material(ProceduralVisualMaterials.Get(ProceduralVisualMaterials.Surface.Foliage, Color.white, 0f, 0.25f)) { name = "MAT_" + family + "Cards_" + v, enableInstancing = true };
                     mat.SetFloat("_Textured", 1f);
                     mat.SetTexture("_LeafMap", crown.BaseMap);
-                    mat.SetColor("_BaseColor", LeafTints[v]);
+                    mat.SetColor("_BaseColor", tint);
                     mat.SetFloat("_Cutoff", 0.5f);
-                    mat.SetFloat("_Translucency", 0.35f);
-                    mat.SetFloat("_WindStrength", 0.06f);
+                    mat.SetFloat("_Translucency", translucency);
+                    mat.SetFloat("_WindStrength", wind);
                     im = new Imported
                     {
                         Model = new Model { Wood = wood.Parts[0].Mesh, WoodFar = wood.Far, Crown = crown.Parts[0].Mesh, CrownFar = crown.Far },
@@ -96,11 +117,11 @@ namespace BattleOfAges.Utils
                         Leaves = mat,
                     };
                 }
-                importedBroadleaf[v] = im;
+                importedTrees[key] = im;
             }
             model = im?.Model;
             bark = im?.Bark;
-            leaves = im?.Leaves;
+            cards = im?.Leaves;
             return im != null;
         }
 

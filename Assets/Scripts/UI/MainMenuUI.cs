@@ -280,10 +280,10 @@ namespace BattleOfAges.UI
             SliderRow(settings, "Чутливість миші (від першої особи)", -82f, SettingsManager.MIN_SENSITIVITY, SettingsManager.MAX_SENSITIVITY, sm != null ? sm.FpsSensitivity : 1f, v => SettingsManager.Instance?.SetFpsSensitivity(v));
             SliderRow(settings, "Чутливість камери мапи", -148f, SettingsManager.MIN_SENSITIVITY, SettingsManager.MAX_MAP_SENSITIVITY, sm != null ? sm.MapSensitivity : 1f, v => SettingsManager.Instance?.SetMapSensitivity(v));
             SliderRow(settings, "Колесо миші на мапі (швидкість зуму)", -214f, SettingsManager.MIN_ZOOM_SENSITIVITY, SettingsManager.MAX_ZOOM_SENSITIVITY, sm != null ? sm.ZoomSensitivity : 1f, v => SettingsManager.Instance?.SetZoomSensitivity(v));
-            SliderRow(settings, "Гучність", -280f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.MasterVolume : 1f, v => SettingsManager.Instance?.SetMasterVolume(v));
-            SliderRow(settings, "Музика", -346f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.MusicVolume : 0.85f, v => SettingsManager.Instance?.SetMusicVolume(v));
-            SliderRow(settings, "Ефекти світу", -412f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.SfxVolume : 1f, v => SettingsManager.Instance?.SetSfxVolume(v));
-            SliderRow(settings, "Оточення та інтерфейс", -478f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.AmbienceVolume : 0.9f, v => SettingsManager.Instance?.SetAmbienceVolume(v));
+            SliderRow(settings, "Гучність", -280f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.MasterVolume : 1f, v => SettingsManager.Instance?.SetMasterVolume(v), v => Mathf.RoundToInt(v * 100f) + "%");
+            SliderRow(settings, "Музика", -346f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.MusicVolume : 0.85f, v => SettingsManager.Instance?.SetMusicVolume(v), v => Mathf.RoundToInt(v * 100f) + "%");
+            SliderRow(settings, "Ефекти світу", -412f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.SfxVolume : 1f, v => SettingsManager.Instance?.SetSfxVolume(v), v => Mathf.RoundToInt(v * 100f) + "%");
+            SliderRow(settings, "Оточення та інтерфейс", -478f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.AmbienceVolume : 0.9f, v => SettingsManager.Instance?.SetAmbienceVolume(v), v => Mathf.RoundToInt(v * 100f) + "%");
             OptionRow(settings, "Мова", -86f, () => Loc.Name, Loc.Cycle);
             OptionRow(settings, "Графіка", -136f, () => GraphicsQuality.CurrentName, GraphicsQuality.Cycle);
             OptionRow(settings, "Масштаб інтерфейсу", -186f, () => DisplaySettings.ScaleName, DisplaySettings.CycleScale);
@@ -363,7 +363,7 @@ namespace BattleOfAges.UI
             optionRefreshers.Add(() => { if (text != null) text.text = value(); });
         }
 
-        private static void SliderRow(RectTransform parent, string label, float y, float min, float max, float value, System.Action<float> changed)
+        private static void SliderRow(RectTransform parent, string label, float y, float min, float max, float value, System.Action<float> changed, System.Func<float, string> format = null)
         {
             RectTransform lab = UiTheme.Rect(parent, label, new Vector2(0.5f, 1f), new Vector2(SliderX, y), new Vector2(480f, 28f));
             TMP_Text valueText = null;
@@ -390,8 +390,8 @@ namespace BattleOfAges.UI
             slider.minValue = min;
             slider.maxValue = max;
             slider.value = Mathf.Clamp(value, min, max);
-            valueText.text = slider.value.ToString("0.##");
-            slider.onValueChanged.AddListener(v => { valueText.text = v.ToString("0.##"); changed(v); });
+            valueText.text = format != null ? format(slider.value) : slider.value.ToString("0.##");
+            slider.onValueChanged.AddListener(v => { valueText.text = format != null ? format(v) : v.ToString("0.##"); changed(v); });
         }
 
         /// <summary>Dusk sky over dark hills, painted into a small texture.</summary>

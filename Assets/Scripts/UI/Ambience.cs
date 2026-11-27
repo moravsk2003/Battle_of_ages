@@ -37,8 +37,22 @@ namespace BattleOfAges.UI
             s.loop = true;
             s.volume = 0f;
             s.playOnAwake = false;
-            s.Play();
             return s;
+        }
+
+        private static void UpdateLoop(AudioSource s, float target, float step)
+        {
+            if (s == null) return;
+            s.volume = Mathf.MoveTowards(s.volume, target, step);
+            if (s.volume <= 0.0005f && target <= 0.0005f)
+            {
+                s.volume = 0f;
+                if (s.isPlaying) s.Pause();
+            }
+            else if (!s.isPlaying)
+            {
+                s.Play();
+            }
         }
 
         private static AudioClip CreateLoopClip(string name, float[] data)
@@ -77,6 +91,17 @@ namespace BattleOfAges.UI
 
         private void Update()
         {
+            float dt = Time.unscaledDeltaTime * 0.25f;
+            if (!SaveLoad.SaveSystem.InGame)
+            {
+                UpdateLoop(wind, 0f, dt * 2f);
+                UpdateLoop(crickets, 0f, dt * 2f);
+                UpdateLoop(water, 0f, dt * 2f);
+                UpdateLoop(campfire, 0f, dt * 2f);
+                UpdateLoop(battle, 0f, dt * 2f);
+                return;
+            }
+
             float ambShare = Managers.SettingsManager.AmbienceShare * GameSound.DuckShare;
             Camera cam = Utils.ViewCamera.Current;
             // How far out: the map's zoom (orthographic, 10..100), or first person near the ground
@@ -91,24 +116,23 @@ namespace BattleOfAges.UI
                 SampleProximity(cam);
             }
 
-            float dt = Time.unscaledDeltaTime * 0.25f;
             float groundFactor = 1f - 0.75f * height;
 
             float windTarget = (0.065f + 0.10f * height) * pauseFactor * ambShare;
-            wind.volume = Mathf.MoveTowards(wind.volume, windTarget, dt);
+            UpdateLoop(wind, windTarget, dt);
 
             float cricketTarget = (night ? 0.085f * groundFactor : 0f) * pauseFactor * ambShare;
-            crickets.volume = Mathf.MoveTowards(crickets.volume, cricketTarget, dt);
+            UpdateLoop(crickets, cricketTarget, dt);
 
             float waterTarget = waterProximity * 0.14f * groundFactor * pauseFactor * ambShare;
-            water.volume = Mathf.MoveTowards(water.volume, waterTarget, dt);
+            UpdateLoop(water, waterTarget, dt);
 
             float fireTarget = settlementProximity * 0.10f * groundFactor * pauseFactor * ambShare;
-            campfire.volume = Mathf.MoveTowards(campfire.volume, fireTarget, dt);
+            UpdateLoop(campfire, fireTarget, dt);
 
             float battleLevel = Mathf.Clamp01((GameSound.BattleIntensity - 0.15f) * 1.25f);
             float battleTarget = battleLevel * 0.15f * pauseFactor * ambShare;
-            battle.volume = Mathf.MoveTowards(battle.volume, battleTarget, dt * 1.6f);
+            UpdateLoop(battle, battleTarget, dt * 1.6f);
 
             if (Time.unscaledTime < nextBird || paused || ambShare <= 0.001f) return;
             nextBird = Time.unscaledTime + (night ? 7f + (float)rng.NextDouble() * 12f : 4f + (float)rng.NextDouble() * 9f);
@@ -122,7 +146,15 @@ namespace BattleOfAges.UI
         {
             Vector3 pos = cam != null ? cam.transform.position : Vector3.zero;
             GameObject player = Managers.GameContext.Player;
-            if (player != null && (cam == null || !cam.orthographic)) pos = player.transform.position;
+            if (cam != null && cam.orthographic && cam.transform.forward.y < -0.1f)
+            {
+                Vector3 cp = cam.transform.position, fwd = cam.transform.forward;
+                pos = cp + fwd * (cp.y / -fwd.y);
+            }
+            else if (player != null && (cam == null || !cam.orthographic))
+            {
+                pos = player.transform.position;
+            }
 
             // Water proximity (within 24m of lake shore)
             if (World.Lakes.TryLake(pos.x, pos.z, 8f, out _)) waterProximity = 1f;

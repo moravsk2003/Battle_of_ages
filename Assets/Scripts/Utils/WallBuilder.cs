@@ -53,7 +53,29 @@ namespace BattleOfAges.Utils
         public static Mesh LeafMesh => leafMesh != null ? leafMesh : (leafMesh = BuildLeaf());
 
         /// <summary>Adds the model under the building root (full near, light past ~30 m).</summary>
-        public static GameObject Attach(Transform root, Kind k) => MeshKit.AttachWithLod(root, "WallModel", MeshOf(k), FarMeshOf(k), 0.1f);
+        public static GameObject Attach(Transform root, Kind k)
+        {
+            // The Blender segment (Art/Blender/Buildings/Wall.py: the same wall baked onto ~1.8k triangles), if imported
+            if (k == Kind.Wall && Imported("Wall") is ImportedModel m) return m.Spawn(root, "WallModel", 0.1f);
+            return MeshKit.AttachWithLod(root, "WallModel", MeshOf(k), FarMeshOf(k), 0.1f);
+        }
+
+        private static readonly Dictionary<string, ImportedModel> imported = new Dictionary<string, ImportedModel>();
+
+        /// <summary>
+        /// An imported wall model (Buildings/&lt;name&gt;), or a real C# null when there is none: then the code-built one is
+        /// used. WALLS_CODE=1 keeps the code-built walls (same-day A/B in the probes).
+        /// </summary>
+        private static ImportedModel Imported(string name)
+        {
+            if (!imported.TryGetValue(name, out ImportedModel m))
+            {
+                m = Environment.GetEnvironmentVariable("WALLS_CODE") == "1" ? null : ImportedModel.Load("Buildings", name);
+                if (m == null || m.Parts.Count == 0 || m.Parts[0].Mesh == null) m = null;
+                imported[name] = m;
+            }
+            return m;
+        }
 
         private static float Rand(float a, float b) => a + (b - a) * (float)rng.NextDouble();
 
@@ -204,7 +226,8 @@ namespace BattleOfAges.Utils
         public static Mesh PierFarMesh => pierFarMesh != null ? pierFarMesh : (pierFarMesh = BuildPier(true));
 
         /// <summary>The pier model under its root (a joint of the wall: the segments meeting there share it).</summary>
-        public static GameObject AttachPier(Transform root) => MeshKit.AttachWithLod(root, "PierModel", PierMesh, PierFarMesh, 0.06f);
+        public static GameObject AttachPier(Transform root) =>
+            Imported("WallPier") is ImportedModel m ? m.Spawn(root, "PierModel", 0.06f) : MeshKit.AttachWithLod(root, "PierModel", PierMesh, PierFarMesh, 0.06f);
 
         /// <summary>One octagonal band of a pier: flat sides from (r0, y0) to (r1, y1).</summary>
         private static void OctBand(float r0, float y0, float r1, float y1, Color color)

@@ -130,19 +130,19 @@ namespace BattleOfAges.UI
         {
             switch (k)
             {
-                case Kind.SelectPerson: case Kind.SelectWarrior: case Kind.SelectKnight: case Kind.SelectHero: return 0.45f;
-                case Kind.OrderMove: case Kind.OrderAttack: case Kind.OrderWork: return 0.4f;
-                case Kind.Branches: case Kind.Pick: case Kind.ZonePaint: case Kind.ZoneErase: case Kind.Land: return 0.24f;
-                case Kind.StepGrass: return 0.20f;
-                case Kind.StepSplash: case Kind.Jump: return 0.28f;
-                case Kind.BowShot: case Kind.ArrowHit: case Kind.Swing: case Kind.Dash: return 0.30f;
-                case Kind.OrePickup: case Kind.EquipGear: case Kind.MagicHit: case Kind.ShieldBlock: return 0.36f;
-                case Kind.HeroHurt: case Kind.TreeFall: case Kind.CraftComplete: case Kind.AnimalSmallHurt: return 0.45f;
-                case Kind.Place: case Kind.Fanfare: case Kind.LevelUp: case Kind.Promote: case Kind.Artifact:
-                case Kind.BuildingFinished: case Kind.UpgradeBuilding: return 0.52f;
-                case Kind.Collapse: case Kind.MeteorImpact: case Kind.Lightning: case Kind.HeroDeath: case Kind.AlarmBell: return 0.65f;
-                case Kind.FireFan: case Kind.CritHit: case Kind.PiercingShot: case Kind.Heal: case Kind.StandDown: case Kind.RaiderHorn: return 0.48f;
-                default: return 0.34f;
+                case Kind.Branches: case Kind.Pick: return 0.26f;
+                case Kind.ZonePaint: case Kind.ZoneErase: return 0.30f;
+                case Kind.StepGrass: case Kind.Land: case Kind.Jump: return 0.32f;
+                case Kind.StepSplash: case Kind.BowShot: case Kind.ArrowHit: case Kind.Swing: case Kind.Dash: case Kind.Coins: case Kind.Gate: return 0.34f;
+                case Kind.Sword: case Kind.Thud: case Kind.Chop: case Kind.Hammer: case Kind.Magic: case Kind.Fall: case Kind.AnimalHurt: case Kind.AnimalSmallHurt: return 0.36f;
+                case Kind.OrePickup: case Kind.EquipGear: case Kind.MagicHit: case Kind.ShieldBlock:
+                case Kind.OrderMove: case Kind.OrderAttack: case Kind.OrderWork: return 0.38f;
+                case Kind.SelectPerson: case Kind.SelectWarrior: case Kind.SelectKnight: case Kind.SelectHero: return 0.40f;
+                case Kind.HeroHurt: case Kind.TreeFall: case Kind.CraftComplete: case Kind.Place:
+                case Kind.FireFan: case Kind.CritHit: case Kind.PiercingShot: case Kind.Heal: case Kind.StandDown: case Kind.Artifact: return 0.44f;
+                case Kind.Fanfare: case Kind.LevelUp: case Kind.Promote: case Kind.BuildingFinished: case Kind.UpgradeBuilding: case Kind.RaiderHorn: return 0.46f;
+                case Kind.Collapse: case Kind.MeteorImpact: case Kind.Lightning: case Kind.HeroDeath: case Kind.AlarmBell: return 0.52f;
+                default: return 0.36f;
             }
         }
 
@@ -203,6 +203,17 @@ namespace BattleOfAges.UI
         public static bool Hear(Vector3 position, out float gain, out float pan) =>
             Hear(position, out gain, out pan, out _);
 
+        /// <summary>Scales per-voice gain down smoothly when many voices overlap so crowd combat does not clip.</summary>
+        public static float PolyphonyScale(int activeVoices) =>
+            1f / Mathf.Sqrt(1f + Mathf.Max(0, activeVoices - 3) * 0.35f);
+
+        /// <summary>Stereo pan on the orthographic RTS map, measured from the ground focus point across the viewport width.</summary>
+        public static float OrthoPan(Vector3 flatOffsetFromFocus, Vector3 camRight, float orthoSize, float aspect)
+        {
+            float halfWidth = Mathf.Max(4f, orthoSize * Mathf.Max(0.5f, aspect));
+            return Mathf.Clamp(Vector3.Dot(camRight, flatOffsetFromFocus) / halfWidth, -1f, 1f) * 0.65f;
+        }
+
         public static bool Hear(Vector3 position, out float gain, out float pan, out float distance)
         {
             gain = 0f; pan = 0f; distance = HearRange;
@@ -210,17 +221,27 @@ namespace BattleOfAges.UI
             if (cam == null) return false;
             Transform c = cam.transform;
             Vector3 cp = c.position, fwd = c.forward;
-            if (cam.orthographic && fwd.y < -0.1f)
+            bool ortho = cam.orthographic && fwd.y < -0.1f;
+            Vector3 flat = Vector3.zero;
+            if (ortho)
             {
                 Vector3 focus = cp + fwd * ((cp.y - position.y) / -fwd.y);
-                Vector3 flat = position - focus; flat.y = 0f;
+                flat = position - focus; flat.y = 0f;
                 distance = flat.magnitude + cam.orthographicSize * 0.5f;
             }
             else distance = Vector3.Distance(cp, position);
             gain = Loudness(distance);
             if (gain < 0.02f) return false;
-            Vector3 dir = position - cp; dir.y = 0f;
-            if (dir.sqrMagnitude > 1e-4f) pan = Vector3.Dot(c.right, dir.normalized) * 0.6f;
+            if (ortho)
+            {
+                pan = OrthoPan(flat, c.right, cam.orthographicSize, cam.aspect);
+            }
+            else
+            {
+                Vector3 dir = position - cp; dir.y = 0f;
+                float m = dir.magnitude;
+                if (m > 1e-2f) pan = Vector3.Dot(c.right, dir / m) * 0.6f * Mathf.Clamp01(m / 1.5f);
+            }
             return true;
         }
 
@@ -247,10 +268,14 @@ namespace BattleOfAges.UI
             if (idx >= lastPlayed.Length) System.Array.Resize(ref lastPlayed, idx + 16);
             if (startedThisFrame >= PerFrame || Time.unscaledTime - lastPlayed[idx] < 0.035f) return;
             if (pool == null || pool[0] == null) MakePool();
-            int same = 0, free = -1;
+            int active = 0, same = 0, free = -1;
             for (int i = 0; i < pool.Length; i++)
             {
-                if (pool[i].isPlaying) { if (poolKind[i] == kind) same++; }
+                if (pool[i].isPlaying)
+                {
+                    active++;
+                    if (poolKind[i] == kind) same++;
+                }
                 else if (free < 0) free = i;
             }
             if (free < 0 || same >= Cap(kind)) return;
@@ -259,7 +284,7 @@ namespace BattleOfAges.UI
             AudioSource s = pool[free];
             poolKind[free] = kind;
             s.clip = Clip(kind, rng.Next(Variants));
-            s.volume = Mathf.Clamp01(Volume(kind) * volume * sfxShare);
+            s.volume = Mathf.Clamp01(Volume(kind) * volume * sfxShare * PolyphonyScale(active));
             s.panStereo = pan;
             s.pitch = 0.93f + (float)rng.NextDouble() * 0.14f;
             if (poolFilter != null && poolFilter[free] != null)

@@ -73,15 +73,42 @@ namespace BattleOfAges.Building
             l.raisedAt = Time.time + GameBalance.LadderSetupSeconds;
             l.lastUsed = Time.time;
 
-            var m = new GameObject("Model");
-            m.transform.SetParent(go.transform, false);
-            m.AddComponent<MeshFilter>().sharedMesh = WallBuilder.LadderMesh;
-            MeshRenderer r = m.AddComponent<MeshRenderer>();
-            r.sharedMaterial = MeshKit.PropMaterial();
+            GameObject m;
+            ImportedModel im = Imported;
+            if (im != null) m = im.Spawn(go.transform, "Model"); // same frame: the foot at the origin, the rails up local Y
+            else
+            {
+                m = new GameObject("Model");
+                m.transform.SetParent(go.transform, false);
+                m.AddComponent<MeshFilter>().sharedMesh = WallBuilder.LadderMesh;
+                m.AddComponent<MeshRenderer>().sharedMaterial = MeshKit.PropMaterial();
+            }
             l.model = m.transform;
             l.Pose(0f);
             BattleOfAges.UI.GameSound.At(BattleOfAges.UI.GameSound.Kind.Place, foot);
             return l;
+        }
+
+        private static ImportedModel imported;
+        private static bool lookedForImported;
+
+        /// <summary>
+        /// The Blender ladder (Art/Blender/Props/SiegeLadder.py: hewn poles, rungs on pegs and rope, iron hooks; baked
+        /// maps), or null: then the code-built one. LADDERS_CODE = 1 keeps the code-built one (before / after).
+        /// </summary>
+        private static ImportedModel Imported
+        {
+            get
+            {
+                if (!lookedForImported)
+                {
+                    lookedForImported = true;
+                    if (System.Environment.GetEnvironmentVariable("LADDERS_CODE") == "1") return null;
+                    ImportedModel m = ImportedModel.Load("Props", "SiegeLadder");
+                    imported = m != null && m.Parts.Count > 0 && m.Parts[0].Mesh != null ? m : null;
+                }
+                return imported;
+            }
         }
 
         /// <summary>The ladder raised by share t (0 lying on the ground toward the wall, 1 leaning on it).</summary>

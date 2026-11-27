@@ -274,7 +274,7 @@ namespace BattleOfAges.Building
             stageModel.transform.SetParent(transform, false);
             stageModel.AddComponent<MeshFilter>().sharedMesh = Type == BuildingType.Field ? Utils.ZoneBuildingBuilder.Draped(Utils.ZoneBuildingBuilder.FieldSite, transform) : StageMesh(def.Size, now);
             MeshRenderer r = stageModel.AddComponent<MeshRenderer>();
-            r.sharedMaterial = look;
+            r.sharedMaterial = Type == BuildingType.Field ? Utils.ZoneBuildingBuilder.FieldSiteMaterial : look; // (the imported land has its baked maps)
         }
 
         /// <summary>

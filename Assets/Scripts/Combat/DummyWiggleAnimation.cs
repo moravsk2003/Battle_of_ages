@@ -15,9 +15,15 @@ namespace BattleOfAges.Combat
         private void Awake()
         {
             healthComponent = GetComponent<HealthComponent>();
-            visualPivot = transform.Find("VisualModel");
-            if (visualPivot == null) visualPivot = transform;
+        }
 
+        // In Start: DummyTargetNode.Awake may swap the visual for the Blender model first
+        private void Start()
+        {
+            Transform visual = transform.Find("VisualModel");
+            // The Blender model rocks its post (pivot at the pole's foot) while the earth mound stays; the old one rocks whole
+            Transform post = visual != null ? visual.Find("TrainingDummy_Post") : null;
+            visualPivot = post != null ? post : visual != null ? visual : transform;
             restRotation = visualPivot.localRotation;
         }
 

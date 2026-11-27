@@ -16,7 +16,7 @@ namespace BattleOfAges.UI
     {
         public enum Mood { Menu, PeaceDay, PeaceNight, Combat }
 
-        private const float BaseGain = 0.28f;
+        private const float BaseGain = 0.30f;
         private const float CrossfadeSpeed = 0.4f; // ~2.5 s crossfade
         private const float CombatHoldSeconds = 8f;
 
@@ -24,6 +24,7 @@ namespace BattleOfAges.UI
         private AudioClip menuClip, peaceDayClip, peaceNightClip, combat1Clip, combat2Clip;
         private Mood currentMood = (Mood)(-1);
         private float crossfade = 1f;
+        private float smoothedGain;
         private float combatHoldUntil = float.NegativeInfinity;
         private int combatToggle;
 
@@ -121,6 +122,14 @@ namespace BattleOfAges.UI
             crossfade = 0f;
         }
 
+        /// <summary>Equal-power crossfade weights so perceived loudness stays constant across track transitions.</summary>
+        public static void EqualPowerWeights(float t, out float inWeight, out float outWeight)
+        {
+            float angle = Mathf.Clamp01(t) * (Mathf.PI * 0.5f);
+            inWeight = Mathf.Clamp01(Mathf.Sin(angle));
+            outWeight = Mathf.Clamp01(Mathf.Cos(angle));
+        }
+
         private void Update()
         {
             Mood desired = DesiredMood();
@@ -129,11 +138,14 @@ namespace BattleOfAges.UI
             crossfade = Mathf.MoveTowards(crossfade, 1f, Time.unscaledDeltaTime * CrossfadeSpeed);
             float pauseFactor = Time.timeScale <= 0f && SaveLoad.SaveSystem.InGame ? 0.55f : 1f;
             float targetGain = BaseGain * Managers.SettingsManager.MusicShare * GameSound.DuckShare * pauseFactor;
+            float rate = targetGain < smoothedGain ? 2.5f : 0.8f;
+            smoothedGain = Mathf.MoveTowards(smoothedGain, targetGain, Time.unscaledDeltaTime * rate);
+            EqualPowerWeights(crossfade, out float inW, out float outW);
 
-            if (activeSource != null) activeSource.volume = targetGain * crossfade;
+            if (activeSource != null) activeSource.volume = smoothedGain * inW;
             if (fadingSource != null)
             {
-                fadingSource.volume = targetGain * (1f - crossfade);
+                fadingSource.volume = smoothedGain * outW;
                 if (crossfade >= 1f && fadingSource.isPlaying) fadingSource.Stop();
             }
         }

@@ -45,7 +45,31 @@ namespace BattleOfAges.Utils
         public static Mesh FarMesh => farMesh != null ? farMesh : (farMesh = BuildFar());
 
         /// <summary>Adds the bench model under the building root (full near, light past ~25 m).</summary>
-        public static GameObject Attach(Transform root) => MeshKit.AttachWithLod(root, "WorkbenchModel", Mesh, FarMesh, 0.08f);
+        public static GameObject Attach(Transform root)
+        {
+            // The Blender bench (Art/Blender/Props/Workbench.py: the same design and sizes baked onto ~1.3k triangles), if imported
+            if (Imported is ImportedModel m) return m.Spawn(root, "WorkbenchModel", 0.08f);
+            return MeshKit.AttachWithLod(root, "WorkbenchModel", Mesh, FarMesh, 0.08f);
+        }
+
+        private static ImportedModel imported;
+        private static bool lookedForImported;
+
+        /// <summary>The imported bench, or null (a real C# null) when there is none: then the code-built one is used.</summary>
+        private static ImportedModel Imported
+        {
+            get
+            {
+                if (!lookedForImported)
+                {
+                    lookedForImported = true;
+                    if (Environment.GetEnvironmentVariable("WORKBENCH_CODE") == "1") return null; // same-day A/B with the code bench
+                    ImportedModel m = ImportedModel.Load("Props", "Workbench");
+                    imported = m != null && m.Parts.Count > 0 && m.Parts[0].Mesh != null ? m : null;
+                }
+                return imported;
+            }
+        }
 
         private static float Rand(float a, float b) => a + (b - a) * (float)rng.NextDouble();
 

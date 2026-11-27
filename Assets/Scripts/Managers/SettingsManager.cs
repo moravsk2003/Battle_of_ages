@@ -48,10 +48,17 @@ namespace BattleOfAges.Managers
         public float AmbienceVolume { get; private set; } = 0.9f;
         public float ZoomSensitivity { get; private set; }
 
+        /// <summary>Perceptual quadratic curve so 50% slider maps to ~-12 dB instead of -6 dB.</summary>
+        public static float SliderToGain(float slider)
+        {
+            float v = Mathf.Clamp01(slider);
+            return v * v;
+        }
+
         /// <summary>Channel multipliers (safe when SettingsManager is not yet spawned).</summary>
-        public static float MusicShare => Instance != null ? Instance.MusicVolume : 0.85f;
-        public static float SfxShare => Instance != null ? Instance.SfxVolume : 1.0f;
-        public static float AmbienceShare => Instance != null ? Instance.AmbienceVolume : 0.9f;
+        public static float MusicShare => SliderToGain(Instance != null ? Instance.MusicVolume : 0.85f);
+        public static float SfxShare => SliderToGain(Instance != null ? Instance.SfxVolume : 1.0f);
+        public static float AmbienceShare => SliderToGain(Instance != null ? Instance.AmbienceVolume : 0.9f);
 
         public event Action<float> OnFpsSensitivityChanged;
         public event Action<float> OnMapSensitivityChanged;
@@ -96,7 +103,7 @@ namespace BattleOfAges.Managers
             AmbienceVolume = PlayerPrefs.GetFloat(PlayerPrefsKeys.AMBIENCE_VOLUME, defaultAmbienceVolume);
             ZoomSensitivity = PlayerPrefs.GetFloat(PlayerPrefsKeys.MAP_ZOOM_SENSITIVITY, defaultZoomSensitivity);
 
-            AudioListener.volume = MasterVolume;
+            AudioListener.volume = SliderToGain(MasterVolume);
         }
 
         public void SetFpsSensitivity(float value)
@@ -141,7 +148,7 @@ namespace BattleOfAges.Managers
             if (Mathf.Approximately(MasterVolume, clamped)) return;
 
             MasterVolume = clamped;
-            AudioListener.volume = MasterVolume;
+            AudioListener.volume = SliderToGain(MasterVolume);
             PlayerPrefs.SetFloat(PlayerPrefsKeys.MASTER_VOLUME, MasterVolume);
             isDirty = true;
 

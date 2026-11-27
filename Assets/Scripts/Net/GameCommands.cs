@@ -437,7 +437,7 @@ namespace BattleOfAges.Net
         public override void Execute()
         {
             TownHall hall = WorldEntity.Find<TownHall>(Hall);
-            if (hall != null && hall.TryUpgrade()) Sound(GameSound.Kind.Fanfare);
+            if (hall != null) hall.TryUpgrade();
         }
     }
 
@@ -486,7 +486,7 @@ namespace BattleOfAges.Net
     [Serializable]
     public sealed class UpgradeWallsCommand : GameCommand
     {
-        public override void Execute() { if (Fortifications.TryUpgrade()) Sound(GameSound.Kind.Fanfare); }
+        public override void Execute() => Fortifications.TryUpgrade();
     }
 
     [Serializable]

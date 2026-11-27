@@ -75,6 +75,7 @@ namespace BattleOfAges.PlayModeTests
             boulder.AddComponent<MeshFilter>().sharedMesh = ProceduralMeshBuilder.CreateFacetedRockMesh(1.0f, 2, 77, 0.4f);
             boulder.AddComponent<MeshRenderer>().sharedMaterial = ProceduralVisualMaterials.Get(ProceduralVisualMaterials.Surface.Stone, new Color(0.46f, 0.44f, 0.42f), 0.05f, 0.25f);
             boulder.transform.localScale = new Vector3(1.8f, 1.35f, 2.0f);
+            RockModels.DressBoulder(boulder, 1); // (seed 77 is the scene's FacetedBoulder_1) the Blender one, unless ROCKS_CODE=1
             Place(boulder, Slot(5f, -6f) + Vector3.down * 0.15f, 30f);
 
             Vector3 campCentre = Ground(origin - fwd * 26f);
@@ -157,16 +158,23 @@ namespace BattleOfAges.PlayModeTests
                 ("wall_walkway", () => (wallStairs.transform.position - fwd * 1.6f - right * 1.5f + Vector3.up * 5.4f, gate.transform.position + Vector3.up * 3.8f)),
             };
 
-            // CAPTURE_FOCUS = house / chest / mine / workbench / wall / dummy / camp / ore / boulder: 14 views around that one object instead
+            // CAPTURE_FOCUS = house / chest / mine / workbench / wall / dummy / camp / tent / barricade / standard / clutter / ore / boulder / campfire: 14 views around that one object instead
             var focusObjects = new Dictionary<string, GameObject>
             {
                 { "house", house }, { "chest", chest }, { "mine", mine }, { "workbench", bench }, { "wall", wall }, { "dummy", dummy }, { "camp", camp },
-                { "ore", pebbles[1] }, { "boulder", boulder }
+                { "ore", pebbles[1] }, { "boulder", boulder }, { "campfire", campfire },
+                { "tent", camp.transform.Find("RaiderTent")?.gameObject }, { "barricade", camp.transform.Find("SpikeBarricade")?.gameObject },
+                { "standard", camp.transform.Find("WarStandard")?.gameObject }, { "clutter", camp.transform.Find("CampClutter")?.gameObject }
             };
             string focus = Environment.GetEnvironmentVariable("CAPTURE_FOCUS");
             if (!string.IsNullOrEmpty(focus) && focusObjects.TryGetValue(focus, out GameObject fo) && fo != null)
             {
                 Bounds fb = B(fo);
+                if (focus == "campfire") // the stones and logs only: the flames and sparks pushed the camera far off
+                {
+                    fb = new Bounds(fo.transform.position, Vector3.one * 0.1f);
+                    foreach (MeshRenderer r in fo.GetComponentsInChildren<MeshRenderer>()) if (r.enabled) fb.Encapsulate(r.bounds);
+                }
                 float fs = Mathf.Max(fb.size.x, fb.size.y, fb.size.z);
                 Vector3 fc = fb.center, ff = fo.transform.forward, fr = fo.transform.right, fg = Ground(fo.transform.position);
                 (Vector3, Vector3) Orbit(float yaw, float dist, float height, float lookY = 0.5f)

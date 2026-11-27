@@ -43,12 +43,13 @@ namespace BattleOfAges.Utils
         {
             root.transform.position = campCenter;
 
-            // The camp's pieces (CampBuilder meshes), each set on the ground where it stands
-            Transform Piece(string pieceName, Mesh mesh, Vector3 local, float yaw, Mesh far = null)
+            // The camp's pieces (CampBuilder.Spawn: the Blender model if imported, else the code-built one), each set on the
+            // ground where it stands
+            Transform Piece(string pieceName, Vector3 local, float yaw)
             {
                 Vector3 world = campCenter + local;
                 local.y = RtsUnit.GetTerrainHeight(world) - campCenter.y;
-                Transform t = CampBuilder.Attach(root.transform, pieceName, mesh, far).transform;
+                Transform t = CampBuilder.Spawn(root.transform, pieceName).transform;
                 t.localPosition = local;
                 t.localRotation = Quaternion.Euler(0f, yaw, 0f);
                 return t;
@@ -72,7 +73,7 @@ namespace BattleOfAges.Utils
             foreach (Vector3 tp in tentPositions)
             {
                 float yaw = Mathf.Atan2(-tp.x, -tp.z) * Mathf.Rad2Deg;
-                Transform tent = Piece("RaiderTent", CampBuilder.Tent, tp, yaw, CampBuilder.TentFar);
+                Transform tent = Piece("RaiderTent", tp, yaw);
                 BoxCollider volume = tent.gameObject.AddComponent<BoxCollider>();
                 volume.center = new Vector3(0f, 1.1f, 0f);
                 volume.size = new Vector3(3.4f, 2.2f, 3.3f);
@@ -80,11 +81,11 @@ namespace BattleOfAges.Utils
 
             // 3. Spiked barricades on the outskirts, facing out
             Vector3[] barricadePositions = { new Vector3(-6.5f, 0f, -2.5f), new Vector3(6.5f, 0f, -2.0f), new Vector3(-2.5f, 0f, 6.0f), new Vector3(2.5f, 0f, 6.0f) };
-            foreach (Vector3 bp in barricadePositions) Piece("SpikeBarricade", CampBuilder.Barricade, bp, Mathf.Atan2(bp.x, bp.z) * Mathf.Rad2Deg + 90f);
+            foreach (Vector3 bp in barricadePositions) Piece("SpikeBarricade", bp, Mathf.Atan2(bp.x, bp.z) * Mathf.Rad2Deg + 90f);
 
             // 4. War standard by the fire, and the camp's clutter by a tent
-            Piece("WarStandard", CampBuilder.Standard, new Vector3(1.8f, 0f, 1.8f), 30f);
-            Piece("CampClutter", CampBuilder.Clutter, new Vector3(-2.2f, 0f, -3.6f), 160f);
+            Piece("WarStandard", new Vector3(1.8f, 0f, 1.8f), 30f);
+            Piece("CampClutter", new Vector3(-2.2f, 0f, -3.6f), 160f);
             yield return null;
         }
 

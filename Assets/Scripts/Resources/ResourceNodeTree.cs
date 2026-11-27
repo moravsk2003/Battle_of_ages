@@ -243,8 +243,7 @@ namespace BattleOfAges.Resources
 
         private void CreateStumpAndWoodPileVisuals()
         {
-            // A ringed stump and a few logs (SteppeTreeBuilder meshes on the shared prop material)
-            Material wood = Utils.MeshKit.PropMaterial();
+            // An axe-cut stump and a few chopped logs (SteppeTreeBuilder: the Blender ones with their baked maps, or code-built)
             if (stumpObj == null)
             {
                 stumpObj = new GameObject("TreeStump");
@@ -252,7 +251,7 @@ namespace BattleOfAges.Resources
                 float k = StumpRadius / 0.42f;
                 stumpObj.transform.localScale = new Vector3(k, Mathf.Lerp(1f, k, 0.5f), k);
                 stumpObj.AddComponent<MeshFilter>().sharedMesh = Utils.SteppeTreeBuilder.StumpMesh;
-                stumpObj.AddComponent<MeshRenderer>().sharedMaterial = wood;
+                stumpObj.AddComponent<MeshRenderer>().sharedMaterial = Utils.SteppeTreeBuilder.StumpMaterial;
             }
 
             if (woodPileObj == null)
@@ -272,7 +271,7 @@ namespace BattleOfAges.Resources
                     log.transform.localPosition = logOffsets[i];
                     log.transform.localRotation = Quaternion.Euler(0f, 75f + i * 12f + (i == 2 ? 40f : 0f), 0f);
                     log.AddComponent<MeshFilter>().sharedMesh = Utils.SteppeTreeBuilder.LogMesh;
-                    log.AddComponent<MeshRenderer>().sharedMaterial = wood;
+                    log.AddComponent<MeshRenderer>().sharedMaterial = Utils.SteppeTreeBuilder.LogMaterial;
                 }
             }
         }

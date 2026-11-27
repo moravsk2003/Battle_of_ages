@@ -322,8 +322,13 @@ namespace BattleOfAges.PlayModeTests
             foreach (Vector2 probe in probes)
             {
                 TeleportPlayer(player, probe);
-                yield return Run(1f);
-                leaders = Object.FindObjectsByType<HostileSettlementLeader>(FindObjectsSortMode.None);
+                // Chunks stream in a few ms a frame: in a full run (a slower editor) one second sometimes ended before the
+                // camp's chunk was built, so look every half second for up to three
+                for (int wait = 0; wait < 6 && leaders.Length == 0; wait++)
+                {
+                    yield return Run(0.5f);
+                    leaders = Object.FindObjectsByType<HostileSettlementLeader>(FindObjectsSortMode.None);
+                }
                 if (leaders.Length > 0) break;
             }
 

@@ -1,6 +1,40 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!43 &-1365226182850501990
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
+  m_Name: StorageChest
+  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
+  Category: Props
+  Parts:
+  - Name: StorageChest_Body
+    Parent: 
+    Position: {x: 0, y: 0, z: 0}
+    Rotation: {x: 0, y: 0, z: 0, w: 1}
+    Mesh: {fileID: 3544967528916979327}
+  - Name: StorageChest_Lid
+    Parent: 
+    Position: {x: 0.000000034969112, y: 0.64, z: -0.4}
+    Rotation: {x: -0, y: 0, z: 0, w: 1}
+    Mesh: {fileID: 138574928865182053}
+  Sockets: []
+  Far: {fileID: 7172100890878412256}
+  NearTriangles: 634
+  FarTriangles: 280
+  Bounds:
+    m_Center: {x: 0, y: 0.47269845, z: 0.008999944}
+    m_Extent: {x: 0.69878256, y: 0.47269845, z: 0.43699998}
+  BaseMap: {fileID: 2800000, guid: 5c52b9b111b5314488fa624b864bdf96, type: 3}
+  NormalMap: {fileID: 2800000, guid: d2ab01df14f88164389e124749040e23, type: 3}
+  OrmMap: {fileID: 2800000, guid: 2358ce07c0672984f825796fd5d0087d, type: 3}
+--- !u!43 &138574928865182053
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -178,7 +212,7 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
---- !u!43 &-277818980283605875
+--- !u!43 &3544967528916979327
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -356,41 +390,7 @@ Mesh:
       - serializedVersion: 1
         m_IndexStart: 0
         m_IndexCount: 0
---- !u!114 &11400000
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 68d4aa01b8e982246b430df0db43164f, type: 3}
-  m_Name: StorageChest
-  m_EditorClassIdentifier: BattleOfAges.Runtime::BattleOfAges.Utils.ImportedModel
-  Category: Props
-  Parts:
-  - Name: StorageChest_Body
-    Parent: 
-    Position: {x: 0, y: 0, z: 0}
-    Rotation: {x: 0, y: 0, z: 0, w: 1}
-    Mesh: {fileID: -277818980283605875}
-  - Name: StorageChest_Lid
-    Parent: 
-    Position: {x: 0.000000034969112, y: 0.64, z: -0.4}
-    Rotation: {x: -0, y: 0, z: 0, w: 1}
-    Mesh: {fileID: -1365226182850501990}
-  Sockets: []
-  Far: {fileID: 3350837962089766211}
-  NearTriangles: 634
-  FarTriangles: 280
-  Bounds:
-    m_Center: {x: 0, y: 0.47269845, z: 0.008999944}
-    m_Extent: {x: 0.69878256, y: 0.47269845, z: 0.43699998}
-  BaseMap: {fileID: 2800000, guid: 5c52b9b111b5314488fa624b864bdf96, type: 3}
-  NormalMap: {fileID: 2800000, guid: d2ab01df14f88164389e124749040e23, type: 3}
-  OrmMap: {fileID: 2800000, guid: 2358ce07c0672984f825796fd5d0087d, type: 3}
---- !u!43 &3350837962089766211
+--- !u!43 &7172100890878412256
 Mesh:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

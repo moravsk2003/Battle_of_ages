@@ -39,6 +39,29 @@ namespace BattleOfAges.Tests
             finally { Object.DestroyImmediate(go); }
         }
 
+        /// <summary>
+        /// The Blender wall and pier (Art/Blender/Buildings/Wall.py) stay lighter than the code-built ones they replace,
+        /// near and far: there are thousands of segments (MassProbe), the far mesh is what most of them draw.
+        /// </summary>
+        [Test]
+        public void ImportedWall_IsLighterThanTheCodeOne()
+        {
+            var pairs = new[]
+            {
+                ("Wall", Utils.WallBuilder.MeshOf(Utils.WallBuilder.Kind.Wall), Utils.WallBuilder.FarMeshOf(Utils.WallBuilder.Kind.Wall)),
+                ("WallPier", Utils.WallBuilder.PierMesh, Utils.WallBuilder.PierFarMesh),
+            };
+            foreach (var (name, near, far) in pairs)
+            {
+                Utils.ImportedModel m = Utils.ImportedModel.Load("Buildings", name);
+                if (m == null) continue; // not imported: the code one is used
+                int codeNear = near.triangles.Length / 3, codeFar = far.triangles.Length / 3;
+                Debug.Log($"[WallTris] {name}: near {m.NearTriangles} (code {codeNear}), far {m.FarTriangles} (code {codeFar})");
+                Assert.Less(m.NearTriangles, codeNear, name + " near");
+                Assert.LessOrEqual(m.FarTriangles, codeFar, name + " far");
+            }
+        }
+
         [Test]
         public void BetterOre_MakesAStrongerWall()
         {

@@ -105,6 +105,7 @@ namespace BattleOfAges.Player
             // input stops. A pause freezes the time, so the fall too.
             bool input = isControlEnabled && !GameWindows.BlockGameplay;
             HandleMovement(input);
+            RestoreUnitCollisions();
             if (input) HandleMouseLook();
         }
 
@@ -135,7 +136,7 @@ namespace BattleOfAges.Player
             if (!combatChecked) { combat = GetComponent<CombatUnit>(); combatChecked = true; }
             float speed = combat != null ? combat.MoveSpeed : moveSpeed; // CharacterSpeed formula (hero modifier 5)
             bool jumping = input && UniversalInput.IsJumpPressed() && isGrounded;
-            if (isGrounded && move.sqrMagnitude == 0f && !jumping && (transform.position - lastMovedPos).sqrMagnitude < 1e-4f)
+            if (isGrounded && move.sqrMagnitude == 0f && !jumping && fallenThrough.Count == 0 && (transform.position - lastMovedPos).sqrMagnitude < 1e-4f)
             {
                 return;
             }
@@ -188,6 +189,53 @@ namespace BattleOfAges.Player
                 characterController.Move(outward * Mathf.Max(0.05f, speed * Time.deltaTime));
             }
             lastMovedPos = transform.position;
+        }
+
+        // ------------------------------------------------------------------ no walking on heads
+        // The hero landed on the people's capsules and ran across an army over their heads, out of every sword's reach (reach
+        // is measured in 3D: 3 m up from their feet against a sword's 2.5). A unit touched from above lets it through instead:
+        // it drops into the crowd, and that unit blocks it again once their capsules no longer overlap.
+        private readonly System.Collections.Generic.List<CharacterController> fallenThrough = new System.Collections.Generic.List<CharacterController>(4);
+
+        /// <summary>Units the hero is falling (or fell) through, not stood on (tests).</summary>
+        public int UnitsFallenThrough => fallenThrough.Count;
+
+        private void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            // Another character's capsule (a unit, an animal), touched on its top half: walls and buildings are not capsules
+            if (!(hit.collider is CharacterController other) || other == characterController) return;
+            if (hit.normal.y < 0.5f || hit.point.y < other.bounds.center.y) return; // walked into its side: it blocks
+            if (fallenThrough.Contains(other)) return;
+            Physics.IgnoreCollision(characterController, other, true);
+            fallenThrough.Add(other);
+        }
+
+        /// <summary>How fast the hero is eased out of a unit it fell into, m/s.</summary>
+        private const float OutOfUnitSpeed = 4f;
+
+        private void RestoreUnitCollisions()
+        {
+            Vector3 push = Vector3.zero;
+            for (int i = fallenThrough.Count - 1; i >= 0; i--)
+            {
+                CharacterController other = fallenThrough[i];
+                if (other == null) { fallenThrough.RemoveAt(i); continue; }
+                Vector3 d = transform.position - other.bounds.center; d.y = 0f;
+                float apart = characterController.radius * transform.lossyScale.x + other.bounds.extents.x + 0.05f;
+                if (d.sqrMagnitude < apart * apart)
+                {
+                    // Still inside it: blocking now would lift the hero back on top. The crowd does not part for the hero (it is
+                    // not in their grid) and a unit that strikes stands still, so the hero steps out of it by itself.
+                    float dist = d.magnitude;
+                    Vector3 dir = dist > 1e-3f ? d / dist : -transform.forward;
+                    push += dir * (apart - dist);
+                    continue;
+                }
+                if (characterController.enabled && other.enabled) Physics.IgnoreCollision(characterController, other, false);
+                fallenThrough.RemoveAt(i);
+            }
+            if (push.sqrMagnitude > 1e-6f && characterController.enabled && Time.deltaTime > 0f)
+                characterController.Move(Vector3.ClampMagnitude(push, OutOfUnitSpeed * Time.deltaTime)); // (others still block it)
         }
 
         private void HandleMouseLook()

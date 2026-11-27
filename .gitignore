@@ -95,3 +95,7 @@ Thumbs.db
 
 # Player builds
 /[Bb]uilds/
+
+# Blender backups and Python caches
+*.blend1
+__pycache__/

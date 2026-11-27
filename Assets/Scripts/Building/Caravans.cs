@@ -24,6 +24,13 @@ namespace BattleOfAges.Building
         private float deadline, stuck, aside;
         private Vector3 lastAt;
 
+        /// <summary>CARAVAN_CODE=1: the code-built cart even where the Blender one is imported (same-day A/B).</summary>
+        private static readonly bool CodeCartOnly = System.Environment.GetEnvironmentVariable("CARAVAN_CODE") == "1";
+        private const float WheelRadius = 0.45f;
+        private Transform[] wheels;
+        private Quaternion[] wheelRest;
+        private float wheelTurn;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => all.Clear();
 
@@ -39,10 +46,23 @@ namespace BattleOfAges.Building
             Vector3 woodS = new Vector3(4f, 0f, 0.25f), clothS = new Vector3(1f, 0f, 0.2f);
             Color wood = new Color(0.36f, 0.23f, 0.12f), dark = new Color(0.2f, 0.13f, 0.08f), mule = new Color(0.32f, 0.27f, 0.22f);
             Color load = good == CaravanGood.Wood ? new Color(0.55f, 0.38f, 0.2f) : good == CaravanGood.Food ? new Color(0.8f, 0.68f, 0.35f) : new Color(0.45f, 0.46f, 0.5f);
-            kit.Box(Matrix4x4.Translate(new Vector3(0f, 0.95f, -0.8f)), new Vector3(1.3f, 0.35f, 2.2f), 0.04f, woodS, _ => wood);
-            kit.Box(Matrix4x4.Translate(new Vector3(0f, 1.4f, -0.8f)), new Vector3(1.05f, 0.6f, 1.8f), 0.08f, clothS, _ => load);
-            foreach (float x in new[] { -0.75f, 0.75f })
-                kit.Box(Matrix4x4.Translate(new Vector3(x, 0.45f, -0.8f)), new Vector3(0.14f, 0.9f, 0.9f), 0.03f, woodS, _ => dark);
+            // The Blender cart (Art/Blender/Props/CaravanCart.py: planks, spoked wheels, sacks and barrels, baked maps) with
+            // its wheels as parts that turn; the mule stays code-built
+            ImportedModel cart = CodeCartOnly ? null : ImportedModel.Load("Props", "CaravanCart");
+            Transform[] wheels = null;
+            if (cart != null)
+            {
+                GameObject model = cart.Spawn(go.transform, "CartModel");
+                model.transform.localPosition = new Vector3(0f, 0f, -0.8f);
+                wheels = new[] { ImportedModel.Find(model, "CaravanCart_WheelL"), ImportedModel.Find(model, "CaravanCart_WheelR") };
+            }
+            else
+            {
+                kit.Box(Matrix4x4.Translate(new Vector3(0f, 0.95f, -0.8f)), new Vector3(1.3f, 0.35f, 2.2f), 0.04f, woodS, _ => wood);
+                kit.Box(Matrix4x4.Translate(new Vector3(0f, 1.4f, -0.8f)), new Vector3(1.05f, 0.6f, 1.8f), 0.08f, clothS, _ => load);
+                foreach (float x in new[] { -0.75f, 0.75f })
+                    kit.Box(Matrix4x4.Translate(new Vector3(x, 0.45f, -0.8f)), new Vector3(0.14f, 0.9f, 0.9f), 0.03f, woodS, _ => dark);
+            }
             kit.Box(Matrix4x4.Translate(new Vector3(0f, 0.95f, 1.15f)), new Vector3(0.45f, 0.6f, 1.2f), 0.06f, clothS, _ => mule);
             kit.Box(Matrix4x4.Translate(new Vector3(0f, 1.3f, 1.9f)), new Vector3(0.28f, 0.34f, 0.55f), 0.05f, clothS, _ => mule);
             foreach (float x in new[] { -0.14f, 0.14f })
@@ -51,6 +71,11 @@ namespace BattleOfAges.Building
             go.AddComponent<MeshFilter>().sharedMesh = kit.ToMesh("Caravan");
             go.AddComponent<MeshRenderer>().sharedMaterial = MeshKit.PropMaterial();
             Caravan c = go.AddComponent<Caravan>();
+            if (wheels != null && wheels[0] != null && wheels[1] != null)
+            {
+                c.wheels = wheels;
+                c.wheelRest = new[] { wheels[0].localRotation, wheels[1].localRotation };
+            }
             c.From = from;
             c.To = to;
             c.Good = good;
@@ -77,8 +102,19 @@ namespace BattleOfAges.Building
             if (stuck > 4f) { stuck = 0f; aside = 5f; }
             if (aside > 0f) { aside -= Time.deltaTime; dir = Quaternion.Euler(0f, 70f, 0f) * dir; }
 
+            Vector3 before = transform.position;
             GroundMotor.Move(transform, -1, dir * GameBalance.CaravanSpeed, Radius, Time.deltaTime, true);
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), 4f * Time.deltaTime);
+            TurnWheels(Vector3.Dot(transform.position - before, transform.forward));
+        }
+
+        /// <summary>The wheels roll with the ground the cart covers (about the axle, the cart's X).</summary>
+        private void TurnWheels(float along)
+        {
+            if (wheels == null) return;
+            wheelTurn = Mathf.Repeat(wheelTurn + along / WheelRadius * Mathf.Rad2Deg, 360f);
+            Quaternion roll = Quaternion.AngleAxis(wheelTurn, Vector3.right);
+            for (int i = 0; i < wheels.Length; i++) wheels[i].localRotation = roll * wheelRest[i];
         }
 
         private void Deliver(TownHall hall)

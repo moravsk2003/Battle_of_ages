@@ -1,6 +1,7 @@
 using System.Collections;
 using UnityEngine;
 using BattleOfAges.RTS;
+using BattleOfAges.Utils;
 
 namespace BattleOfAges.Combat
 {
@@ -20,7 +21,28 @@ namespace BattleOfAges.Combat
         {
             healthComponent = GetComponent<HealthComponent>();
             dummyCollider = GetComponent<Collider>();
+            UseImportedModel();
             renderers = GetComponentsInChildren<MeshRenderer>();
+        }
+
+        /// <summary>
+        /// The Blender model (Art/Blender/Props/TrainingDummy.py: straw sheaf, burlap tabard with the target, sack head,
+        /// ropes, pole) in place of the scene's primitives, when imported; DUMMY_CODE=1 keeps the old one (same-day A/B).
+        /// The collider stays the scene's capsule. DummyWiggleAnimation rocks its part TrainingDummy_Post.
+        /// </summary>
+        private void UseImportedModel()
+        {
+            if (System.Environment.GetEnvironmentVariable("DUMMY_CODE") == "1") return;
+            ImportedModel model = ImportedModel.Load("Props", "TrainingDummy");
+            if (model == null) return;
+            Transform old = transform.Find("VisualModel");
+            if (old != null)
+            {
+                old.name = "VisualModel_Code"; // Destroy waits for the frame's end: out of the way of Find now
+                old.gameObject.SetActive(false);
+                Destroy(old.gameObject);
+            }
+            model.Spawn(transform, "VisualModel");
         }
 
         private void OnEnable()

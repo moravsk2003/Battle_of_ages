@@ -51,7 +51,31 @@ namespace BattleOfAges.Utils
         /// a player report: "the houses load the PC" - every house drew all 21k triangles, and again in each shadow
         /// cascade).
         /// </summary>
-        public static GameObject Attach(Transform root) => MeshKit.AttachWithLod(root, "HouseModel", Mesh, FarMesh, 0.12f);
+        public static GameObject Attach(Transform root)
+        {
+            // The Blender cottage (Art/Blender/Buildings/WorkerHouse.py: the same design baked onto ~800 triangles), if imported
+            if (Imported is ImportedModel m) return m.Spawn(root, "HouseModel", 0.12f);
+            return MeshKit.AttachWithLod(root, "HouseModel", Mesh, FarMesh, 0.12f);
+        }
+
+        private static ImportedModel imported;
+        private static bool lookedForImported;
+
+        /// <summary>The imported cottage, or null (a real C# null) when there is none: then the code-built one is used.</summary>
+        private static ImportedModel Imported
+        {
+            get
+            {
+                if (!lookedForImported)
+                {
+                    lookedForImported = true;
+                    if (Environment.GetEnvironmentVariable("HOUSES_CODE") == "1") return null; // same-day A/B in the probes
+                    ImportedModel m = ImportedModel.Load("Buildings", "WorkerHouse");
+                    imported = m != null && m.Parts.Count > 0 && m.Parts[0].Mesh != null ? m : null;
+                }
+                return imported;
+            }
+        }
 
         private static Mesh BuildFar()
         {
@@ -453,7 +477,16 @@ namespace BattleOfAges.Utils
         // ------------------------------------------------------------------ chimney and props
 
         /// <summary>Where smoke comes out, in the model's frame.</summary>
-        public static Vector3 ChimneyTop => new Vector3(0.78f, Ridge + 0.75f, -(D + 0.27f));
+        public static Vector3 ChimneyTop
+        {
+            get
+            {
+                if (Imported is ImportedModel m)
+                    foreach (ImportedModel.Socket s in m.Sockets)
+                        if (s.Name == "Socket_ChimneyTop") return s.Position;
+                return new Vector3(0.78f, Ridge + 0.75f, -(D + 0.27f));
+            }
+        }
 
         private static void Chimney()
         {

@@ -9,7 +9,8 @@ namespace BattleOfAges.Utils
     /// back, the door flaps tied open, poles, guy ropes to pegs and a bedroll inside; a cheval-de-frise barricade (a log
     /// with sharpened stakes through it, crossed); a campfire (a ring of stones, charred logs, glowing embers); a war
     /// standard (pole, crossbar, a ragged swallow-tailed banner, an iron spike); and camp clutter (crates, a barrel, a
-    /// spear rack).
+    /// spear rack). Spawn puts a piece in the camp: its Blender model with baked textures where one is imported
+    /// (Models/Props/RaiderTent, from Art/Blender/Props/RaiderCampTent.py), these meshes otherwise.
     /// </summary>
     public static class CampBuilder
     {
@@ -221,6 +222,39 @@ namespace BattleOfAges.Utils
                 Vector3 tip = foot + new Vector3(0f, 2.0f, -0.32f);
                 kit.Lathe(Matrix4x4.TRS(tip, Quaternion.FromToRotation(Vector3.up, new Vector3(0f, 2.0f, -0.32f).normalized), Vector3.one),
                           new[] { new Vector2(0f, 0f), new Vector2(0.035f, 0.02f), new Vector2(0f, 0.22f) }, 4, IronS, (i, a) => Iron);
+            }
+        }
+
+        /// <summary>CAMP_CODE=1: the code-built pieces even where the Blender ones are imported (same-day A/B in the probes).</summary>
+        private static readonly bool CodeOnly = Environment.GetEnvironmentVariable("CAMP_CODE") == "1";
+        private static readonly System.Collections.Generic.Dictionary<string, ImportedModel> imported = new System.Collections.Generic.Dictionary<string, ImportedModel>();
+
+        /// <summary>The imported Blender model Props/&lt;piece&gt; (Art/Blender/Props/RaiderCamp*.py), or null (a real C# null) when there is none.</summary>
+        private static ImportedModel Imported(string piece)
+        {
+            if (CodeOnly) return null;
+            if (!imported.TryGetValue(piece, out ImportedModel m))
+            {
+                m = ImportedModel.Load("Props", piece);
+                if (m == null || m.Parts.Count == 0 || m.Parts[0].Mesh == null) m = null;
+                imported[piece] = m;
+            }
+            return m;
+        }
+
+        /// <summary>
+        /// A camp piece under parent by its name (RaiderTent, SpikeBarricade, WarStandard, CampClutter): the Blender model
+        /// with baked textures if it is imported, else the code-built mesh.
+        /// </summary>
+        public static GameObject Spawn(Transform parent, string piece)
+        {
+            if (Imported(piece) is ImportedModel m) return m.Spawn(parent, piece, 0.06f);
+            switch (piece)
+            {
+                case "RaiderTent": return Attach(parent, piece, Tent, TentFar);
+                case "SpikeBarricade": return Attach(parent, piece, Barricade);
+                case "WarStandard": return Attach(parent, piece, Standard);
+                default: return Attach(parent, piece, Clutter);
             }
         }
 

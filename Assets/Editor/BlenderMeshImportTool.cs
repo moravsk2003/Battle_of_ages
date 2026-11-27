@@ -32,7 +32,7 @@ namespace BattleOfAges.EditorTools
         public static string OutputPathFor(string assetPath) =>
             $"Assets/Resources/{ImportedModel.ResourcesFolder}/{CategoryOf(assetPath)}/{Path.GetFileNameWithoutExtension(assetPath)}.asset";
 
-        public override uint GetVersion() => 3;
+        public override uint GetVersion() => 5;
 
         /// <summary>Texture set of a model: &lt;Name&gt;_BaseColor (sRGB), _Normal (normal map), _ORM (linear) next to its FBX.</summary>
         public static readonly string[] TextureSuffixes = { "_BaseColor", "_Normal", "_ORM" };
@@ -62,9 +62,14 @@ namespace BattleOfAges.EditorTools
             importer.mipmapEnabled = true;
             importer.alphaSource = TextureImporterAlphaSource.FromInput; // leaf atlases are cut by alpha (the others have none)
             importer.alphaIsTransparency = true; // colour bled under the cut-out: no dark fringes in the mips
+            // Alpha-cut cards: each mip keeps the cut-out's coverage at the shader's cutoff (0.5); plain averaging thinned
+            // needles below it with distance and far spruces stood bare
+            importer.mipMapsPreserveCoverage = true;
+            importer.alphaTestReferenceValue = 0.5f;
             importer.wrapMode = TextureWrapMode.Repeat; // tiling sets (bark) run past 0..1; baked sets keep their margins
             importer.anisoLevel = 4;
-            importer.maxTextureSize = 2048;
+            // a cottage's one set covers ~70 m2 of walls and roof: 4096 keeps ~500 px a metre (2048 for props and plants)
+            importer.maxTextureSize = assetPath.Contains("/Buildings/") ? 4096 : 2048;
             importer.textureCompression = TextureImporterCompression.CompressedHQ; // BC7 / BC5: no blocky normals
         }
 

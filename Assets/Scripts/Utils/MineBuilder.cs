@@ -10,6 +10,8 @@ namespace BattleOfAges.Utils
     /// so the dark goes back - a rail track with sleepers out to where the ore is taken (MineNode's output, 2.8 m in
     /// front), a wooden cart of ore on iron wheels, an ore heap with a pick leaning on it and a lantern post. One mesh built
     /// once and shared, a light one for afar, on the shared prop material (the old mine was spheres and boxes).
+    /// When imported, the Blender mine (Buildings/Mine, Art/Blender/Buildings/Mine.py) is drawn instead: the same design
+    /// baked onto ~4.9k triangles, with a real throat in front of the dark; MINES_CODE=1 keeps this code-built one.
     /// </summary>
     public static class MineBuilder
     {
@@ -47,9 +49,44 @@ namespace BattleOfAges.Utils
         /// <summary>Adds the mine model under the building root (full near, light past ~35 m).</summary>
         public static GameObject Attach(Transform root)
         {
-            GameObject model = MeshKit.AttachWithLod(root, "MineModel", Mesh, FarMesh, 0.1f);
+            // The Blender mine (Art/Blender/Buildings/Mine.py: the same design baked onto a light mesh, a real throat), if imported
+            GameObject model = Imported is ImportedModel m ? m.Spawn(root, "MineModel", 0.1f) : MeshKit.AttachWithLod(root, "MineModel", Mesh, FarMesh, 0.1f);
             AttachDark(root);
             return model;
+        }
+
+        private static ImportedModel imported;
+        private static bool lookedForImported;
+
+        /// <summary>The imported mine, or null (a real C# null) when there is none: then the code-built one is used.</summary>
+        private static ImportedModel Imported
+        {
+            get
+            {
+                if (!lookedForImported)
+                {
+                    lookedForImported = true;
+                    if (Environment.GetEnvironmentVariable("MINES_CODE") == "1") return null; // same-day A/B in the probes
+                    ImportedModel m = ImportedModel.Load("Buildings", "Mine");
+                    imported = m != null && m.Parts.Count > 0 && m.Parts[0].Mesh != null ? m : null;
+                }
+                return imported;
+            }
+        }
+
+        /// <summary>
+        /// Where the adit's unlit dark stands (model frame z): at the timber set's face on the code mine; at the back of the
+        /// throat on the Blender one (Socket_AditDark), so its rock walls, lagging and second set show in front of it.
+        /// </summary>
+        private static float DarkZ
+        {
+            get
+            {
+                if (Imported is ImportedModel m)
+                    foreach (ImportedModel.Socket s in m.Sockets)
+                        if (s.Name == "Socket_AditDark") return s.Position.z;
+                return AditZ + 0.06f;
+            }
         }
 
         private static float Rand(float a, float b) => a + (b - a) * (float)rng.NextDouble();
@@ -149,7 +186,8 @@ namespace BattleOfAges.Utils
 
         /// <summary>
         /// The mouth's dark, drawn unlit so that neither sun nor moon lights it: pure black at the heart, a little of the rock's
-        /// brown at the edge, and smaller and dimmer timber frames and rails going away in it, so the eye sees depth.
+        /// brown at the edge, and smaller and dimmer timber frames and rails going away in it, so the eye sees depth (on the
+        /// code mine; behind the Blender mine's real throat it is plain black).
         /// </summary>
         private static void AttachDark(Transform parent)
         {
@@ -172,7 +210,7 @@ namespace BattleOfAges.Utils
             var v = new List<Vector3>();
             var c = new List<Color>();
             var t = new List<int>();
-            float z = AditZ + 0.06f, w = AditHalfW - 0.03f, h = AditH;
+            float z = DarkZ, w = AditHalfW - 0.03f, h = AditH;
             void Quad(Vector3 a, Vector3 b, Vector3 d, Vector3 e, Color ca, Color cb, Color cd, Color ce)
             {
                 int i = v.Count;
@@ -181,7 +219,10 @@ namespace BattleOfAges.Utils
                 t.Add(i); t.Add(i + 1); t.Add(i + 2);
                 t.Add(i); t.Add(i + 2); t.Add(i + 3);
             }
-            Color black = Color.black, edge = new Color(0.075f, 0.058f, 0.045f);
+            // The Blender mine has a real throat (rock walls, lagging, a second set, rails) in front of the dark: there it is
+            // plain black, no drawn frames or rails (unlit vertex colours read far lighter than the shaded throat round them)
+            bool realThroat = Imported != null;
+            Color black = Color.black, edge = realThroat ? black : new Color(0.075f, 0.058f, 0.045f);
             // The heart is smaller than the mouth and low: the walls fade into it
             Vector3 bl = new Vector3(-w * 0.42f, h * 0.05f, z), br = new Vector3(w * 0.42f, h * 0.05f, z), tl = new Vector3(-w * 0.42f, h * 0.58f, z), tr = new Vector3(w * 0.42f, h * 0.58f, z);
             Vector3 obl = new Vector3(-w, 0f, z), obr = new Vector3(w, 0f, z), otl = new Vector3(-w, h, z), otr = new Vector3(w, h, z);
@@ -195,6 +236,7 @@ namespace BattleOfAges.Utils
             float front = z + 0.002f;
             foreach ((float share, float glow) in new[] { (0.74f, 0.05f), (0.52f, 0.025f), (0.36f, 0.012f) })
             {
+                if (realThroat) break;
                 float fw = w * share, fh = h * (0.08f + share * 0.84f), foot = h * (0.32f * (1f - share)), thick = 0.09f * share;
                 Color wood = new Color(glow * 1.25f, glow, glow * 0.75f);
                 Quad(new Vector3(-fw, foot, front), new Vector3(-fw, fh, front), new Vector3(-fw + thick, fh, front), new Vector3(-fw + thick, foot, front), wood, wood, wood, wood);
@@ -203,7 +245,7 @@ namespace BattleOfAges.Utils
             }
             // The rails run into the dark
             Color rail = new Color(0.06f, 0.06f, 0.065f);
-            foreach (float s in new[] { -1f, 1f })
+            foreach (float s in realThroat ? new float[0] : new[] { -1f, 1f })
                 Quad(new Vector3(s * 0.34f, 0f, front), new Vector3(s * 0.09f, h * 0.2f, front), new Vector3(s * 0.08f, h * 0.2f, front), new Vector3(s * 0.28f, 0f, front), rail, black, black, rail);
 
             var mesh = new Mesh { name = "AditDark" };

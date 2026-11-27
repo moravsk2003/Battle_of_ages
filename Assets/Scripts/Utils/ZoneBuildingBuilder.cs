@@ -1,5 +1,7 @@
+using System;
 using UnityEngine;
 using BattleOfAges.Building;
+using Object = UnityEngine.Object;
 
 namespace BattleOfAges.Utils
 {
@@ -12,17 +14,103 @@ namespace BattleOfAges.Utils
         private static readonly Color Stone = new Color(0.52f, 0.5f, 0.47f), Banner = new Color(0.62f, 0.12f, 0.12f), Iron = new Color(0.3f, 0.3f, 0.32f);
         private static Mesh field, sawmill, market, headquarters, receptionHall, embassy;
 
-        private static GameObject Root(string name, BuildingType type, Mesh mesh, Vector3 colliderSize)
+        // ---------------------------------------------------------------- the Blender models (Art/Blender/Buildings)
+        private static readonly System.Collections.Generic.Dictionary<string, ImportedModel> imported = new System.Collections.Generic.Dictionary<string, ImportedModel>();
+
+        /// <summary>
+        /// The imported model of that name (Assets/Models/Buildings, baked textures), or null (a real C# null) when there
+        /// is none or ZONES_CODE=1 (same-day A/B in the probes): then the code-built one is used.
+        /// </summary>
+        public static ImportedModel Imported(string model)
+        {
+            if (imported.TryGetValue(model, out ImportedModel found)) return found;
+            ImportedModel m = null;
+            if (Environment.GetEnvironmentVariable("ZONES_CODE") != "1")
+            {
+                m = ImportedModel.Load("Buildings", model);
+                if (m == null || m.Parts.Count == 0 || m.Parts[0].Mesh == null) m = null;
+            }
+            imported[model] = m;
+            return m;
+        }
+
+        /// <summary>All of an imported model's near parts merged into one mesh in the model's space (one draw, drapable).</summary>
+        private static Mesh Merged(ImportedModel m, string meshName)
+        {
+            var frames = new System.Collections.Generic.Dictionary<string, Matrix4x4> { [""] = Matrix4x4.identity };
+            var parts = new System.Collections.Generic.List<CombineInstance>();
+            for (int i = 0; i < m.Parts.Count; i++)
+            {
+                ImportedModel.Part p = m.Parts[i];
+                Matrix4x4 at = i == 0 ? Matrix4x4.identity
+                    : (frames.TryGetValue(p.Parent, out Matrix4x4 up) ? up : Matrix4x4.identity) * Matrix4x4.TRS(p.Position, p.Rotation, Vector3.one);
+                frames[p.Name] = at;
+                if (p.Mesh != null) parts.Add(new CombineInstance { mesh = p.Mesh, transform = at });
+            }
+            var mesh = new Mesh { name = meshName, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.CombineMeshes(parts.ToArray(), true, true);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Meshes stacked as the submeshes of one (each keeps its own material; one mesh to drape).</summary>
+        private static Mesh Stacked(string meshName, params Mesh[] meshes)
+        {
+            var parts = new CombineInstance[meshes.Length];
+            for (int i = 0; i < meshes.Length; i++) parts[i] = new CombineInstance { mesh = meshes[i], transform = Matrix4x4.identity };
+            var mesh = new Mesh { name = meshName, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.CombineMeshes(parts, false, true);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        // ---------------------------------------------------------------- the Blender field: the land (Field) and the wheat (FieldCrop)
+        private static Material cropMaterial;
+
+        /// <summary>
+        /// Both halves of the Blender field (Art/Blender/Buildings/Field.py), or false (the code-built field): the baked land
+        /// and the wheat, alpha-cut cards on the foliage shader that sway in the wind like the tree crowns.
+        /// </summary>
+        private static bool ImportedField(out ImportedModel land, out ImportedModel crop)
+        {
+            land = Imported("Field");
+            crop = Imported("FieldCrop");
+            return land != null && crop != null && crop.BaseMap != null;
+        }
+
+        /// <summary>The field's materials, one per submesh: the land's (baked maps) and the wheat cards'; the prop material alone for the code-built field.</summary>
+        private static Material[] FieldMaterials()
+        {
+            if (!ImportedField(out ImportedModel land, out ImportedModel crop)) return new[] { MeshKit.PropMaterial() };
+            if (cropMaterial == null)
+            {
+                Material foliage = ProceduralVisualMaterials.Get(ProceduralVisualMaterials.Surface.Foliage, Color.white, 0f, 0.25f);
+                if (foliage == null) return new[] { land.Material };
+                cropMaterial = new Material(foliage) { name = "MAT_FieldCrop", enableInstancing = true };
+                cropMaterial.SetFloat("_Textured", 1f);
+                cropMaterial.SetTexture("_LeafMap", crop.BaseMap);
+                cropMaterial.SetColor("_BaseColor", Color.white);
+                cropMaterial.SetFloat("_Cutoff", 0.5f);
+                cropMaterial.SetFloat("_Translucency", 0.3f);
+                cropMaterial.SetFloat("_WindStrength", 0.07f);
+            }
+            return new[] { land.Material, cropMaterial };
+        }
+
+        /// <summary>The material for a zone building's mesh: its imported model's (baked maps), else the shared prop one.</summary>
+        private static Material Look(string model) => Imported(model) is ImportedModel m ? m.Material : MeshKit.PropMaterial();
+
+        private static GameObject Root(string name, BuildingType type, Mesh mesh, Vector3 colliderSize, string model = null, Material[] looks = null)
         {
             var root = new GameObject(name);
             root.AddComponent<BuildingNode>().SetType(type);
-            Material look = MeshKit.PropMaterial();
-            if (look != null)
+            looks = looks ?? new[] { model != null ? Look(model) : MeshKit.PropMaterial() };
+            if (looks[0] != null)
             {
-                var model = new GameObject("Model");
-                model.transform.SetParent(root.transform, false);
-                model.AddComponent<MeshFilter>().sharedMesh = mesh;
-                model.AddComponent<MeshRenderer>().sharedMaterial = look;
+                var holder = new GameObject("Model");
+                holder.transform.SetParent(root.transform, false);
+                holder.AddComponent<MeshFilter>().sharedMesh = mesh;
+                holder.AddComponent<MeshRenderer>().sharedMaterials = looks;
             }
             BoxCollider col = root.AddComponent<BoxCollider>();
             col.center = new Vector3(0f, colliderSize.y * 0.5f, 0f);
@@ -33,7 +121,7 @@ namespace BattleOfAges.Utils
         public static GameObject CreateField(string name = "Field")
         {
             if (field == null) field = FieldMesh();
-            GameObject go = Root(name, BuildingType.Field, field, new Vector3(13f, 0.6f, 13f));
+            GameObject go = Root(name, BuildingType.Field, field, new Vector3(13f, 0.6f, 13f), looks: FieldMaterials());
             go.GetComponent<BoxCollider>().isTrigger = true; // for the mouse only: farmers walk on it, and a solid one above the ground kept them off
             go.AddComponent<FieldNode>();
             return go;
@@ -148,6 +236,8 @@ namespace BattleOfAges.Utils
             get
             {
                 if (fieldFar != null) return fieldFar;
+                if (ImportedField(out ImportedModel land, out ImportedModel crop) && land.Far != null && crop.Far != null)
+                    return fieldFar = Stacked("FieldFar", land.Far, crop.Far); // (the land as a quad, a line of big cards a row)
                 var kit = new MeshKit();
                 B(kit, new Vector3(0f, 0.02f, 0f), new Vector3(13.2f, 0.12f, 13.2f), Soil * 0.9f);
                 Color corn = Color.Lerp(new Color(0.55f, 0.58f, 0.24f), Color.Lerp(Crop, new Color(0.88f, 0.72f, 0.33f), 0.5f), 0.6f);
@@ -164,15 +254,15 @@ namespace BattleOfAges.Utils
         /// </summary>
         public static void AttachField(GameObject root, Mesh nearDraped)
         {
-            Material look = MeshKit.PropMaterial();
-            if (look == null) return;
+            Material[] looks = FieldMaterials();
+            if (looks[0] == null) return;
             Renderer Part(string name, Mesh m)
             {
                 var p = new GameObject(name);
                 p.transform.SetParent(root.transform, false);
                 p.AddComponent<MeshFilter>().sharedMesh = m;
                 MeshRenderer mr = p.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = look;
+                mr.sharedMaterials = looks;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 return mr;
             }
@@ -195,12 +285,27 @@ namespace BattleOfAges.Utils
         public static Mesh SawmillModel => sawmill != null ? sawmill : (sawmill = SawmillMesh());
 
         /// <summary>A field's site: the land ploughed, nothing yet growing.</summary>
-        public static Mesh FieldSite { get { if (fieldSite == null) { var kit = new MeshKit(); Tilth(kit); fieldSite = kit.ToMesh("FieldSite"); } return fieldSite; } }
+        public static Mesh FieldSite
+        {
+            get
+            {
+                if (fieldSite != null) return fieldSite;
+                if (ImportedField(out ImportedModel land, out _)) return fieldSite = land.Parts[0].Mesh; // Field_Body: the tilled land alone
+                var kit = new MeshKit();
+                Tilth(kit);
+                return fieldSite = kit.ToMesh("FieldSite");
+            }
+        }
+
+        /// <summary>A field's site's material (ConstructionSite): the imported field's, else the shared prop one.</summary>
+        public static Material FieldSiteMaterial => FieldMaterials()[0];
         private static Mesh fieldSite;
 
         /// <summary>Ploughed land with wheat on it: no platform, the ground itself changes (lying on the relief, FieldNode). Thin round stalks with tapering ears, leaning each its own way.</summary>
         private static Mesh FieldMesh()
         {
+            // The Blender field (Art/Blender/Buildings/Field.py): the baked land and the wheat cards as two submeshes, if imported
+            if (ImportedField(out ImportedModel land, out ImportedModel crop)) return Stacked("Field", Merged(land, "FieldLand"), Merged(crop, "FieldCrop"));
             var kit = new MeshKit();
             Tilth(kit);
             var rng = new System.Random(4217);

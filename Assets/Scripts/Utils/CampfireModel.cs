@@ -11,17 +11,40 @@ namespace BattleOfAges.Utils
     {
         private const float LightHeight = 1.35f, LightIntensity = 3.2f;
         private static Mesh mesh;
+        private static ImportedModel imported;
+        private static bool lookedForImported;
         private Light fireLight;
+
+        /// <summary>The imported body, or null (a real C# null) when there is none: then the code-built one is used.</summary>
+        private static ImportedModel Imported
+        {
+            get
+            {
+                if (!lookedForImported)
+                {
+                    lookedForImported = true;
+                    if (System.Environment.GetEnvironmentVariable("CAMPFIRE_CODE") == "1") return null; // same-day A/B
+                    ImportedModel m = ImportedModel.Load("Props", "Campfire");
+                    imported = m != null && m.Parts.Count > 0 && m.Parts[0].Mesh != null ? m : null;
+                }
+                return imported;
+            }
+        }
 
         private void Awake()
         {
             Material look = MeshKit.PropMaterial();
             if (look == null) return;
-            if (mesh == null) mesh = Build();
-            var go = new GameObject("CampfireBody");
-            go.transform.SetParent(transform, false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>().sharedMaterial = look;
+            // The Blender body (Art/Blender/Props/Campfire.py: the same stones, ash and logs, baked), if imported
+            if (Imported is ImportedModel m) m.Spawn(transform, "CampfireBody", 0.03f);
+            else
+            {
+                if (mesh == null) mesh = Build();
+                var go = new GameObject("CampfireBody");
+                go.transform.SetParent(transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = look;
+            }
 
             Transform old = transform.Find("FireParticles");
             if (old != null) old.gameObject.SetActive(false);

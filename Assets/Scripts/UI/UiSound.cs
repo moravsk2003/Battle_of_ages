@@ -19,7 +19,17 @@ namespace BattleOfAges.UI
         private static readonly Dictionary<Kind, float> lastPlayed = new Dictionary<Kind, float>();
 
         /// <summary>How loud each sound is next to the others.</summary>
-        private static float Volume(Kind k) => k == Kind.Hover ? 0.12f : k == Kind.Click ? 0.35f : k == Kind.Open ? 0.25f : k == Kind.Alert ? 0.55f : 0.4f;
+        private static float Volume(Kind k)
+        {
+            switch (k)
+            {
+                case Kind.Hover: return 0.22f;
+                case Kind.Open: return 0.30f;
+                case Kind.Click: return 0.34f;
+                case Kind.Alert: return 0.48f;
+                default: return 0.36f; // Error, Success
+            }
+        }
 
         public static void Play(Kind kind)
         {

@@ -160,6 +160,57 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
+        public void SettingsManager_SliderToGain_IsPerceptualAndBounded()
+        {
+            Assert.AreEqual(0f, Managers.SettingsManager.SliderToGain(-0.5f), 1e-5f);
+            Assert.AreEqual(0f, Managers.SettingsManager.SliderToGain(0f), 1e-5f);
+            Assert.AreEqual(0.25f, Managers.SettingsManager.SliderToGain(0.5f), 1e-5f);
+            Assert.AreEqual(1f, Managers.SettingsManager.SliderToGain(1f), 1e-5f);
+            Assert.AreEqual(1f, Managers.SettingsManager.SliderToGain(1.5f), 1e-5f);
+        }
+
+        [Test]
+        public void GameMusic_EqualPowerWeights_PreservesConstantPower()
+        {
+            foreach (float t in new[] { 0f, 0.25f, 0.5f, 0.75f, 1f })
+            {
+                GameMusic.EqualPowerWeights(t, out float inW, out float outW);
+                Assert.GreaterOrEqual(inW, 0f);
+                Assert.GreaterOrEqual(outW, 0f);
+                Assert.AreEqual(1f, inW * inW + outW * outW, 1e-4f, "t=" + t);
+            }
+        }
+
+        [Test]
+        public void GameSound_PolyphonyScale_AttenuatesCrowdedMix()
+        {
+            Assert.AreEqual(1f, GameSound.PolyphonyScale(0), 1e-5f);
+            Assert.AreEqual(1f, GameSound.PolyphonyScale(3), 1e-5f);
+            float prev = 1f;
+            foreach (int count in new[] { 4, 8, 16, 24 })
+            {
+                float s = GameSound.PolyphonyScale(count);
+                Assert.Less(s, prev, "voices=" + count);
+                Assert.Greater(s, 0.25f, "voices=" + count);
+                prev = s;
+            }
+        }
+
+        [Test]
+        public void GameSound_OrthoPan_CentersAtFocusAndPansAcrossViewport()
+        {
+            Vector3 right = Vector3.right;
+            Assert.AreEqual(0f, GameSound.OrthoPan(Vector3.zero, right, 20f, 1.6f), 1e-5f);
+            float panRight = GameSound.OrthoPan(new Vector3(16f, 0f, 0f), right, 20f, 1.6f);
+            float panLeft = GameSound.OrthoPan(new Vector3(-16f, 0f, 0f), right, 20f, 1.6f);
+            Assert.Greater(panRight, 0.2f);
+            Assert.Less(panLeft, -0.2f);
+            Assert.AreEqual(-panRight, panLeft, 1e-4f);
+            Assert.AreEqual(0.65f, GameSound.OrthoPan(new Vector3(200f, 0f, 0f), right, 20f, 1.6f), 1e-4f);
+            Assert.AreEqual(-0.65f, GameSound.OrthoPan(new Vector3(-200f, 0f, 0f), right, 20f, 1.6f), 1e-4f);
+        }
+
+        [Test]
         public void DumpToWav_WhenAsked()
         {
             string dir = Environment.GetEnvironmentVariable("SFX_DUMP");
