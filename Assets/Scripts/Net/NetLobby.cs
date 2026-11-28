@@ -44,6 +44,22 @@ namespace BattleOfAges.Net
             foreach (LobbySeat s in Seats) if (s.Number == number) return s;
             return null;
         }
+
+        /// <summary>True when every guest currently in the lobby has marked Ready (offline save players do not block).</summary>
+        public bool AllReady()
+        {
+            foreach (LobbySeat s in Seats) if (s.Here && !s.IsHost && !s.Ready) return false;
+            return true;
+        }
+
+        /// <summary>Names of guests currently in the lobby who are not ready yet.</summary>
+        public List<string> NotReady()
+        {
+            var names = new List<string>();
+            foreach (LobbySeat s in Seats) if (s.Here && !s.IsHost && !s.Ready) names.Add(s.Name);
+            names.Sort(StringComparer.Ordinal);
+            return names;
+        }
     }
 
     /// <summary>What a player has chosen in the lobby: its name, hero and whether it is ready.</summary>

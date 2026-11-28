@@ -268,6 +268,7 @@ namespace BattleOfAges.Managers
         private void Update()
         {
             if (runtimeCopy == null || !DynamicResolution) return;
+            if (!Application.isFocused) { sumMs = 0f; frames = 0; gpuSum = 0f; workSum = 0f; gpuFrames = 0; windowStart = Time.unscaledTime; return; }
             sumMs += Time.unscaledDeltaTime * 1000f;
             frames++;
             FrameTimingManager.CaptureFrameTimings();

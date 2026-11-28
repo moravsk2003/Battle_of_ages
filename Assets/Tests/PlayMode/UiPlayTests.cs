@@ -134,5 +134,39 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsFalse(g.IsIdle, "a new order: not idle at once");
             yield return null;
         }
+
+        [UnityTest]
+        public IEnumerator MainMenuSettings_HasAllFiveCategories_AndAllSettings()
+        {
+            var menuGo = new GameObject("MainMenuTest");
+            spawned.Add(menuGo);
+            menuGo.AddComponent<MainMenuUI>();
+            yield return null;
+
+            Transform settings = menuGo.GetComponentInChildren<SettingsWindowUI>(true)?.transform;
+            Assert.IsNotNull(settings, "main menu builds the shared SettingsWindowUI");
+            Assert.AreEqual("Settings", settings.name, "named Settings for MenuCapture");
+
+            SettingsWindowUI win = settings.GetComponent<SettingsWindowUI>();
+            settings.gameObject.SetActive(true);
+            yield return null;
+
+            string[] pages = { "Керування", "Звук", "Графіка", "Клавіші", "Гра" };
+            for (int i = 0; i < pages.Length; i++)
+            {
+                win.ShowTab(i);
+                yield return null;
+                foreach (Transform t in settings.GetComponentsInChildren<Transform>(true))
+                    for (int p = 0; p < pages.Length; p++)
+                        if (t.name == "Page_" + pages[p])
+                            Assert.AreEqual(p == i, t.gameObject.activeSelf, t.name + " with tab " + pages[i]);
+            }
+
+            string[] expectedRows = { "Row_FpsSensSlider", "Row_VolSlider", "Row_Graphics", "Row_AutoWalk", "Row_Language", "Row_AutoRun", "Row_MapPan", "Row_Advisor", "ResetDefaultsBtn" };
+            var names = new HashSet<string>();
+            foreach (Transform t in settings.GetComponentsInChildren<Transform>(true)) names.Add(t.name);
+            foreach (string row in expectedRows)
+                Assert.IsTrue(names.Contains(row), "missing settings control: " + row);
+        }
     }
 }

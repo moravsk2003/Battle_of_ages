@@ -893,6 +893,9 @@ namespace BattleOfAges.RTS
             attackTarget = null;
             leashed = defending = false;
             hasTarget = false;
+            targetPosition = transform.position;
+            lastPos = transform.position;
+            localRoute.Clear();
             stuckTimer = 0f;
         }
 

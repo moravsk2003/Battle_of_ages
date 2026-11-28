@@ -16,6 +16,12 @@ namespace BattleOfAges.RTS
         private Vector3 originPosition;
         private float timer;
 
+        public void ResetOrigin(Vector3 position)
+        {
+            originPosition = position;
+            timer = Random.Range(1.0f, wanderInterval);
+        }
+
         private void Start()
         {
             rtsUnit = GetComponent<RtsUnit>();

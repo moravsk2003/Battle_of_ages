@@ -13,12 +13,12 @@ namespace BattleOfAges.UI
     /// </summary>
     public sealed class MainMenuUI : MonoBehaviour
     {
-        private RectTransform menu, settings;
+        private RectTransform menu;
+        private SettingsWindowUI settingsWindow;
         private GameObject langPrompt;
         private CampaignSetupUI campaign;
         private Button continueButton;
         private TMP_Text continueInfo;
-        private readonly System.Collections.Generic.List<System.Action> optionRefreshers = new System.Collections.Generic.List<System.Action>();
 
         private void Start()
         {
@@ -89,7 +89,6 @@ namespace BattleOfAges.UI
         private void OnLanguageChanged()
         {
             RefreshContinue();
-            foreach (var r in optionRefreshers) r?.Invoke();
             campaign?.Refresh();
             networkCampaign?.Refresh();
         }
@@ -149,6 +148,11 @@ namespace BattleOfAges.UI
             // A guest in: to the lobby (one coming back to a game on goes straight into the world instead)
             Net.NetSession s = Net.NetSession.Current;
             if (joining && s != null && s.Seated) { joining = false; ShowLobby(); }
+            if (settingsWindow != null && settingsWindow.Panel.gameObject.activeSelf && !settingsWindow.IsRebinding
+                && InputSystem.UniversalInput.GetKeyDownEscape())
+            {
+                ShowSettings(false);
+            }
         }
 
         /// <summary>A lobby of one's own: a new network campaign's choices, or a save (§14.4).</summary>
@@ -226,7 +230,11 @@ namespace BattleOfAges.UI
         private void ShowSettings(bool show)
         {
             menu.gameObject.SetActive(!show);
-            settings.gameObject.SetActive(show);
+            if (settingsWindow != null)
+            {
+                if (!show) settingsWindow.CancelRebind();
+                settingsWindow.Panel.gameObject.SetActive(show);
+            }
         }
 
         private static void Quit()
@@ -270,32 +278,8 @@ namespace BattleOfAges.UI
             Big(menu, "Налаштування", ref y, () => ShowSettings(true));
             Big(menu, "Вихід", ref y, Quit);
 
-            settings = UiTheme.Rect(root, "Settings", new Vector2(0.5f, 0.5f), new Vector2(0f, -90f), new Vector2(1100f, 640f));
-            UiTheme.PanelImage(settings);
-            RectTransform st = UiTheme.Rect(settings, "Title", new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(500f, 44f));
-            UiTheme.Label(st, "Text", "Налаштування", 30, TextAnchor.MiddleCenter, UiTheme.Gold, FontStyle.Bold);
-            UiTheme.Divider(settings, -66f, 520f);
-            PopIn.On(settings);
-            SettingsManager sm = SettingsManager.Instance;
-            SliderRow(settings, "Чутливість миші (від першої особи)", -82f, SettingsManager.MIN_SENSITIVITY, SettingsManager.MAX_SENSITIVITY, sm != null ? sm.FpsSensitivity : 1f, v => SettingsManager.Instance?.SetFpsSensitivity(v));
-            SliderRow(settings, "Чутливість камери мапи", -148f, SettingsManager.MIN_SENSITIVITY, SettingsManager.MAX_MAP_SENSITIVITY, sm != null ? sm.MapSensitivity : 1f, v => SettingsManager.Instance?.SetMapSensitivity(v));
-            SliderRow(settings, "Колесо миші на мапі (швидкість зуму)", -214f, SettingsManager.MIN_ZOOM_SENSITIVITY, SettingsManager.MAX_ZOOM_SENSITIVITY, sm != null ? sm.ZoomSensitivity : 1f, v => SettingsManager.Instance?.SetZoomSensitivity(v));
-            SliderRow(settings, "Гучність", -280f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.MasterVolume : 1f, v => SettingsManager.Instance?.SetMasterVolume(v), v => Mathf.RoundToInt(v * 100f) + "%");
-            SliderRow(settings, "Музика", -346f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.MusicVolume : 0.85f, v => SettingsManager.Instance?.SetMusicVolume(v), v => Mathf.RoundToInt(v * 100f) + "%");
-            SliderRow(settings, "Ефекти світу", -412f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.SfxVolume : 1f, v => SettingsManager.Instance?.SetSfxVolume(v), v => Mathf.RoundToInt(v * 100f) + "%");
-            SliderRow(settings, "Оточення та інтерфейс", -478f, SettingsManager.MIN_VOLUME, SettingsManager.MAX_VOLUME, sm != null ? sm.AmbienceVolume : 0.9f, v => SettingsManager.Instance?.SetAmbienceVolume(v), v => Mathf.RoundToInt(v * 100f) + "%");
-            OptionRow(settings, "Мова", -86f, () => Loc.Name, Loc.Cycle);
-            OptionRow(settings, "Графіка", -136f, () => GraphicsQuality.CurrentName, GraphicsQuality.Cycle);
-            OptionRow(settings, "Масштаб інтерфейсу", -186f, () => DisplaySettings.ScaleName, DisplaySettings.CycleScale);
-            OptionRow(settings, "Повний екран", -236f, () => DisplaySettings.FullScreen ? Loc.Pick("так", "Yes") : Loc.Pick("вікно", "Windowed"), DisplaySettings.ToggleFullScreen);
-            OptionRow(settings, "Роздільність", -286f, () => DisplaySettings.ResolutionName, DisplaySettings.CycleResolution);
-            OptionRow(settings, "VSync", -336f, () => DisplaySettings.VSync ? Loc.Pick("увімк.", "On") : Loc.Pick("вимк.", "Off"), DisplaySettings.ToggleVSync);
-            OptionRow(settings, "Ліміт кадрів", -386f, () => DisplaySettings.FrameCapName, DisplaySettings.CycleFrameCap);
-            // Under the options on the right (the sliders on the left reach the bottom), lined up with the option names
-            RectTransform kb = UiTheme.Rect(settings, "Keys", new Vector2(0.5f, 1f), new Vector2(265f, -444f), new Vector2(470f, 48f));
-            UiTheme.Label(kb, "Text", "Клавіші можна перепризначити в грі: Esc → Налаштування", 15, TextAnchor.MiddleLeft, UiTheme.InkDim).textWrappingMode = TextWrappingModes.Normal;
-            UiTheme.TextButton(settings, "Back", "Назад", new Vector2(0.5f, 0f), new Vector2(0f, 22f), new Vector2(220f, 52f), () => ShowSettings(false), 20);
-            settings.gameObject.SetActive(false);
+            settingsWindow = SettingsWindowUI.Build(root, "Settings", new Vector2(0f, -90f), () => ShowSettings(false));
+            settingsWindow.Panel.gameObject.SetActive(false);
 
             campaign = CampaignSetupUI.Build(root, () => ShowCampaign(false));
             campaign.Panel.gameObject.SetActive(false);
@@ -346,52 +330,6 @@ namespace BattleOfAges.UI
             Button b = UiTheme.TextButton(parent, text, text, new Vector2(0.5f, 1f), new Vector2(0f, y), new Vector2(380f, 64f), onClick, 26);
             y -= 84f;
             return b;
-        }
-
-        private const float SliderX = -265f;
-
-        /// <summary>A screen option on the right half: its name and a button that steps to the next value.</summary>
-        private void OptionRow(RectTransform parent, string label, float y, System.Func<string> value, System.Action next)
-        {
-            RectTransform lab = UiTheme.Rect(parent, label, new Vector2(0.5f, 1f), new Vector2(150f, y), new Vector2(240f, 40f));
-            UiTheme.Label(lab, "Text", label, 19, TextAnchor.MiddleLeft, UiTheme.Ink);
-            TMP_Text text = null;
-            Button b = UiTheme.TextButton(parent, label + "_Value", "", new Vector2(0.5f, 1f), new Vector2(390f, y), new Vector2(220f, 40f), () => { next(); text.text = value(); }, 18);
-            text = b.GetComponentInChildren<TMP_Text>();
-            LocText.Detach(text);
-            text.text = value();
-            optionRefreshers.Add(() => { if (text != null) text.text = value(); });
-        }
-
-        private static void SliderRow(RectTransform parent, string label, float y, float min, float max, float value, System.Action<float> changed, System.Func<float, string> format = null)
-        {
-            RectTransform lab = UiTheme.Rect(parent, label, new Vector2(0.5f, 1f), new Vector2(SliderX, y), new Vector2(480f, 28f));
-            TMP_Text valueText = null;
-            UiTheme.Label(lab, "Text", label, 19, TextAnchor.MiddleLeft, UiTheme.Ink);
-            RectTransform valRt = UiTheme.Rect(lab, "Value", new Vector2(1f, 0.5f), Vector2.zero, new Vector2(80f, 28f));
-            valueText = UiTheme.Label(valRt, "Text", "", 19, TextAnchor.MiddleRight, UiTheme.Gold, FontStyle.Bold);
-
-            RectTransform s = UiTheme.Rect(parent, label + "_Slider", new Vector2(0.5f, 1f), new Vector2(SliderX, y - 38f), new Vector2(480f, 26f));
-            UiTheme.PanelImage(s, UiTheme.SlotSprite);
-            Slider slider = s.gameObject.AddComponent<Slider>();
-            RectTransform fillArea = UiTheme.Rect(s, "FillArea", new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-            fillArea.anchorMin = new Vector2(0f, 0f); fillArea.anchorMax = new Vector2(1f, 1f); fillArea.offsetMin = new Vector2(6f, 6f); fillArea.offsetMax = new Vector2(-6f, -6f);
-            RectTransform fill = UiTheme.Rect(fillArea, "Fill", new Vector2(0f, 0.5f), Vector2.zero, Vector2.zero);
-            fill.anchorMin = Vector2.zero; fill.anchorMax = new Vector2(0f, 1f); fill.sizeDelta = Vector2.zero;
-            UiTheme.PanelImage(fill, UiTheme.BarSprite, UiTheme.Gold * 0.85f);
-            RectTransform handleArea = UiTheme.Rect(s, "HandleArea", new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-            handleArea.anchorMin = Vector2.zero; handleArea.anchorMax = Vector2.one; handleArea.offsetMin = new Vector2(10f, 0f); handleArea.offsetMax = new Vector2(-10f, 0f);
-            RectTransform handle = UiTheme.Rect(handleArea, "Handle", new Vector2(0f, 0.5f), Vector2.zero, new Vector2(24f, 34f));
-            handle.anchorMin = new Vector2(0f, 0f); handle.anchorMax = new Vector2(0f, 1f); handle.sizeDelta = new Vector2(24f, 8f);
-            Image hImg = UiTheme.PanelImage(handle, UiTheme.ButtonSprite);
-            slider.fillRect = fill;
-            slider.handleRect = handle;
-            slider.targetGraphic = hImg;
-            slider.minValue = min;
-            slider.maxValue = max;
-            slider.value = Mathf.Clamp(value, min, max);
-            valueText.text = format != null ? format(slider.value) : slider.value.ToString("0.##");
-            slider.onValueChanged.AddListener(v => { valueText.text = format != null ? format(v) : v.ToString("0.##"); changed(v); });
         }
 
         /// <summary>Dusk sky over dark hills, painted into a small texture.</summary>

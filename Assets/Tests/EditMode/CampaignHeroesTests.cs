@@ -190,5 +190,18 @@ namespace BattleOfAges.Tests
             Assert.AreEqual((int)UnitRank.Knight, s.King.Rank, "the strongest one reigns");
             Assert.AreEqual(startCount - 1, s.Subjects.Count);
         }
+
+        [Test]
+        public void CampaignNames_AreAllUnique_AndCoverFiftyHeroes()
+        {
+            Assert.GreaterOrEqual(NpcKingdom.CampaignNames.Length, 50, "enough names for a 51-hero world");
+            var seen = new HashSet<string>();
+            for (int i = 0; i < 80; i++)
+            {
+                string name = NpcKingdom.CampaignNameAt(i);
+                Assert.IsFalse(string.IsNullOrEmpty(name));
+                Assert.IsTrue(seen.Add(name), "duplicate name at index " + i + ": " + name);
+            }
+        }
     }
 }

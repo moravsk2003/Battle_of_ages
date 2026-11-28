@@ -70,14 +70,18 @@ namespace BattleOfAges.Tests
             Assert.AreEqual(2, before.Seats.Count, "its place waits for it");
             Assert.IsFalse(before.Seats[1].Here);
             Assert.IsTrue(before.Seats[1].Returning);
+            Assert.IsTrue(before.AllReady(), "an offline player of the save does not block starting");
             StringAssert.Contains("7", before.Seats[1].Hero);
 
             Assert.IsNull(lobby.Join(3, "old", ""));
             Assert.AreSame(old, lobby.Here[3], "the same one, known by its token");
             Assert.AreEqual("Оля", lobby.Here[3].Name, "with its name");
+            Assert.IsFalse(lobby.View(0).AllReady(), "once present, the returning guest must mark ready");
+            CollectionAssert.AreEqual(new[] { "Оля" }, lobby.View(0).NotReady());
             lobby.Choose(3, new NetLobbyChoice { Class = (int)HeroClass.Mage, Ready = true });
             Assert.AreNotEqual((int)HeroClass.Mage, lobby.Here[3].Class, "a returning hero is its own: nothing chosen");
             Assert.AreEqual(0, lobby.NotReady().Count, "but it is ready");
+            Assert.IsTrue(lobby.View(0).AllReady());
 
             Assert.IsNull(lobby.Join(4, "new", "Ніхто"));
             Assert.AreEqual(2, GuestBook.All.Count);

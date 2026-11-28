@@ -183,6 +183,7 @@ namespace BattleOfAges.Net
         private static NetSession Create()
         {
             Stop();
+            Application.runInBackground = true; // alt-tab must not freeze network polling and drop peers
             var go = new GameObject("NetSession");
             DontDestroyOnLoad(go);
             Current = go.AddComponent<NetSession>();
@@ -280,16 +281,15 @@ namespace BattleOfAges.Net
         }
 
         /// <summary>
-        /// The host starts the game of its lobby. Null once it is starting, else why not: those not ready yet (with force it
-        /// starts anyway, they come with what they have chosen).
+        /// The host starts the game of its lobby. Null once it is starting, else why not: those not ready yet.
         /// </summary>
-        public static string StartLobbyGame(bool force = false)
+        public static string StartLobbyGame()
         {
             NetSession s = Current;
             if (s == null || s.lobby == null || s.basePlaced) return "Лобі немає";
             if (s.lobby.Starting) return null;
             List<string> waiting = s.lobby.NotReady();
-            if (waiting.Count > 0 && !force) return "Не готові: " + string.Join(", ", waiting);
+            if (waiting.Count > 0) return "Не готові: " + string.Join(", ", waiting);
             s.lobby.Starting = true;
             s.TellLobby();
             s.Listen();
@@ -310,7 +310,7 @@ namespace BattleOfAges.Net
         private IEnumerator WelcomeWhenIn()
         {
             yield return null;
-            while (Managers.GameContext.Player == null) yield return null;
+            while (Managers.GameContext.Player == null || SaveSystem.SetupPending) yield return null;
             yield return new WaitForSecondsRealtime(1f); // (a save is applied once the scene is ready)
             basePlaced = true;
             // Those of the lobby, and those of the save who came back while it was starting (already in guestOf)
@@ -579,7 +579,7 @@ namespace BattleOfAges.Net
         {
             yield return null;
             yield return null;
-            while (Managers.GameContext.Player == null) yield return null;
+            while (Managers.GameContext.Player == null || (!back && SaveSystem.SetupPending)) yield return null;
             yield return null;
             if (back) yield return new WaitForSeconds(1f); // (its save is applied when the scene is ready: it stands where it stood)
             WorldClock.GameHours = hello.GameHours;
@@ -601,16 +601,26 @@ namespace BattleOfAges.Net
                 to.y = InfiniteWorldManager.GetSampledTerrainHeight(to.x, to.z);
                 return to;
             }
-            foreach (BuildingNode b in BuildingNode.Active) if (b != null) b.transform.position = Moved(b.transform.position);
-            foreach (StorageChestNode c in StorageChestNode.ActiveChests) if (c != null) c.transform.position = Moved(c.transform.position);
+            // StorageChest has both BuildingNode and StorageChestNode: track moved transforms so nothing is shifted twice
+            var moved = new HashSet<Transform>();
+            foreach (BuildingNode b in BuildingNode.Active)
+                if (b != null && moved.Add(b.transform)) b.transform.position = Moved(b.transform.position);
+            foreach (StorageChestNode c in StorageChestNode.ActiveChests)
+                if (c != null && moved.Add(c.transform)) c.transform.position = Moved(c.transform.position);
             foreach (RtsUnit u in UnityEngine.Object.FindObjectsByType<RtsUnit>(FindObjectsSortMode.None))
             {
-                if (u == null || u.gameObject == player) continue;
+                if (u == null || u.gameObject == player || !moved.Add(u.transform)) continue;
+                CharacterController ucc = u.GetComponent<CharacterController>();
+                if (ucc != null) ucc.enabled = false;
                 u.transform.position = Moved(u.transform.position);
                 u.SnapToTerrain();
+                if (ucc != null) ucc.enabled = true;
+                u.StopHere();
+                u.GetComponent<NpcResourceGatherer>()?.ResetForTeleport();
+                u.GetComponent<NpcWander>()?.ResetOrigin(u.transform.position);
             }
             GameObject fire = GameObject.Find("Campfire");
-            if (fire != null) fire.transform.position = Moved(fire.transform.position);
+            if (fire != null && moved.Add(fire.transform)) fire.transform.position = Moved(fire.transform.position);
             if (player != null)
             {
                 CharacterController cc = player.GetComponent<CharacterController>();
@@ -620,6 +630,10 @@ namespace BattleOfAges.Net
                 player.transform.position = at;
                 if (cc != null) cc.enabled = true;
             }
+            Physics.SyncTransforms();
+            Footprints.Refresh();
+            UnitSpatialGrid.Refresh();
+            InfiniteWorldManager.Instance?.RefreshAroundViewerNow();
         }
 
         // ------------------------------------------------------------------ the running game
@@ -646,7 +660,7 @@ namespace BattleOfAges.Net
                 Stop();
                 return;
             }
-            if (lobby != null && !basePlaced) return; // the host's lobby: no world yet
+            if (!basePlaced) return; // the host's lobby or a guest not yet moved to its site: no world/snapshots yet
             GameObject player = Managers.GameContext.Player;
             writer.Hero = player != null ? player.GetComponent<HealthComponent>() : null;
             writer.Tick(link, Time.realtimeSinceStartup);

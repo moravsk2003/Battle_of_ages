@@ -33,6 +33,8 @@ namespace BattleOfAges.SaveLoad
 
         private static SaveData pending;
         private static bool newGamePending;
+        /// <summary>True between NewGame and the end of ApplySetupLater (so NetSession.TakeItsPlace waits until the start squad exists).</summary>
+        public static bool SetupPending { get; private set; }
         /// <summary>Autosave runs for games started from the menu (not when the scene is opened directly: editor, tests).</summary>
         public static bool AutosaveEnabled { get; private set; }
         private static float playSecondsAtLoad, sceneStartTime;
@@ -334,6 +336,7 @@ namespace BattleOfAges.SaveLoad
         {
             pending = d;
             newGamePending = false;
+            SetupPending = false;
             AutosaveEnabled = true;
             WorldPersistence.Suspended = true;
             WorldPersistence.Load(d.World);
@@ -359,6 +362,7 @@ namespace BattleOfAges.SaveLoad
             World.ZoneMap.Clear();
             Building.SettlementLabor.Clear();
             newGamePending = true;
+            SetupPending = true;
             World.WorldSettings.Set(setup.SeedOrRandom(), setup.Size); // a world of its own (§5.1)
             GameBalance.CampaignHeroes = setup.Heroes;
             GameBalance.CampaignKingShare = setup.KingShare;
@@ -376,6 +380,7 @@ namespace BattleOfAges.SaveLoad
         {
             Net.NetSession.Stop();
             pending = null;
+            SetupPending = false;
             DemonMode.SetActive(false, null);
             AI.KingdomRealm.Clear();
             WorldPersistence.Suspended = true;
@@ -418,6 +423,7 @@ namespace BattleOfAges.SaveLoad
             WorldClock.GameHours = 0.0; // a new campaign (or the scene opened directly): day 1, morning
             AI.BanditRaids.Reset();
             if (newGamePending && startingSetup != null) { runner.StartCoroutine(ApplySetupLater(startingSetup)); startingSetup = null; }
+            else SetupPending = false;
             newGamePending = false;
             runner.StartCoroutine(RegisterSceneTreesLater());
             if (found) runner.StartCoroutine(FoundKingdomsLater());
@@ -427,16 +433,20 @@ namespace BattleOfAges.SaveLoad
         private static IEnumerator ApplySetupLater(CampaignSetup setup)
         {
             yield return null;
-            GameObject player = Managers.GameContext.Player;
-            if (player == null) yield break;
-            if (setup.Class != HeroClass.None)
+            try
             {
-                player.GetComponent<HeroProgress>()?.ChooseClass(setup.Class);
-                Crafting.StartingKits.GiveClassWeapon(player.GetComponent<Crafting.Equipment>(), setup.Class);
+                GameObject player = Managers.GameContext.Player;
+                if (player == null) yield break;
+                if (setup.Class != HeroClass.None)
+                {
+                    player.GetComponent<HeroProgress>()?.ChooseClass(setup.Class);
+                    Crafting.StartingKits.GiveClassWeapon(player.GetComponent<Crafting.Equipment>(), setup.Class);
+                }
+                if (setup.HasArtifact) player.GetComponent<HeroArtifacts>()?.ChooseStart(setup.Artifact);
+                if (DemonMode.Active && player.TryGetComponent(out HealthComponent demonHp)) demonHp.InitializeHealth(demonHp.MaxHealth);
+                SpawnPlayerStartSquad(player, World.WorldSettings.Seed);
             }
-            if (setup.HasArtifact) player.GetComponent<HeroArtifacts>()?.ChooseStart(setup.Artifact);
-            if (DemonMode.Active && player.TryGetComponent(out HealthComponent demonHp)) demonHp.InitializeHealth(demonHp.MaxHealth);
-            SpawnPlayerStartSquad(player, World.WorldSettings.Seed);
+            finally { SetupPending = false; }
         }
 
         private static void SpawnPlayerStartSquad(GameObject player, int seed)
@@ -552,6 +562,8 @@ namespace BattleOfAges.SaveLoad
                 {
                     go = own.gameObject;
                     kept.Add(s.SceneKey);
+                    // A returning guest's starting buildings were moved to its site via MoveBase; restore them there too
+                    go.transform.SetPositionAndRotation(s.Position, Quaternion.Euler(0f, s.Yaw, 0f));
                 }
                 else
                 {

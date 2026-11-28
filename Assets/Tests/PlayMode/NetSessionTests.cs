@@ -224,6 +224,7 @@ namespace BattleOfAges.PlayModeTests
         {
             const ushort port = 27795;
             Assert.IsTrue(NetSession.HostLobby(new CampaignSetup { Seed = 777, Size = 4000f, Heroes = 10 }, null, "", port));
+            Assert.IsTrue(Application.runInBackground, "a network session keeps polling on alt-tab so peers are not timed out");
             Assert.IsTrue(NetSession.HostingLobby);
             using (var guest = new WireGuest(port, "lobby-guest", "Гість"))
             {
@@ -233,10 +234,14 @@ namespace BattleOfAges.PlayModeTests
                 Assert.AreEqual(2, guest.Lobby.Seats.Count);
                 Assert.AreEqual("Гість", guest.Lobby.SeatOf(1).Name);
                 StringAssert.Contains("Нова кампанія", guest.Lobby.Campaign);
+                Assert.IsFalse(NetSession.Current.Lobby.AllReady(), "guest is not ready yet");
+                StringAssert.Contains("Гість", NetSession.StartLobbyGame(), "host cannot start until everyone is ready");
+                Assert.IsTrue(NetSession.HostingLobby, "lobby did not start with an unready guest");
 
                 guest.Say(NetSession.LobbyChoiceMessage, JsonUtility.ToJson(new NetLobbyChoice { Class = (int)Combat.HeroClass.Mage, HasArtifact = true, Artifact = (int)Combat.ArtifactType.Wisdom, Ready = true }));
                 yield return guest.Until(() => guest.Lobby.SeatOf(1).Ready);
                 Assert.IsTrue(guest.Lobby.SeatOf(1).Ready, "its choice is taken and told back");
+                Assert.IsTrue(NetSession.Current.Lobby.AllReady(), "now everyone in the lobby is ready");
                 Assert.AreEqual((int)Combat.HeroClass.Mage, NetSession.Current.Lobby.SeatOf(1).Class, "the host has it too");
 
                 using (var twin = new WireGuest(port, "lobby-guest", "Двійник"))
@@ -264,7 +269,9 @@ namespace BattleOfAges.PlayModeTests
                 guest.Say(NetSession.LobbyChoiceMessage, JsonUtility.ToJson(new NetLobbyChoice { Class = (int)Combat.HeroClass.Archer, HasArtifact = true, Artifact = (int)Combat.ArtifactType.Lightning, Ready = false }));
                 yield return guest.Until(() => guest.Lobby.SeatOf(1).Class == (int)Combat.HeroClass.Archer);
                 StringAssert.Contains("Гість", NetSession.StartLobbyGame(), "not ready: it says who is waited for");
-                Assert.IsNull(NetSession.StartLobbyGame(force: true), "pressed again, it starts without waiting");
+                guest.Say(NetSession.LobbyChoiceMessage, JsonUtility.ToJson(new NetLobbyChoice { Class = (int)Combat.HeroClass.Archer, HasArtifact = true, Artifact = (int)Combat.ArtifactType.Lightning, Ready = true }));
+                yield return guest.Until(() => guest.Lobby.SeatOf(1).Ready);
+                Assert.IsNull(NetSession.StartLobbyGame(), "once everyone is ready, the game starts");
 
                 yield return guest.Until(() => guest.Welcome != null, 60f);
                 Assert.IsNotNull(guest.Welcome, "the world comes once the host's is up");
@@ -303,7 +310,9 @@ namespace BattleOfAges.PlayModeTests
             try
             {
                 yield return guest.Until(() => guest.Lobby != null);
-                Assert.IsNull(NetSession.StartLobbyGame(force: true));
+                guest.Say(NetSession.LobbyChoiceMessage, JsonUtility.ToJson(new NetLobbyChoice { Ready = true }));
+                yield return guest.Until(() => guest.Lobby.SeatOf(1).Ready);
+                Assert.IsNull(NetSession.StartLobbyGame());
                 yield return guest.Until(() => guest.Welcome != null, 60f);
                 Assert.IsNotNull(guest.Welcome);
                 yield return guest.Until(() => NetSession.PauseState != null, 10f);
@@ -342,6 +351,49 @@ namespace BattleOfAges.PlayModeTests
             {
                 guest?.Dispose();
                 Time.timeScale = 1f;
+            }
+        }
+
+        [UnityTest, Timeout(60000)]
+        public IEnumerator MoveBase_MovesChestOnce_ResetsNpcTargets_AndWorkersStayAtSite()
+        {
+            SaveSystem.NewGame(new CampaignSetup { Seed = 777, Size = 4000f, Heroes = 10 });
+            yield return TestKit.UntilReal(() => Managers.GameContext.Player != null && !SaveSystem.SetupPending, 30f);
+            Assert.IsNotNull(Managers.GameContext.Player);
+            // Let workers pick origin trees/pebbles first so we prove MoveBase clears stale origin targets too
+            yield return new WaitForSeconds(1.2f);
+
+            Vector3 site = NetSession.SiteFor(1, 10);
+            Assert.Greater(new Vector2(site.x, site.z).magnitude, 350f, "guest site is far from origin");
+            NetSession.MoveBase(site);
+
+            GameObject player = Managers.GameContext.Player;
+            Vector2 siteFlat = new Vector2(site.x, site.z);
+            float FlatDist(Vector3 p) => Vector2.Distance(new Vector2(p.x, p.z), siteFlat);
+
+            Assert.Less(FlatDist(player.transform.position), 5f, "player moved to site");
+            Assert.Greater(Resources.StorageChestNode.ActiveChests.Count, 0, "starting storage chest exists");
+            foreach (Resources.StorageChestNode chest in Resources.StorageChestNode.ActiveChests)
+                Assert.Less(FlatDist(chest.transform.position), 50f, $"storage chest must stay at site, not shifted twice to 2*site (at {chest.transform.position}, site {site})");
+            foreach (Building.BuildingNode b in Building.BuildingNode.Active)
+                if (b != null) Assert.Less(FlatDist(b.transform.position), 60f, $"building {b.name} moved once to site");
+
+            int units = 0;
+            foreach (RTS.RtsUnit u in Object.FindObjectsByType<RTS.RtsUnit>(FindObjectsSortMode.None))
+            {
+                if (u == null || u.gameObject == player) continue;
+                units++;
+                Assert.Less(FlatDist(u.transform.position), 50f, $"unit {u.name} moved to site");
+                Assert.IsFalse(u.HasMoveTarget, $"unit {u.name} cleared stale move target from origin");
+            }
+            Assert.Greater(units, 0, "starting squad exists");
+
+            // Give workers enough time to gather pebbles/wood and start delivering to the chest
+            yield return new WaitForSeconds(4.5f);
+            foreach (RTS.RtsUnit u in Object.FindObjectsByType<RTS.RtsUnit>(FindObjectsSortMode.None))
+            {
+                if (u == null || u.gameObject == player) continue;
+                Assert.Less(FlatDist(u.transform.position), 180f, $"unit {u.name} stayed working near site instead of walking off to {u.transform.position}");
             }
         }
 

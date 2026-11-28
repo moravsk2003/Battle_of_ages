@@ -21,6 +21,10 @@ namespace BattleOfAges.UI
     public sealed class DiplomacyUI : MonoBehaviour
     {
         private const int Rows = 12;
+        private const float PanelW = 1100f, PanelH = 840f;
+        private const float Left = 24f, RowW = 360f, RowH = 50f, RowGap = 4f, Top = -84f;
+        private const float RightX = Left + RowW + 24f, RightW = PanelW - RightX - Left;
+        private const float CardH = 584f, ActionsY = -680f, ActionsH = 54f, OffersY = -746f, OffersH = 62f, ButtonGap = 10f;
         private static DiplomacyUI instance;
         public static bool IsVisible => instance != null && instance.window != null && instance.window.activeSelf;
 
@@ -178,9 +182,12 @@ namespace BattleOfAges.UI
             bool ground = Diplomacy.HasGround(me, k.Team);
             sb.Append('\n');
             if (st == Stance.Peace)
+            {
                 sb.Append(ground ? Loc.Pick("Є підстава: війна без дебафу.", "You have a ground: war without the debuff.")
                                  : Loc.Pick($"Без підстави: війна −{GameBalance.DiploWarWithoutGround:0}, ослаблення −{GameBalance.DiploWeakeningWithoutGround:0} до стосунків з усіма.",
                                             $"Without a ground: war −{GameBalance.DiploWarWithoutGround:0}, weakening −{GameBalance.DiploWeakeningWithoutGround:0} with everyone."));
+                sb.Append('\n');
+            }
             // Treaties in force, and what the embassy sees there
             if (r != null)
             {
@@ -243,6 +250,8 @@ namespace BattleOfAges.UI
                 SetText(offerButtons[i], $"{name}\n<size=80%><color={(yes > 0 ? "#8fd07a" : "#e07a66")}>{Signed(yes)} {(yes > 0 ? Loc.Pick("згодні", "yes") : Loc.Pick("ні", "no"))}</color></size>");
                 offerButtons[i].interactable = hall;
             }
+            LayoutRow(ActionsY, ActionsH, 220f, warButton, weakenButton, endButton, embassyButton, endTreatyButton);
+            LayoutRow(OffersY, OffersH, 260f, offerButtons);
         }
 
         private static void AppendEmbassy(StringBuilder sb, string whose, DiplomacyEmbassy e)
@@ -283,7 +292,7 @@ namespace BattleOfAges.UI
             Canvas canvas = UiTheme.CreateCanvas("DiplomacyCanvas", 126);
             canvas.transform.SetParent(transform, false);
             window = canvas.gameObject;
-            panel = UiTheme.Rect(canvas.transform, "Window", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1100f, 840f));
+            panel = UiTheme.Rect(canvas.transform, "Window", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(PanelW, PanelH));
             UiTheme.PanelImage(panel);
             RectTransform head = UiTheme.Rect(panel, "Title", new Vector2(0.5f, 1f), new Vector2(0f, -14f), new Vector2(600f, 44f));
             TMP_Text title = UiTheme.Label(head, "Text", "", 30, TextAnchor.MiddleCenter, UiTheme.Gold, FontStyle.Bold);
@@ -292,43 +301,74 @@ namespace BattleOfAges.UI
             UiTheme.Divider(panel, -62f, 600f);
             UiTheme.TextButton(panel, "Close", "×", new Vector2(1f, 1f), new Vector2(-16f, -14f), new Vector2(46f, 44f), Close, 28);
 
-            const float left = 24f, rowW = 360f, rowH = 50f, top = -80f;
             for (int i = 0; i < Rows; i++)
             {
                 int row = i;
-                rows[i] = UiTheme.TextButton(panel, "Row" + i, "", new Vector2(0f, 1f), new Vector2(left + rowW * 0.5f, top - rowH * 0.5f - i * (rowH + 4f)), new Vector2(rowW, rowH), () => Choose(row), 16);
-                TMP_Text t = rows[i].GetComponentInChildren<TMP_Text>();
-                LocText.Detach(t);
-                t.richText = true;
+                rows[i] = UiTheme.TextButton(panel, "Row" + i, "", new Vector2(0f, 1f), new Vector2(Left, Top - i * (RowH + RowGap)), new Vector2(RowW, RowH), () => Choose(row), 16);
+                FitButtonLabel(rows[i], 16f, 11f);
             }
-            float pagesY = top - Rows * (rowH + 4f) - 30f;
-            prevPage = UiTheme.TextButton(panel, "Prev", "◀", new Vector2(0f, 1f), new Vector2(left + 40f, pagesY), new Vector2(70f, 40f), () => { page--; Refresh(); }, 20);
-            nextPage = UiTheme.TextButton(panel, "Next", "▶", new Vector2(0f, 1f), new Vector2(left + rowW - 40f, pagesY), new Vector2(70f, 40f), () => { page++; Refresh(); }, 20);
-            RectTransform pg = UiTheme.Rect(panel, "Page", new Vector2(0f, 1f), new Vector2(left + rowW * 0.5f, pagesY), new Vector2(160f, 36f));
+            const float pagesH = 44f;
+            float pagesY = OffersY - (OffersH - pagesH) * 0.5f;
+            prevPage = UiTheme.TextButton(panel, "Prev", "‹", new Vector2(0f, 1f), new Vector2(Left, pagesY), new Vector2(70f, pagesH), () => { page--; Refresh(); }, 24);
+            nextPage = UiTheme.TextButton(panel, "Next", "›", new Vector2(0f, 1f), new Vector2(Left + RowW - 70f, pagesY), new Vector2(70f, pagesH), () => { page++; Refresh(); }, 24);
+            RectTransform pg = UiTheme.Rect(panel, "Page", new Vector2(0f, 1f), new Vector2(Left + 76f, pagesY), new Vector2(RowW - 152f, pagesH));
             pageText = UiTheme.Label(pg, "Text", "", 18, TextAnchor.MiddleCenter, UiTheme.InkDim);
             LocText.Detach(pageText);
 
-            RectTransform card = UiTheme.Rect(panel, "Card", new Vector2(0f, 1f), new Vector2(0f, 0f), new Vector2(680f, 540f));
-            card.pivot = new Vector2(0f, 1f);
-            card.anchoredPosition = new Vector2(left + rowW + 24f, top);
+            RectTransform card = UiTheme.Rect(panel, "Card", new Vector2(0f, 1f), new Vector2(RightX, Top), new Vector2(RightW, CardH));
             details = UiTheme.Label(card, "Text", "", 18, TextAnchor.UpperLeft, UiTheme.Ink);
             LocText.Detach(details);
             details.richText = true;
             details.textWrappingMode = TextWrappingModes.Normal;
+            details.enableAutoSizing = true;
+            details.fontSizeMax = 18f;
+            details.fontSizeMin = 12f;
 
-            float buttonsY = -680f, bx = left + rowW + 24f;
-            warButton = UiTheme.TextButton(panel, "War", "", new Vector2(0f, 1f), new Vector2(bx + 84f, buttonsY), new Vector2(164f, 54f), () => Act(Net.DiplomacyCommand.War), 15);
-            weakenButton = UiTheme.TextButton(panel, "Weaken", "", new Vector2(0f, 1f), new Vector2(bx + 254f, buttonsY), new Vector2(164f, 54f), () => Act(Net.DiplomacyCommand.Weakening), 15);
-            endButton = UiTheme.TextButton(panel, "EndWeaken", "", new Vector2(0f, 1f), new Vector2(bx + 424f, buttonsY), new Vector2(164f, 54f), () => Act(Net.DiplomacyCommand.EndWeakening), 15);
-            embassyButton = UiTheme.TextButton(panel, "BuildEmbassy", "", new Vector2(0f, 1f), new Vector2(bx + 424f, buttonsY), new Vector2(164f, 54f), () => Act(Net.DiplomacyCommand.BuildEmbassy), 14);
-            embassyButton.GetComponentInChildren<TMP_Text>().richText = true;
-            endTreatyButton = UiTheme.TextButton(panel, "EndTreaty", "", new Vector2(0f, 1f), new Vector2(bx + 594f, buttonsY), new Vector2(164f, 54f), () => Act(Net.DiplomacyCommand.EndTreaty, endKind), 15);
+            warButton = UiTheme.TextButton(panel, "War", "", new Vector2(0f, 1f), new Vector2(RightX, ActionsY), new Vector2(220f, ActionsH), () => Act(Net.DiplomacyCommand.War), 15);
+            weakenButton = UiTheme.TextButton(panel, "Weaken", "", new Vector2(0f, 1f), new Vector2(RightX, ActionsY), new Vector2(220f, ActionsH), () => Act(Net.DiplomacyCommand.Weakening), 15);
+            endButton = UiTheme.TextButton(panel, "EndWeaken", "", new Vector2(0f, 1f), new Vector2(RightX, ActionsY), new Vector2(220f, ActionsH), () => Act(Net.DiplomacyCommand.EndWeakening), 15);
+            embassyButton = UiTheme.TextButton(panel, "BuildEmbassy", "", new Vector2(0f, 1f), new Vector2(RightX, ActionsY), new Vector2(220f, ActionsH), () => Act(Net.DiplomacyCommand.BuildEmbassy), 14);
+            endTreatyButton = UiTheme.TextButton(panel, "EndTreaty", "", new Vector2(0f, 1f), new Vector2(RightX, ActionsY), new Vector2(220f, ActionsH), () => Act(Net.DiplomacyCommand.EndTreaty, endKind), 15);
+            FitButtonLabel(warButton, 15f, 11f);
+            FitButtonLabel(weakenButton, 15f, 11f);
+            FitButtonLabel(endButton, 15f, 11f);
+            FitButtonLabel(embassyButton, 14f, 10f);
+            FitButtonLabel(endTreatyButton, 15f, 11f);
             // The offers an envoy can carry (each with whether they would sign it now)
             for (int i = 0; i < Offers.Length; i++)
             {
                 OfferKind kind = Offers[i];
-                offerButtons[i] = UiTheme.TextButton(panel, "Offer" + kind, "", new Vector2(0f, 1f), new Vector2(bx + 67f + i * 136f, buttonsY - 70f), new Vector2(130f, 62f), () => Act(Net.DiplomacyCommand.Offer, kind), 14);
-                offerButtons[i].GetComponentInChildren<TMP_Text>().richText = true;
+                offerButtons[i] = UiTheme.TextButton(panel, "Offer" + kind, "", new Vector2(0f, 1f), new Vector2(RightX, OffersY), new Vector2(216f, OffersH), () => Act(Net.DiplomacyCommand.Offer, kind), 15);
+                FitButtonLabel(offerButtons[i], 15f, 11f);
+            }
+        }
+
+        private static void FitButtonLabel(Button b, float maxSize, float minSize)
+        {
+            TMP_Text t = b.GetComponentInChildren<TMP_Text>();
+            LocText.Detach(t);
+            t.richText = true;
+            t.margin = new Vector4(10f, 4f, 10f, 4f);
+            t.enableAutoSizing = true;
+            t.fontSizeMax = maxSize;
+            t.fontSizeMin = minSize;
+        }
+
+        private static void LayoutRow(float y, float height, float maxButtonWidth, params Button[] buttons)
+        {
+            int count = 0;
+            for (int i = 0; i < buttons.Length; i++)
+                if (buttons[i].gameObject.activeSelf) count++;
+            if (count == 0) return;
+            float w = Mathf.Min(maxButtonWidth, (RightW - ButtonGap * (count - 1)) / count);
+            int at = 0;
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                if (!buttons[i].gameObject.activeSelf) continue;
+                RectTransform rt = (RectTransform)buttons[i].transform;
+                rt.anchoredPosition = new Vector2(RightX + at * (w + ButtonGap), y);
+                rt.sizeDelta = new Vector2(w, height);
+                at++;
             }
         }
 

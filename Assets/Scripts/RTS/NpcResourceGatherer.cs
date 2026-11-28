@@ -524,6 +524,19 @@ namespace BattleOfAges.RTS
             }
         }
 
+        /// <summary>Drops any targets and state from before a teleport (e.g. NetSession.MoveBase) so the worker looks around its new home.</summary>
+        public void ResetForTeleport()
+        {
+            ClearCurrentTargets();
+            currentState = GathererState.FindingResource;
+            searchTimer = 0f;
+            searchingFor = 0f;
+            stateWatchdogTimer = 0f;
+            watchdogFrom = transform.position;
+            interrupted = false;
+            harvestTimer = 0f;
+        }
+
         private void ClearCurrentTargets()
         {
             autoHauling = false;
@@ -884,8 +897,10 @@ namespace BattleOfAges.RTS
 
             if (targetPebble != null)
             {
-                if (targetPebble.IsPickedUp)
+                if (targetPebble.IsPickedUp || !targetPebble.gameObject.activeInHierarchy)
                 {
+                    if (targetPebble.TargetedBy == this) targetPebble.TargetedBy = null;
+                    targetPebble = null;
                     currentState = GathererState.FindingResource;
                     return;
                 }
@@ -903,8 +918,9 @@ namespace BattleOfAges.RTS
             }
             else if (targetTree != null)
             {
-                if (targetTree.CurrentState == TreeState.Depleted)
+                if (targetTree.CurrentState == TreeState.Depleted || !targetTree.gameObject.activeInHierarchy)
                 {
+                    targetTree = null;
                     currentState = GathererState.FindingResource;
                     return;
                 }
@@ -995,6 +1011,13 @@ namespace BattleOfAges.RTS
         {
             if (targetPebble != null)
             {
+                if (!targetPebble.gameObject.activeInHierarchy)
+                {
+                    if (targetPebble.TargetedBy == this) targetPebble.TargetedBy = null;
+                    targetPebble = null;
+                    currentState = GathererState.FindingResource;
+                    return;
+                }
                 if (!targetPebble.IsPickedUp) CarryOre(targetPebble.PickupPebble(), 1);
                 if (targetPebble.TargetedBy == this) targetPebble.TargetedBy = null;
                 targetPebble = null;
@@ -1016,6 +1039,13 @@ namespace BattleOfAges.RTS
             }
             else if (targetTree != null)
             {
+                if (!targetTree.gameObject.activeInHierarchy || targetTree.CurrentState == TreeState.Depleted)
+                {
+                    targetTree = null;
+                    harvestTimer = 0f;
+                    currentState = GathererState.FindingResource;
+                    return;
+                }
                 bool chopping = currentDirective == GatherDirective.WoodChopTreesOnly
                                 || currentDirective != GatherDirective.WoodGatherBranchesOnly && targetTree.CurrentState != TreeState.WholeTree;
                 float axe = chopping ? AxeEfficiency() : 1f; // an axe chops faster, as a pickaxe digs faster (branches are picked by hand)

@@ -26,12 +26,15 @@ namespace BattleOfAges.Net
     public sealed class NetLink : IDisposable
     {
         public const ushort DefaultPort = 7777;
-        public const int MaxUnreliableBytes = 1200;
+        /// <summary>Safe UDP payload below IPv6's 1280 B minimum MTU and VPN tunnels (Radmin, Hamachi, WireGuard, PPPoE): leaving room for transport and IP/UDP headers.</summary>
+        private const int SafeMaxMessageSize = 1200;
+        public const int MaxUnreliableBytes = 1150;
         /// <summary>
-        /// A reliable message goes in pieces this size, each with one byte saying whether more follow: the transport's window is
-        /// 64 fragments, and a single message larger than that would never fit it and would stop the queue for good.
+        /// Every reliable/bulk message is split into pieces this size (plus a 1-byte continuation flag) so each piece fits in one
+        /// MTU-safe UDP datagram (~1065 B IPv4) without transport-level fragmentation: VPNs and routers that drop 1400+ B packets
+        /// used to stall the entire Reliable channel on the first message larger than MTU (such as WorldMapMessage).
         /// </summary>
-        private const int ReliablePiece = 16 * 1024, ReliableWindow = 64, BulkPiece = 4 * 1024;
+        private const int ReliablePiece = 1000, ReliableWindow = 64, BulkPiece = 1000;
 
         /// <summary>
         /// How fast Bulk goes out: a tenth of a weak upload (1 Mbit/s), gameplay keeps the rest (§14.4; NetSession.GuestSaveInterval
@@ -69,12 +72,12 @@ namespace BattleOfAges.Net
         private void Create()
         {
             var settings = new NetworkSettings();
-            settings.WithFragmentationStageParameters(payloadCapacity: ReliablePiece + 16);
+            settings.WithNetworkConfigParameters(maxMessageSize: SafeMaxMessageSize);
             settings.WithReliableStageParameters(windowSize: ReliableWindow);
             driver = NetworkDriver.Create(settings);
-            reliable = driver.CreatePipeline(typeof(FragmentationPipelineStage), typeof(ReliableSequencedPipelineStage));
+            reliable = driver.CreatePipeline(typeof(ReliableSequencedPipelineStage));
             fast = driver.CreatePipeline(typeof(UnreliableSequencedPipelineStage));
-            bulk = driver.CreatePipeline(typeof(FragmentationPipelineStage), typeof(ReliableSequencedPipelineStage)); // its own sequence and resends
+            bulk = driver.CreatePipeline(typeof(ReliableSequencedPipelineStage)); // its own sequence and resends
         }
 
         /// <summary>Starts listening; null when the port cannot be taken.</summary>
@@ -178,12 +181,16 @@ namespace BattleOfAges.Net
         /// <summary>One piece of a reliable message: the whole message goes out when its last piece has come.</summary>
         private void Piece(int peer, NetChannel channel, byte[] piece)
         {
+            if (piece == null || piece.Length < 1) return;
             if (!assembling.TryGetValue((peer, channel), out System.IO.MemoryStream whole)) assembling[(peer, channel)] = whole = new System.IO.MemoryStream();
             bool more = piece[0] != 0;
             whole.Write(piece, 1, piece.Length - 1);
             if (more) return;
-            Received?.Invoke(peer, channel, whole.GetBuffer(), (int)whole.Length);
-            whole.SetLength(0);
+            int length = (int)whole.Length;
+            byte[] buffer = whole.GetBuffer();
+            try { Received?.Invoke(peer, channel, buffer, length); }
+            catch (Exception e) { UnityEngine.Debug.LogException(e); }
+            finally { whole.SetLength(0); }
         }
 
         /// <summary>Sends a whole message: a reliable one of any size arrives, waiting its turn if the window is full; a fast one is dropped if it cannot go now.</summary>

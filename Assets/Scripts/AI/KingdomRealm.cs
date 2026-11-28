@@ -91,6 +91,7 @@ namespace BattleOfAges.AI
             var rng = new System.Random(WorldSettings.Seed ^ 0x4B49);
             int empire = CentralEmpire.Active ? -1 : EmpireSite(sites);
             int demon = DemonMode.Active ? -1 : DemonSite(sites, empire, kings);
+            int nameIndex = 0;
             for (int i = 0; i < sites.Count; i++)
             {
                 bool isDemon = i == demon;
@@ -101,7 +102,14 @@ namespace BattleOfAges.AI
                 float squadFactor = i == empire ? GameBalance.EmpireStartSquadFactor : multi ? GameBalance.MulticlassStartSquadFactor : 1f;
                 int minU = multi ? GameBalance.MulticlassStartPeopleMin : -1;
                 int maxU = multi ? GameBalance.MulticlassStartPeopleMax : -1;
-                string name = isDemon ? "Демон" : i == empire ? "Центральна імперія" : free ? "Ватага: " + NpcKingdom.CampaignNames[i % NpcKingdom.CampaignNames.Length] : NpcKingdom.CampaignNames[i % NpcKingdom.CampaignNames.Length];
+                string name;
+                if (isDemon) name = "Демон";
+                else if (i == empire) name = "Центральна імперія";
+                else
+                {
+                    string baseName = NpcKingdom.CampaignNameAt(nameIndex++);
+                    name = free ? "Ватага: " + baseName : baseName;
+                }
                 KingdomState state = NewState(sites[i], name, free, RTS.UnitSpatialGrid.TeamKingdomFirst + i, rng,
                                               squadFactor, forced, minU, maxU);
                 if (i == empire)

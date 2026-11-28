@@ -21,6 +21,7 @@ namespace BattleOfAges.PlayModeTests
             WorldMapData.Tell(new List<WorldMapEntry>());
             NpcKingdom.RemoveAll();
             KingdomRealm.Clear();
+            Diplomacy.Reset(neutral: false);
             WorldSettings.Set(0, 0f);
         }
 
@@ -145,6 +146,59 @@ namespace BattleOfAges.PlayModeTests
             StringAssert.DoesNotContain("Ватага", ui.ListText);
             GameWindows.CloseAllModals();
             Assert.IsFalse(WorldMapUI.IsVisible, "Esc closes it with the rest");
+        }
+
+        [UnityTest]
+        public IEnumerator CrowdedMap_HasUniqueNames_NoOverlappingLabels_AndScrollsInsideWindow()
+        {
+            WorldSettings.Set(4242, 3000f);
+            KingdomRealm.FoundCampaign(51, 0.75f);
+            yield return null;
+
+            List<WorldMapEntry> entries = WorldMapData.Now();
+            var seenNames = new HashSet<string>();
+            foreach (WorldMapEntry e in entries)
+                Assert.IsTrue(seenNames.Add(e.Name), "duplicate kingdom/band name: " + e.Name);
+
+            WorldMapUI ui = WorldMapUI.Instance;
+            Assert.IsNotNull(ui);
+            ui.Open();
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+
+            RectTransform window = ui.transform.Find("WorldMapCanvas/Window") as RectTransform;
+            RectTransform mapRect = window.Find("Map") as RectTransform;
+            RectTransform dipBtn = window.Find("Diplomacy") as RectTransform;
+            RectTransform scrollView = window.Find("List/ScrollView") as RectTransform;
+            RectTransform viewport = scrollView.Find("Viewport") as RectTransform;
+            RectTransform content = viewport.Find("Content") as RectTransform;
+            Assert.IsNotNull(viewport.GetComponent<UnityEngine.UI.RectMask2D>(), "list is clipped inside viewport");
+
+            Rect winBounds = ScreenRect(window), mapBounds = ScreenRect(mapRect), dipBounds = ScreenRect(dipBtn), viewBounds = ScreenRect(viewport);
+            Assert.IsFalse(mapBounds.Overlaps(dipBounds), $"Diplomacy button {dipBounds} overlaps Map {mapBounds}");
+            Assert.GreaterOrEqual(viewBounds.yMin, winBounds.yMin - 1f, "list viewport stays inside window bottom");
+            Assert.LessOrEqual(viewBounds.yMax, winBounds.yMax + 1f, "list viewport stays inside window top");
+            Assert.Greater(content.rect.height, viewport.rect.height, "38+ kingdoms scroll instead of spilling out");
+
+            List<Rect> labels = ui.ActiveLabelRects();
+            Assert.GreaterOrEqual(labels.Count, 30, "all kingdoms labelled");
+            for (int i = 0; i < labels.Count; i++)
+            {
+                Rect a = labels[i];
+                Assert.GreaterOrEqual(a.xMin, -450.5f, "label inside left edge");
+                Assert.LessOrEqual(a.xMax, 450.5f, "label inside right edge");
+                Assert.GreaterOrEqual(a.yMin, -450.5f, "label inside bottom edge");
+                Assert.LessOrEqual(a.yMax, 450.5f, "label inside top edge");
+                for (int j = i + 1; j < labels.Count; j++)
+                    Assert.IsFalse(a.Overlaps(labels[j]), $"labels {i} ({a}) and {j} ({labels[j]}) overlap");
+            }
+        }
+
+        private static Rect ScreenRect(RectTransform rt)
+        {
+            var corners = new Vector3[4];
+            rt.GetWorldCorners(corners);
+            return Rect.MinMaxRect(corners[0].x, corners[0].y, corners[2].x, corners[2].y);
         }
     }
 }

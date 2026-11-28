@@ -89,6 +89,17 @@ namespace BattleOfAges.World
             }
         }
 
+        /// <summary>Builds the chunks around the viewer immediately and releases old ones (e.g. after teleporting a guest to its start site).</summary>
+        public void RefreshAroundViewerNow()
+        {
+            FindViewerTarget();
+            if (viewerTarget == null) return;
+            currentViewerChunk = GetChunkCoordFromWorldPos(viewerTarget.position);
+            settlementsKey = SettlementsKey();
+            UpdateChunksAroundViewer();
+            StreamChunks(unbounded: true);
+        }
+
         private void Update()
         {
             if (viewerTarget == null)

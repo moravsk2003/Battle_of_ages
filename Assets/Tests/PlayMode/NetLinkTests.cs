@@ -179,5 +179,28 @@ namespace BattleOfAges.PlayModeTests
             Assert.AreEqual(1, host.PeerCount, "no ghost");
             CollectionAssert.AreEqual(new[] { "2:я тут" }, said, "its word is read, as its own");
         }
+
+        [UnityTest, Timeout(30000)]
+        public IEnumerator AHandlerException_DoesNotPoisonSubsequentReliableMessages()
+        {
+            yield return Connect();
+            var got = new List<string>();
+            client.Received += (_, ch, b, n) =>
+            {
+                string s = Encoding.UTF8.GetString(b, 0, n);
+                if (s == "bad") throw new System.InvalidOperationException("boom");
+                got.Add(s);
+            };
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Exception, "InvalidOperationException: boom");
+
+            byte[] first = Encoding.UTF8.GetBytes("bad");
+            byte[] second = Encoding.UTF8.GetBytes(new string('W', 4500)); // multi-piece message like WorldMapMessage
+            host.SendAll(NetChannel.Reliable, first, first.Length);
+            host.SendAll(NetChannel.Reliable, second, second.Length);
+            yield return Until(() => got.Count > 0, 10f);
+
+            Assert.AreEqual(1, got.Count, "the message after a throwing handler still arrives whole");
+            Assert.AreEqual(4500, got[0].Length);
+        }
     }
 }

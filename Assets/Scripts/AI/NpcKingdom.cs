@@ -1014,15 +1014,27 @@ namespace BattleOfAges.AI
 
         private static readonly string[] Names = { "Вовчий край", "Залізні пагорби", "Ясенова долина", "Кам'яний брід", "Сива рівнина", "Орлине гніздо" };
 
-        /// <summary>The names of a campaign's kingdoms and free heroes' bands (the first six are M0's).</summary>
+        /// <summary>The names of a campaign's kingdoms and free heroes' bands (the first six are M0's; 54 cover the largest 51-hero world without repeats).</summary>
         public static readonly string[] CampaignNames =
         {
             "Вовчий край", "Залізні пагорби", "Ясенова долина", "Кам'яний брід", "Сива рівнина", "Орлине гніздо",
             "Дубовий гай", "Червоний яр", "Мідна гора", "Тихі заводі", "Соколиний бір", "Вітряний кряж",
             "Срібний потік", "Ведмежий кут", "Золоте поле", "Туманна гать", "Кленова балка", "Високий вал",
             "Березовий луг", "Чорна скеля", "Лисячі нори", "Білий камінь", "Зелена діброва", "Старий шлях",
-            "Грозова вершина", "Медова пасіка", "Кремінний брід", "Озерний край", "Північна застава", "Сонячний схил"
+            "Грозова вершина", "Медова пасіка", "Кремінний брід", "Озерний край", "Північна застава", "Сонячний схил",
+            "Сірий перевал", "Крутий берег", "Сосновий бір", "Крижаний пік", "Журавлиний луг", "Вишневий сад",
+            "Глибока балка", "Холодний ключ", "Темний ліс", "Степовий край", "Вільховий гай", "Річковий мис",
+            "Кам'яний вал", "Дике поле", "Тихий став", "Оленячий шлях", "Липовий гай", "Скелястий мис",
+            "Зоряний пагорб", "Тепла долина", "Південний форт", "Західний рубіж", "Східна вежа", "Вороняча скеля"
         };
+
+        /// <summary>A unique campaign kingdom name for slot index (adds a number if a world ever exceeds CampaignNames).</summary>
+        public static string CampaignNameAt(int index)
+        {
+            string name = CampaignNames[index % CampaignNames.Length];
+            int cycle = index / CampaignNames.Length;
+            return cycle == 0 ? name : $"{name} {cycle + 1}";
+        }
 
         /// <summary>The NPC kings of a new game: KingdomCount of them on a ring KingdomDistance around this place.</summary>
         public static void FoundAround(Vector3 centre, int count = -1, float distance = -1f)

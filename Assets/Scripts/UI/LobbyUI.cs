@@ -12,7 +12,7 @@ namespace BattleOfAges.UI
     /// The lobby of a network game (main menu, docs/GAME_DESIGN.md §14.4), the same screen for the host and its guests: the
     /// campaign to be, everyone in it (who is new, who comes back to a kingdom, who is ready), and one's own name and hero.
     /// A new player chooses a class and a starting artifact; a returning one has its hero already. The host starts the game
-    /// once everyone is ready (or, pressing twice, without waiting) and may send a guest out; a guest says it is ready.
+    /// once everyone in the lobby is ready and may send a guest out; a guest says it is ready.
     /// </summary>
     public sealed class LobbyUI : MonoBehaviour
     {
@@ -28,7 +28,6 @@ namespace BattleOfAges.UI
         private int shownVersion = -1;
         private bool synced, ready, closing;
         private int classIndex, artifactIndex;
-        private float startArmedUntil;
         private string failedWhy;
 
         public static LobbyUI Build(RectTransform root, Action<string> closed)
@@ -49,7 +48,6 @@ namespace BattleOfAges.UI
             ready = false;
             closing = false;
             failedWhy = null;
-            startArmedUntil = 0f;
             status.text = "";
             Panel.gameObject.SetActive(true);
             Refresh();
@@ -80,7 +78,6 @@ namespace BattleOfAges.UI
                 return;
             }
             if (s.LobbyVersion != shownVersion) Refresh();
-            if (startArmedUntil > 0f && Time.unscaledTime > startArmedUntil) { startArmedUntil = 0f; RefreshButtons(s.Lobby); }
         }
 
         private void Close(string why)
@@ -164,8 +161,14 @@ namespace BattleOfAges.UI
             campaign.text = Loc.Tr(lobby.Campaign);
             LobbySeat me = lobby.SeatOf(lobby.You);
             if (me != null && (!synced || !string.IsNullOrEmpty(lobby.Said))) SyncFrom(me);
-            if (!string.IsNullOrEmpty(lobby.Said)) status.text = Loc.Tr(lobby.Said);
             if (lobby.Starting) status.text = host ? Loc.Pick("Світ завантажується…", "Loading world…") : Loc.Pick("Хост завантажує світ…", "Host is loading the world…");
+            else if (!string.IsNullOrEmpty(lobby.Said)) status.text = Loc.Tr(lobby.Said);
+            else if (host)
+            {
+                List<string> waiting = lobby.NotReady();
+                status.text = waiting.Count > 0 ? Loc.Tr("Не готові: " + string.Join(", ", waiting)) : "";
+            }
+            else status.text = "";
 
             for (int i = list.childCount - 1; i >= 0; i--) Destroy(list.GetChild(i).gameObject);
             for (int i = 0; i < lobby.Seats.Count; i++) Row(lobby.Seats[i], i, lobby.You, host && !lobby.Starting);
@@ -187,9 +190,10 @@ namespace BattleOfAges.UI
         {
             bool host = NetSession.IsHost;
             bool starting = lobby != null && lobby.Starting;
+            bool allReady = lobby != null && lobby.AllReady();
             startButton.gameObject.SetActive(host);
-            startButton.interactable = lobby != null && !starting;
-            startButton.GetComponentInChildren<TMP_Text>().text = startArmedUntil > 0f ? Loc.Pick("Почати без них", "Start Anyway") : Loc.Pick("Почати", "Start");
+            startButton.interactable = lobby != null && !starting && allReady;
+            startButton.GetComponentInChildren<TMP_Text>().text = Loc.Pick("Почати", "Start");
             readyButton.gameObject.SetActive(!host);
             readyButton.interactable = lobby != null && !starting;
             readyText.text = ready ? Loc.Pick("Не готовий", "Not Ready") : Loc.Pick("Готовий", "Ready");
@@ -271,13 +275,8 @@ namespace BattleOfAges.UI
 
         private void PressStart()
         {
-            string why = NetSession.StartLobbyGame(force: startArmedUntil > 0f);
-            startArmedUntil = 0f;
-            if (why != null)
-            {
-                status.text = Loc.Tr(why) + Loc.Pick(". Натисніть ще раз, щоб почати без очікування.", ". Press again to start without waiting.");
-                startArmedUntil = Time.unscaledTime + 5f;
-            }
+            string why = NetSession.StartLobbyGame();
+            if (why != null) status.text = Loc.Tr(why);
             RefreshButtons(NetSession.Current?.Lobby);
         }
 
