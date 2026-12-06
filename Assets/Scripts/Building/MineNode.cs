@@ -225,27 +225,24 @@ namespace BattleOfAges.Building
             return Nearest(fromPos, m => m.AccumulatedOreCount > 0 && TownHall.Nearest(m.transform.position) == hall);
         }
 
-        /// <summary>The ore this mine's settlement has: its stock and what waits in its mines.</summary>
-        private int OreOfSettlement()
-        {
-            ResourceManager rm = ResourceManager.Instance;
-            int ore = rm != null ? rm.For(transform.position).OreCount : 0;
-            TownHall hall = TownHall.Nearest(transform.position);
-            foreach (MineNode m in activeMines) if (m != null && TownHall.Nearest(m.transform.position) == hall) ore += m.accumulatedOre;
-            return ore;
-        }
+        /// <summary>Ore runs short for this mine's settlement (OreDemand: hardly any, or not enough for the hall's next step): workers on their own go down (a campaign's rule).</summary>
+        public bool OreShort => World.WorldSettings.Bounded && OreDemand.Short(transform.position);
+        /// <summary>There is plenty (the hall's next step covered, MineEnoughOre in all): those who went on their own come out.</summary>
+        public bool OrePlenty => OreDemand.Plenty(transform.position);
 
-        /// <summary>Ore runs short: workers on their own go down (a campaign's rule).</summary>
-        public bool OreShort => World.WorldSettings.Bounded && OreOfSettlement() < GameBalance.MineWantOre;
-        /// <summary>There is plenty: those who went on their own come out.</summary>
-        public bool OrePlenty => OreOfSettlement() >= GameBalance.MineEnoughOre;
+        /// <summary>
+        /// The mine's own heap is full: nothing more comes out till haulers carry some away, so those who went down on their own
+        /// come out (PaceSim 2026-12-06: 12-15 people sat in full mines with 3 400 ore waiting); they go again under RefillShare.
+        /// </summary>
+        public bool BufferFull => accumulatedOre >= maxAccumulatedOre;
+        public const float RefillShare = 0.8f;
 
         /// <summary>The nearest mine in reach with room for a worker on their own while ore runs short, or null.</summary>
         public static MineNode NearestWantingHands(Vector3 fromPos, float reach)
         {
             MineNode mine = Nearest(fromPos, m =>
             {
-                if (!m.OreShort || !SettlementLabor.RoomFor(m)) return false;
+                if (m.accumulatedOre >= m.maxAccumulatedOre * RefillShare || !m.OreShort || !SettlementLabor.RoomFor(m)) return false;
                 int coming = 0;
                 foreach (NpcResourceGatherer w in WorkerRegistry.ActiveWorkers) if (w != null && w.AssignedMine == m) coming++;
                 return coming < GameBalance.MineAutoMiners && !m.IsFullWorkers;

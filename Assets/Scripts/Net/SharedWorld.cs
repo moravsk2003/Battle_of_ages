@@ -48,6 +48,11 @@ namespace BattleOfAges.Net
         public string Token;
         /// <summary>Which guest it was to come: its site follows from this, so it is the same each time.</summary>
         public int Number;
+        /// <summary>
+        /// The token of the machine that had this place before the host gave it to another in the lobby (§14.4): a bot kept in
+        /// the host's save under it still belongs to this place (empty: never given).
+        /// </summary>
+        public string FormerToken = "";
         /// <summary>Its whole save as text (empty: it has not saved yet).</summary>
         public string Save = "";
         /// <summary>The name it goes by (empty: "Гравець N").</summary>

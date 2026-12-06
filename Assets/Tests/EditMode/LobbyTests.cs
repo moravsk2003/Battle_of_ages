@@ -56,6 +56,31 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
+        public void TheHost_GivesAnAbsentPlayersKingdom_ToANewOne()
+        {
+            GuestRecord old = GuestBook.Of("old-pc");
+            old.Name = "Ольга";
+            old.Save = "{}"; // a kingdom in the save
+            var lobby = new LobbyHost();
+            Assert.IsNotNull(lobby.GiveSeat(old.Number, out _), "nobody new to give it to");
+            Assert.IsNull(lobby.Join(7, "new-pc", "Іван"));
+            int newNumber = lobby.Here[7].Number;
+            Assert.IsNotNull(lobby.GiveSeat(newNumber, out _), "a new player's place is not a kingdom to give");
+
+            Assert.IsNull(lobby.GiveSeat(old.Number, out int peer));
+            Assert.AreEqual(7, peer);
+            Assert.AreSame(old, lobby.Here[7], "the new one sits in the given place");
+            Assert.AreEqual("new-pc", old.Token, "it answers to the new computer now");
+            Assert.AreEqual("old-pc", old.FormerToken, "the bot kept under the old one is still its");
+            Assert.AreEqual("Іван", old.Name);
+            Assert.IsNull(GuestBook.Find("old-pc"), "the old computer comes as a new player");
+            Assert.IsTrue(LobbyHost.IsReturning(old));
+            foreach (GuestRecord r in GuestBook.All) Assert.AreNotEqual(newNumber, r.Number, "the new one's own place is forgotten");
+            Assert.AreEqual(2, lobby.SeatCount(), "the host and the one given");
+            Assert.IsNotNull(lobby.GiveSeat(old.Number, out _), "it is taken now");
+        }
+
+        [Test]
         public void APlayerOfTheSave_ComesBackToItsKingdom_AndOneWhoLeftIsForgotten()
         {
             var save = new SaveData();

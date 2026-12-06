@@ -378,6 +378,7 @@ namespace BattleOfAges.SaveLoad
 
         public static void ToMainMenu()
         {
+            Net.NetSession.EndForAll(); // the host leaving a game on: over for everyone, with an autosave (§14.4)
             Net.NetSession.Stop();
             pending = null;
             SetupPending = false;

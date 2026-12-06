@@ -64,12 +64,13 @@ namespace BattleOfAges.UI
             }
             if (!on) return;
             int seconds = Mathf.FloorToInt(NetSession.PauseSeconds);
-            title.text = p.AwaitingHost ? Loc.Pick("Гравець вийшов", "Player Disconnected") : Loc.Pick("Пауза", "Paused");
+            title.text = p.AwaitingHost ? Loc.Pick("Гравець вийшов", "Player Disconnected") : p.Loading ? Loc.Pick("Гравець заходить", "Player Joining") : Loc.Pick("Пауза", "Paused");
             string whyTr = Loc.Tr(p.Why);
             int left = Mathf.Max(0, Mathf.CeilToInt(NetSession.AnyoneUnpausesAfter - NetSession.PauseSeconds));
             string said = p.AwaitingHost
                 ? (NetSession.IsHost ? (p.HostWaits ? Loc.Pick($"Чекаємо на: {NetSession.WaitingNames}. Їх повернення зніме паузу.", $"Waiting for: {NetSession.WaitingNames}. Returning will unpause.") : Loc.Pick($"{whyTr}. Що далі?", $"{whyTr}. What next?"))
                                      : (p.HostWaits ? Loc.Pick("Хост чекає, поки гравець повернеться", "Host is waiting for player to return") : Loc.Pick($"{whyTr}. Чекаємо рішення хоста", $"{whyTr}. Waiting for host's decision")))
+                : p.Loading ? whyTr + Loc.Pick(". Гра продовжиться, щойно гравець зайде", ". The game resumes once they are in")
                 : whyTr + (NetSession.CanUnpause ? "" : Loc.Pick($". Зняти її може той, хто поставив, або будь-хто за {left} с", $". Only the pauser can unpause, or anyone in {left}s"));
             line.text = $"{said}\n<color=#a89c86>{seconds / 60}:{seconds % 60:00}</color>";
             hostChoice.SetActive(NetSession.IsHost && p.AwaitingHost);

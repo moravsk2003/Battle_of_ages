@@ -98,6 +98,42 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
+        public void WhatTheBotsPeopleAndHeroLearnt_StaysWithThePlayer()
+        {
+            SaveData save = GuestSave(2, 1);
+            save.Player.Level = 2;
+            save.Player.Xp = 5;
+            GuestRecord guest = Guest(save);
+            KingdomState raised = GuestBot.Raise(guest);
+            int before = raised.KingTotalXp;
+            UnitState first = raised.Subjects.Find(u => u.Origin == 1);
+            first.BattleXp = 40;
+            first.Rank = (int)UnitRank.Warrior;
+            raised.KingTotalXp = before + HeroProgress.XpForLevelUp(2) + 3; // a level and a bit more
+
+            Assert.IsTrue(GuestBot.Retire(guest));
+            SaveData back = JsonUtility.FromJson<SaveData>(guest.Save);
+            Assert.AreEqual(40, back.Units[0].BattleXp, "its fights count");
+            Assert.AreEqual((int)UnitRank.Warrior, back.Units[0].Rank, "and its promotion");
+            Assert.AreEqual(3, back.Player.Level, "the hero went up a level");
+            Assert.AreEqual(8, back.Player.Xp);
+            Assert.AreEqual(save.Player.AttributePoints + 1, back.Player.AttributePoints, "with its points");
+        }
+
+        [Test]
+        public void AKingdomGivenToAnotherComputer_TakesItsBotBack()
+        {
+            GuestRecord guest = Guest(GuestSave(3, 1));
+            Assert.IsNotNull(GuestBot.Raise(guest));
+            guest.FormerToken = guest.Token; // the host gave the place on in the lobby (LobbyHost.GiveSeat)
+            guest.Token = "another-pc";
+            Assert.IsTrue(GuestBot.Has(guest), "the bot kept under the old token is its");
+            Assert.IsNull(GuestBot.Raise(guest), "and no second one");
+            Assert.IsTrue(GuestBot.Retire(guest));
+            Assert.IsFalse(GuestBot.Has("guest-a"), "the bot has gone");
+        }
+
+        [Test]
         public void ThePlayerComesBack_ToItsKingdom_LessWhomTheBotLost()
         {
             SaveData save = GuestSave(4, 2);

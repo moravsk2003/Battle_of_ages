@@ -38,6 +38,13 @@ namespace BattleOfAges.UI
             if (!Application.isBatchMode && !Loc.HasChosen && langPrompt != null)
                 langPrompt.SetActive(true);
             ResumeNetworkLobby();
+            if (!string.IsNullOrEmpty(Net.NetSession.MenuNotice))
+            {
+                // Why a game with others ended here (the host left, the link was lost)
+                ShowJoin(true);
+                joinStatus.text = Loc.Tr(Net.NetSession.MenuNotice);
+                Net.NetSession.MenuNotice = null;
+            }
         }
 
         /// <summary>Back from a game to its lobby (NetSession.HostBackToLobby): the host opens it with the autosave, a guest joins its host again.</summary>

@@ -9,8 +9,8 @@ namespace BattleOfAges.Building
 {
     /// <summary>
     /// What two zones do on their own, once a game hour (the zone comparison in docs/GAME_DESIGN.md §18.3 found they did
-    /// nothing): in a Forest felled trees grow back, in Crafts a master at a bench keeps the armoury in plain goods, while
-    /// the stock has more than the settlement needs for building.
+    /// nothing): in a Forest felled trees grow back, in Crafts a master at a bench first melts ore up for the hall's next
+    /// step (TrySmeltForHall), then keeps the armoury in plain goods, while the stock has more than the settlement needs for building.
     /// </summary>
     public static class ZoneWork
     {
@@ -56,6 +56,7 @@ namespace BattleOfAges.Building
             {
                 if (bench == null || BuildGhost.Is(bench) || ZoneMap.At(bench.transform.position) != ZoneType.Crafts) continue;
                 bool work = bench.Queue.HasWork;
+                if (!work) work = TrySmeltForHall(bench); // the hall's next step first
                 if (!work && TryNext(level, out ItemType type)) work = bench.TryEnqueueItem(type, level);
                 if (work)
                 {
@@ -63,6 +64,28 @@ namespace BattleOfAges.Building
                 }
                 else if (manned.Remove(bench)) bench.UnassignLastWorker(); // nothing to do: back to its other work
             }
+        }
+
+        /// <summary>
+        /// Queues the next melt toward the ore the bench's hall wants for its next step (OreDemand: missing pieces of the
+        /// hall's tier, counting what waits in the mines), from the highest tier below with enough in stock, the wood burnt
+        /// leaving CraftsKeepWood. One melt a game hour a bench: ore 0 → II takes two hours.
+        /// </summary>
+        public static bool TrySmeltForHall(WorkbenchNode bench)
+        {
+            ResourceManager rm = ResourceManager.Instance;
+            if (bench == null || rm == null) return false;
+            Vector3 at = bench.transform.position;
+            OreDemand.HallGoal(TownHall.Nearest(at), out int pieces, out int tier);
+            if (pieces <= 0 || tier <= 0) return false;
+            int[] all = OreDemand.Counts(at, true);
+            int have = 0;
+            for (int t = tier; t < all.Length; t++) have += all[t];
+            int missing = pieces - have;
+            if (missing <= 0) return false;
+            int wood = rm.For(at).WoodCount - GameBalance.CraftsKeepWood;
+            return OreDemand.NextSmelt(OreDemand.Counts(at, false), tier, missing, wood, out int from, out int count)
+                   && bench.TryEnqueueSmelt(from, count);
         }
 
         /// <summary>The next good short in the armoury, if the stock can spare it (a settlement first builds).</summary>

@@ -447,6 +447,52 @@ namespace BattleOfAges.PlayModeTests
         }
 
         [UnityTest, Timeout(60000)]
+        public IEnumerator TheHallsNextStep_SendsMinersDown_AndACraftsBenchMeltsOreUpForIt()
+        {
+            foreach (TownHall h in Object.FindObjectsByType<TownHall>(FindObjectsSortMode.None)) Object.Destroy(h.gameObject);
+            foreach (MineNode left in new List<MineNode>(MineNode.ActiveMines)) if (left != null) Object.Destroy(left.gameObject);
+            yield return null;
+            Vector3 at = new Vector3(-60f, 0f, 90f);
+            at.y = RtsUnit.GetTerrainHeight(at);
+            GameObject hallObj = BuildingPlacementSystem.CreateBuilding(BuildingType.TownHall);
+            hallObj.transform.position = at;
+            spawned.Add(hallObj);
+            TownHall hall = hallObj.GetComponent<TownHall>();
+            hall.Level = 2;
+            GameObject mineObj = MineNode.CreateMinePrefab("GoalMine");
+            mineObj.transform.position = at + new Vector3(20f, 0f, 0f);
+            spawned.Add(mineObj);
+            MineNode mine = mineObj.GetComponent<MineNode>();
+            Assert.IsTrue(ZoneMap.Paint(at + new Vector3(-20f, 0f, 0f), 8f, ZoneType.Crafts, out _) > 0);
+            GameObject benchObj = Crafting.WorkbenchNode.CreateWorkbenchPrefab("GoalBench");
+            benchObj.transform.position = at + new Vector3(-20f, 0f, 0f);
+            spawned.Add(benchObj);
+            Crafting.WorkbenchNode bench = benchObj.GetComponent<Crafting.WorkbenchNode>();
+            yield return null;
+
+            OreDemand.HallGoal(hall, out int pieces, out int tier);
+            Assert.AreEqual(GameBalance.TownHallOre[3], pieces);
+            Assert.AreEqual(2, tier, "hall III asks for ore II+");
+            SettlementStock stock = hall.Stock;
+            int plenty = (pieces - 1) * 100; // a piece short of the goal, though far over MineEnoughOre
+            Assert.Greater(plenty, GameBalance.MineEnoughOre);
+            stock.SetState(5000, new[] { new KeyValuePair<int, int>(0, plenty) });
+            yield return null;
+            Assert.IsTrue(mine.OreShort, "ore 0 enough to sit on, yet the hall's next step is short: miners go down");
+            Assert.IsFalse(mine.OrePlenty);
+
+            Assert.IsTrue(Building.ZoneWork.TrySmeltForHall(bench), "the Crafts bench melts for the hall");
+            Assert.AreEqual(0, stock.GetOreTierCount(0), "all of it goes up: the hall wants more than there is");
+            Assert.AreEqual(5000 - plenty / GameBalance.SmeltRatio * GameBalance.SmeltWood(1), stock.WoodCount, "burning wood");
+
+            stock.SetState(5000, new[] { new KeyValuePair<int, int>(0, GameBalance.MineEnoughOre), new KeyValuePair<int, int>(tier, pieces) });
+            yield return null;
+            Assert.IsFalse(mine.OreShort, "the step covered");
+            Assert.IsTrue(mine.OrePlenty);
+            Assert.IsFalse(Building.ZoneWork.TrySmeltForHall(bench), "nothing to melt for");
+        }
+
+        [UnityTest, Timeout(60000)]
         public IEnumerator AHouse_QuickensBirths_AMineFollowsTheVein()
         {
             float without = TownHall.GrowthPerHour(10);

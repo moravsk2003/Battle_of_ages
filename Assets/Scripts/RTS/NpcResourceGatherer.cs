@@ -622,7 +622,7 @@ namespace BattleOfAges.RTS
             // Inside a mine the worker stays hidden until the mine's "Вивести" button sends them out (LeaveMine)
             if (currentState == GathererState.WorkingInsideMine)
             {
-                if (autoMiner && assignedMine != null && assignedMine.OrePlenty) LeaveMine();
+                if (autoMiner && assignedMine != null && (assignedMine.OrePlenty || assignedMine.BufferFull)) LeaveMine();
                 return;
             }
 

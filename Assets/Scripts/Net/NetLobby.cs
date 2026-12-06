@@ -199,6 +199,40 @@ namespace BattleOfAges.Net
             else if (Array.IndexOf(allowed, (HeroClass)Host.Class) < 0) Host.Class = (int)allowed[0];
         }
 
+        /// <summary>
+        /// The host gives the place of a player of the save who is not here (its kingdom, hero and save) to the new player in
+        /// the lobby with the lowest number: that player's own new place is forgotten, and the given one answers to its token
+        /// from now on (the one it had before stays as FormerToken, for the bot kept under it). Null when given, else why not.
+        /// </summary>
+        public string GiveSeat(int awayNumber, out int peer)
+        {
+            peer = -1;
+            if (Starting) return "Гра вже починається";
+            GuestRecord away = null;
+            foreach (GuestRecord r in GuestBook.All) if (r.Number == awayNumber && IsReturning(r) && !IsHere(r)) away = r;
+            if (away == null) return "Це місце не вільне";
+            GuestRecord newcomer = FirstNew(out peer);
+            if (newcomer == null) return "У лобі немає нового гравця, якому віддати королівство";
+            GuestBook.Remove(newcomer.Token);
+            newHere.Remove(newcomer.Token);
+            if (string.IsNullOrEmpty(away.FormerToken)) away.FormerToken = away.Token; // (the first owner's: the bot in the save is under it)
+            away.Token = newcomer.Token;
+            if (!string.IsNullOrEmpty(newcomer.Name)) away.Name = newcomer.Name;
+            away.Ready = false;
+            here[peer] = away;
+            return null;
+        }
+
+        /// <summary>The new player (no kingdom yet) in the lobby with the lowest number, and its connection.</summary>
+        public GuestRecord FirstNew(out int peer)
+        {
+            peer = -1;
+            GuestRecord best = null;
+            foreach (KeyValuePair<int, GuestRecord> p in here)
+                if (!IsReturning(p.Value) && (best == null || p.Value.Number < best.Number)) { best = p.Value; peer = p.Key; }
+            return best;
+        }
+
         /// <summary>The guests in the lobby who are not ready yet, by name.</summary>
         public List<string> NotReady()
         {

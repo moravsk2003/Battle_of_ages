@@ -281,6 +281,24 @@ namespace BattleOfAges.Net
             s.TellLobby();
         }
 
+        /// <summary>The host's lobby has a new player (no kingdom yet) to give a kingdom of the save to, and its name.</summary>
+        public bool HostLobbyHasNewcomer => lobby != null && lobby.FirstNew(out _) != null;
+        public string HostLobbyNewcomerName => lobby == null ? "" : LobbyHost.NameOf(lobby.FirstNew(out _));
+
+        /// <summary>
+        /// The host gives the kingdom of a player of the save who is not here (its place number) to the new player in the
+        /// lobby with the lowest number (§14.4: another computer has another token). Null when given, else why not.
+        /// </summary>
+        public static string GiveSeat(int awayNumber)
+        {
+            NetSession s = Current;
+            if (s == null || s.lobby == null || s.basePlaced) return "Лобі немає";
+            string why = s.lobby.GiveSeat(awayNumber, out int peer);
+            if (why != null) return why;
+            s.TellLobby(peer, "Хост віддав вам королівство зі збереження");
+            return null;
+        }
+
         /// <summary>
         /// The host starts the game of its lobby. Null once it is starting, else why not: those not ready yet.
         /// </summary>
@@ -521,6 +539,12 @@ namespace BattleOfAges.Net
                 return;
             }
             string why = joined ? "Зв'язок із хостом втрачено" : seated ? "Хост закрив лобі" : "Не вдалося приєднатися";
+            if (joined && basePlaced && !lobbyReturnAsked)
+            {
+                // In a game: it is over for everyone without its host (§14.4); the start screen, once the poll is over
+                if (gameOverWhy == null) gameOverWhy = "Зв'язок із хостом втрачено: гру закінчено";
+                return;
+            }
             UI.StrategyHud.Notify(why);
             Failed?.Invoke(why);
             Stop();
@@ -541,7 +565,7 @@ namespace BattleOfAges.Net
             if (data[0] == KillMessage) { RouteKill(data, length); return; }
             if (data[0] == DiplomacyMessage || data[0] == DiplomacyOrderMessage) { ReceiveDiplomacy(peer, data[0], Encoding.UTF8.GetString(data, 1, length - 1)); return; }
             if (data[0] >= HelloMessage && data[0] <= LobbyChoiceMessage) { ReceiveWorld(peer, data, length); return; }
-            if (data[0] >= PauseMessage && data[0] <= LobbyReturnMessage) { ReceivePause(peer, data[0], Encoding.UTF8.GetString(data, 1, length - 1)); return; }
+            if (data[0] >= PauseMessage && data[0] <= LobbyReturnMessage || data[0] == HostEndMessage || data[0] == ReadyMessage) { ReceivePause(peer, data[0], Encoding.UTF8.GetString(data, 1, length - 1)); return; }
             if (data[0] == BuildingMessage)
             {
                 ReceiveBuilding(JsonUtility.FromJson<NetBuilding>(Encoding.UTF8.GetString(data, 1, length - 1)));
@@ -585,7 +609,11 @@ namespace BattleOfAges.Net
             if (back) yield return new WaitForSeconds(1f); // (its save is applied when the scene is ready: it stands where it stood)
             WorldClock.GameHours = hello.GameHours;
             if (!back) MoveBase(hello.Site);
-            if (Current != null) Current.basePlaced = true;
+            if (Current != null)
+            {
+                Current.basePlaced = true;
+                if (Current.link != null) Current.Send(0, ReadyMessage, "{}"); // the host lifts the pause it put while this game loaded (§14.4)
+            }
             UI.StrategyHud.Notify($"Ви в грі як гравець {hello.Number}. {UI.HudTips.Key(InputSystem.KeyAction.PlayerList)} — хто ще тут");
         }
 
@@ -644,7 +672,7 @@ namespace BattleOfAges.Net
             if (link == null) return;
             link.Poll();
             if (link == null) return; // (it may have ended in Poll)
-            if (LeaveForLobbyIfAsked()) return;
+            if (LeaveForLobbyIfAsked() || LeaveIfGameOver()) return;
             HoldTime();
             if (refusedWhy != null)
             {
@@ -686,7 +714,7 @@ namespace BattleOfAges.Net
             }
         }
 
-        private void OnApplicationQuit() { if (Current == this) Stop(); }
+        private void OnApplicationQuit() { if (Current == this) { EndForAll(); Stop(); } }
 
         // ------------------------------------------------------------------ the shared world
 
@@ -1222,7 +1250,7 @@ namespace BattleOfAges.Net
         {
             if (!link.IsHost || guest == null || string.IsNullOrEmpty(guest.Save)) return false;
             GuestBot.Raise(guest); // (none if the host's save kept it already)
-            if (!GuestBot.Has(guest.Token)) return false;
+            if (!GuestBot.Has(guest)) return false;
             if (botBuildings.ContainsKey(guest.Token)) return true;
             SaveData save = JsonUtility.FromJson<SaveData>(guest.Save);
             var shown = new List<NetBuilding>();

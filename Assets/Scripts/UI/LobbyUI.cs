@@ -21,10 +21,10 @@ namespace BattleOfAges.UI
         public RectTransform Panel { get; private set; }
 
         private Action<string> closed;
-        private TMP_Text campaign, address, status, heroNote, classValue, classDescription, artifactValue, artifactDescription, readyText;
+        private TMP_Text campaign, address, status, heroNote, classValue, classDescription, artifactValue, artifactDescription, readyText, alwaysBotText;
         private RectTransform list, choicePane;
         private TMP_InputField nameField;
-        private Button startButton, readyButton;
+        private Button startButton, readyButton, alwaysBotButton;
         private int shownVersion = -1;
         private bool synced, ready, closing;
         private int classIndex, artifactIndex;
@@ -197,6 +197,8 @@ namespace BattleOfAges.UI
             readyButton.gameObject.SetActive(!host);
             readyButton.interactable = lobby != null && !starting;
             readyText.text = ready ? Loc.Pick("Не готовий", "Not Ready") : Loc.Pick("Готовий", "Ready");
+            alwaysBotButton.gameObject.SetActive(host);
+            alwaysBotText.text = Loc.Pick("Завжди ставити бота: ", "Always assign bot: ") + (NetSession.AlwaysBot ? Loc.Pick("так", "yes") : Loc.Pick("ні", "no"));
         }
 
         private void Row(LobbySeat seat, int index, int you, bool mayKick)
@@ -219,9 +221,22 @@ namespace BattleOfAges.UI
                          : !seat.Here ? Loc.Pick("немає в грі", "offline")
                          : seat.Ready ? TipText.Good(Loc.Pick("готовий", "ready")) : Loc.Pick("обирає", "choosing");
             if (seat.Returning && seat.Here && !seat.IsHost) state = (seat.Ready ? TipText.Good(Loc.Pick("готовий", "ready")) : Loc.Pick("повертається", "returning"));
-            TMP_Text st = UiTheme.Label(UiTheme.Rect(row, "State", new Vector2(1f, 0.5f), new Vector2(mayKick && seat.Here && !seat.IsHost ? -48f : -12f, 0f), new Vector2(100f, RowHeight)), "Text",
+            TMP_Text st = UiTheme.Label(UiTheme.Rect(row, "State", new Vector2(1f, 0.5f), new Vector2(mayKick && (seat.Here && !seat.IsHost || seat.Returning && !seat.Here) ? -48f : -12f, 0f), new Vector2(100f, RowHeight)), "Text",
                           state, 15, TextAnchor.MiddleRight, UiTheme.Ink);
             LocText.Detach(st);
+            if (mayKick && !seat.Here && seat.Returning && NetSession.Current?.HostLobbyHasNewcomer == true)
+            {
+                // The host gives this absent player's kingdom to the new player in the lobby (§14.4: another computer)
+                int number = seat.Number;
+                Button give = UiTheme.TextButton(row, "Give", "↪", new Vector2(1f, 0.5f), new Vector2(-8f, 0f), new Vector2(32f, 30f), () =>
+                {
+                    string why = NetSession.GiveSeat(number);
+                    if (why != null) status.text = Loc.Tr(why);
+                }, 20);
+                Tooltip.Set(give.gameObject, () => TipText.Title(Loc.Pick("Віддати королівство", "Give kingdom"), UiTheme.Gold)
+                    + Loc.Pick($"\nКоролівство {seat.Name} отримає новий гравець {NetSession.Current?.HostLobbyNewcomerName}: він зайде в гру за цю базу й героя.",
+                               $"\n{NetSession.Current?.HostLobbyNewcomerName} (new) takes over {seat.Name}'s kingdom: base and hero."));
+            }
             if (mayKick && seat.Here && !seat.IsHost)
             {
                 int number = seat.Number;
@@ -270,6 +285,14 @@ namespace BattleOfAges.UI
             readyButton = UiTheme.TextButton(Panel, "Ready", "Готовий", new Vector2(0.5f, 0f), new Vector2(130f, 26f), new Vector2(230f, 56f), () => { ready = !ready; Send(); RefreshButtons(NetSession.Current?.Lobby); }, 22);
             readyText = readyButton.GetComponentInChildren<TMP_Text>();
             UiTheme.TextButton(Panel, "Leave", "Вийти з лобі", new Vector2(0.5f, 0f), new Vector2(-130f, 26f), new Vector2(230f, 56f), Leave, 20);
+            // The host's session setting (§14.4): one who leaves gets a bot at once, the game does not stop
+            alwaysBotButton = UiTheme.TextButton(Panel, "AlwaysBot", "", new Vector2(0.5f, 0f), new Vector2(420f, 26f), new Vector2(300f, 56f),
+                () => { NetSession.AlwaysBot = !NetSession.AlwaysBot; RefreshButtons(NetSession.Current?.Lobby); }, 17);
+            alwaysBotText = alwaysBotButton.GetComponentInChildren<TMP_Text>();
+            LocText.Detach(alwaysBotText);
+            Tooltip.Set(alwaysBotButton.gameObject, () => TipText.Title(Loc.Pick("Завжди ставити бота", "Always assign bot"), UiTheme.Gold)
+                + Loc.Pick("\nХто вийде з гри, того королівство одразу стереже бот, без паузи для всіх. Вимкнено: гра стає на паузу, і ви вирішуєте.",
+                           "\nIf a player leaves, a bot guards their kingdom at once, with no pause. Off: the game pauses and you decide."));
             Panel.gameObject.SetActive(false);
         }
 

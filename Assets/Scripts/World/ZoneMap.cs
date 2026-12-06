@@ -245,7 +245,7 @@ namespace BattleOfAges.World
                     case ZoneType.Housing: return "Houses: each speeds up population growth";
                     case ZoneType.Fields: return "Fields and farmers: food";
                     case ZoneType.Forest: return "Sawmills: wood, more in dense forest. Chopped trees regrow here";
-                    case ZoneType.Crafts: return "Workbenches: weapons, armor, smelting. Crafters auto-produce when stock allows";
+                    case ZoneType.Crafts: return "Workbenches: weapons, armor, smelting. Crafters melt ore up for the next Town Hall level, then make goods when stock allows";
                     case ZoneType.Mining: return "Mines: ore, richer on mineral veins";
                     case ZoneType.Trade: return "Market: trade resources (requires Town Hall II)";
                     default: return "";
@@ -256,7 +256,7 @@ namespace BattleOfAges.World
                 case ZoneType.Housing: return "Хати: кожна прискорює приріст населення";
                 case ZoneType.Fields: return "Поля й селяни на них: їжа";
                 case ZoneType.Forest: return "Лісопилки: дерево, більше в густому лісі. Зрубані дерева тут відростають";
-                case ZoneType.Crafts: return "Верстаки: зброя, броня, переплавка. Майстри самі роблять речі, коли на складі є запас";
+                case ZoneType.Crafts: return "Верстаки: зброя, броня, переплавка. Майстри самі переплавляють руду для наступного рівня ратуші, потім роблять речі, коли на складі є запас";
                 case ZoneType.Mining: return "Шахти: руда, багатша на жилах";
                 case ZoneType.Trade: return "Ринок: обмін ресурсів (від ратуші II)";
                 default: return "";

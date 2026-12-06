@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using UnityEngine;
+using BattleOfAges.Building;
 using BattleOfAges.Combat;
 using BattleOfAges.Crafting;
 using BattleOfAges.Resources;
@@ -25,10 +26,42 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
-        public void Smelting_BurnsTwoToThePowerOfTheTier_InWood()
+        public void Smelting_BurnsFiveTimesTwoToThePowerOfTheTier_InWood()
         {
-            int[] wood = { 0, 2, 4, 8, 16, 32 };
+            int[] wood = { 0, 10, 20, 40, 80, 160 };
             for (int tier = 0; tier < wood.Length; tier++) Assert.AreEqual(wood[tier], GameBalance.SmeltWood(tier), $"a piece of ore {tier}");
+        }
+
+        [Test]
+        public void OreWorth_CountsLowerOre_AsWhatItMeltsInto()
+        {
+            var ore = new int[OreTierHelper.MAX_TIERS];
+            ore[0] = 250; ore[1] = 30; ore[2] = 4; ore[3] = 1;
+            Assert.AreEqual(4f + 1f + 30f / 10f + 250f / 100f, OreDemand.Worth(ore, 2), 1e-4f, "tier II and up whole, lower tiers ten times less a tier");
+            Assert.AreEqual(285f, OreDemand.Worth(ore, 0), 1e-4f, "everything counts toward tier 0");
+        }
+
+        [Test]
+        public void NextSmelt_MeltsTheHighestTierThatCan_OnlyWhatTheHallWants()
+        {
+            var ore = new int[OreTierHelper.MAX_TIERS];
+            ore[0] = 500; ore[1] = 35;
+            Assert.IsTrue(OreDemand.NextSmelt(ore, 2, 12, 10000, out int from, out int count));
+            Assert.AreEqual(1, from, "ore I is nearest the goal");
+            Assert.AreEqual(3, count, "35 ore I make three of II");
+            Assert.IsTrue(OreDemand.NextSmelt(ore, 2, 2, 10000, out from, out count));
+            Assert.AreEqual(2, count, "no more than the hall wants");
+
+            ore[1] = 5;
+            Assert.IsTrue(OreDemand.NextSmelt(ore, 2, 12, 10000, out from, out count));
+            Assert.AreEqual(0, from, "too little ore I: ore 0 goes up first");
+            Assert.AreEqual(50, count, "500 ore 0 make 50 of I, of the 115 wanted (12 x 10 - 5)");
+            Assert.IsTrue(OreDemand.NextSmelt(ore, 2, 12, 3 * GameBalance.SmeltWood(1), out _, out count));
+            Assert.AreEqual(3, count, "the wood decides too");
+            Assert.IsFalse(OreDemand.NextSmelt(ore, 2, 12, 0, out _, out _), "no wood, no melt");
+
+            ore[0] = 9;
+            Assert.IsFalse(OreDemand.NextSmelt(ore, 2, 12, 10000, out _, out _), "nothing has ten pieces");
         }
 
         [Test]

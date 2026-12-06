@@ -18,17 +18,25 @@ namespace BattleOfAges.Net
     public static class GuestBot
     {
         /// <summary>The bot's kingdom of this guest, far or real (null: none).</summary>
-        public static KingdomState FarOf(string token)
+        public static KingdomState FarOf(GuestRecord guest)
         {
-            foreach (KingdomState s in KingdomRealm.Far) if (s.GuestToken == token) return s;
+            foreach (KingdomState s in KingdomRealm.Far) if (Keeps(s.GuestToken, guest)) return s;
             return null;
         }
 
-        public static NpcKingdom RealOf(string token)
+        public static NpcKingdom RealOf(GuestRecord guest)
         {
-            foreach (NpcKingdom k in NpcKingdom.All) if (k != null && k.GuestToken == token) return k;
+            foreach (NpcKingdom k in NpcKingdom.All) if (k != null && Keeps(k.GuestToken, guest)) return k;
             return null;
         }
+
+        public static KingdomState FarOf(string token) => FarOf(new GuestRecord { Token = token });
+        public static NpcKingdom RealOf(string token) => RealOf(new GuestRecord { Token = token });
+        public static bool Has(string token) => Has(new GuestRecord { Token = token });
+
+        /// <summary>Whether a bot kept under this token is the guest's: its token, or the one its place had before the host gave it on.</summary>
+        private static bool Keeps(string kept, GuestRecord guest) =>
+            guest != null && !string.IsNullOrEmpty(kept) && (kept == guest.Token || kept == guest.FormerToken);
 
         /// <summary>A bot's side: hostile to everyone else, apart from the live players' sides (RemoteUnits.TeamOf goes by connection).</summary>
         public static int TeamOf(int guestNumber) => RemoteUnits.RemotePlayerTeam + 500 + Mathf.Max(0, guestNumber);
@@ -37,12 +45,12 @@ namespace BattleOfAges.Net
         public static int BuildingOwner(int guestNumber) => BotOwnerFirst + Mathf.Clamp(guestNumber, 0, 255 - BotOwnerFirst);
         public const int BotOwnerFirst = 200;
 
-        public static bool Has(string token) => !string.IsNullOrEmpty(token) && (FarOf(token) != null || RealOf(token) != null);
+        public static bool Has(GuestRecord guest) => guest != null && (FarOf(guest) != null || RealOf(guest) != null);
 
         /// <summary>The guest's kingdom now kept by a bot (none if it is kept already or there is no save to raise it from).</summary>
         public static KingdomState Raise(GuestRecord guest)
         {
-            if (guest == null || string.IsNullOrEmpty(guest.Save) || Has(guest.Token)) return null;
+            if (guest == null || string.IsNullOrEmpty(guest.Save) || Has(guest)) return null;
             SaveData save = JsonUtility.FromJson<SaveData>(guest.Save);
             if (save == null) return null;
             BattleOfAges.SaveLoad.SaveSystem.Migrate(save); // (a guest's save from before the captain: its ranks move up)
@@ -55,11 +63,11 @@ namespace BattleOfAges.Net
         public static bool Retire(GuestRecord guest)
         {
             if (guest == null) return false;
-            KingdomState kept = FarOf(guest.Token);
+            KingdomState kept = FarOf(guest);
             if (kept != null) KingdomRealm.RemoveFar(kept);
             else
             {
-                NpcKingdom real = RealOf(guest.Token);
+                NpcKingdom real = RealOf(guest);
                 if (real == null) return false;
                 kept = real.ToState();
                 real.Dissolve();
@@ -102,10 +110,31 @@ namespace BattleOfAges.Net
             s.HasKing = save.Player.Health > 0;
             s.King = new UnitState { Rank = (int)UnitRank.General, Health = save.Player.Health, Position = home + new Vector3(3f, 0f, 3f) };
             s.KingClass = save.Player.Class;
-            int xp = save.Player.Xp;
-            for (int l = 1; l < save.Player.Level; l++) xp += HeroProgress.XpForLevelUp(l);
-            s.KingTotalXp = xp;
+            s.KingTotalXp = TotalXp(save.Player);
             return s.EnsureIds();
+        }
+
+        /// <summary>All the experience a saved hero has had: its level's and what it has toward the next.</summary>
+        public static int TotalXp(PlayerSave p)
+        {
+            int xp = p.Xp;
+            for (int l = 1; l < p.Level; l++) xp += HeroProgress.XpForLevelUp(l);
+            return xp;
+        }
+
+        /// <summary>Experience the hero won while its bot fought for it, levels and their points with it (as HeroProgress.AddXp).</summary>
+        public static void GiveHeroXp(PlayerSave p, int amount)
+        {
+            if (amount <= 0) return;
+            p.Xp += amount;
+            p.Level = Mathf.Max(1, p.Level);
+            while (p.Xp >= HeroProgress.XpForLevelUp(p.Level))
+            {
+                p.Xp -= HeroProgress.XpForLevelUp(p.Level);
+                p.Level++;
+                p.AttributePoints++;
+                p.SkillPoints++;
+            }
         }
 
         /// <summary>The guest's save after its bot: the fallen are gone, the hurt are hurt; its buildings and stores are as it left them.</summary>
@@ -120,10 +149,14 @@ namespace BattleOfAges.Net
                 if (!alive.TryGetValue(i + 1, out UnitState u)) continue;
                 UnitSave saved = save.Units[i];
                 if (u.Health > 0) saved.Health = saved.Health > 0 ? Mathf.Min(saved.Health, u.Health) : u.Health;
+                // What it learnt fighting for the bot stays (§14.4 had it lost)
+                saved.BattleXp = Mathf.Max(saved.BattleXp, u.BattleXp);
+                if (u.Rank > saved.Rank) saved.Rank = u.Rank;
                 units.Add(saved);
             }
             save.Units = units;
             // The hero: hurt as the bot's was; fallen, it comes back with its player barely alive (no heir takes it: §14.4)
+            GiveHeroXp(save.Player, kept.KingTotalXp - TotalXp(save.Player));
             if (kept.HasKing && kept.King.Health > 0) save.Player.Health = save.Player.Health > 0 ? Mathf.Min(save.Player.Health, kept.King.Health) : kept.King.Health;
             else if (!kept.HasKing) save.Player.Health = 1;
         }

@@ -191,8 +191,9 @@ namespace BattleOfAges.Crafting
             ResourceManager rm = ResourceManager.Instance;
             if (rm != null && task.IsSmelt)
             {
-                rm.AddOre(task.SmeltTier, task.SmeltCount * Combat.GameBalance.SmeltRatio);
-                rm.AddResource(ResourceType.Wood, task.SmeltCount * Combat.GameBalance.SmeltWood(task.SmeltTier + 1));
+                SettlementStock stock = rm.For(transform.position); // the bench's own settlement paid for it
+                stock.AddOre(task.SmeltTier, task.SmeltCount * Combat.GameBalance.SmeltRatio);
+                stock.AddResource(ResourceType.Wood, task.SmeltCount * Combat.GameBalance.SmeltWood(task.SmeltTier + 1));
             }
             else if (rm != null) ItemStatCalculator.Refund(rm, ItemStatCalculator.Recipe(task.Type, task.Level));
             return true;
@@ -229,7 +230,7 @@ namespace BattleOfAges.Crafting
         {
             if (count <= 0 || tier < 0 || tier >= OreTierHelper.MAX_TIERS - 1) return false;
             int ore = count * Combat.GameBalance.SmeltRatio, wood = count * Combat.GameBalance.SmeltWood(tier + 1);
-            ResourceManager rm = ResourceManager.Instance;
+            SettlementStock rm = ResourceManager.Instance?.For(transform.position); // the bench's own settlement, where the melted ore goes
             if (rm != null)
             {
                 if (rm.GetOreTierCount(tier) < ore || rm.WoodCount < wood) return false;
