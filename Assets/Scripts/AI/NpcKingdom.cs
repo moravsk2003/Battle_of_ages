@@ -383,7 +383,7 @@ namespace BattleOfAges.AI
             if (count) Prune();
             Age += hours;
 
-            if (Guardian) { GuardOnly(seconds); return; }
+            if (Guardian) { GuardOnly(hours, seconds); return; }
             if (InInterregnum)
             {
                 InterregnumLeft -= seconds;
@@ -422,13 +422,57 @@ namespace BattleOfAges.AI
         }
 
         /// <summary>A bot keeping an absent player's kingdom: its hero's skills in a fight, and everyone at home goes for an enemy near it.</summary>
-        private void GuardOnly(float seconds)
+        private void GuardOnly(float hours, float seconds)
         {
             if (King != null && King.Health.IsAlive) HeroAutoPilot.UseSkills(King.Combat, King.Health, King.CurrentCombatTarget);
+            // Its people work on (§14.4): what they make waits for the player (Net.GuestBot.Work), and they go to their places
+            if (workersCounted < 0) workersCounted = GuardianWorkers();
+            float wood = Economy.Wood, ore = Economy.Ore, food = Economy.Food;
+            Net.GuestBot.Work(ref wood, ref ore, ref food, hours, workersCounted, subjects.Count + (King != null ? 1 : 0));
+            Economy.Wood = wood; Economy.Ore = ore; Economy.Food = food;
             secondClock += seconds;
             if (secondClock < 1f) return;
             secondClock = 0f;
+            workersCounted = GuardianWorkers();
             Defend();
+            GoToWork();
+        }
+
+        /// <summary>A bot's people not fighting: they work, at home or at their places out in the guest's settlement.</summary>
+        private int GuardianWorkers()
+        {
+            int n = 0;
+            foreach (HostileMobAI m in subjects) if (m != null && m.CurrentCombatTarget == null && !raiders.Contains(m)) n++;
+            return n;
+        }
+
+        /// <summary>A guest's kingdom kept by its bot: where its people work (from the guest's save).</summary>
+        private readonly List<Vector3> workSpots = new List<Vector3>();
+        private readonly Dictionary<HostileMobAI, int> workSpotOf = new Dictionary<HostileMobAI, int>();
+        public IReadOnlyList<Vector3> WorkSpots => workSpots;
+
+        /// <summary>The bot's people at their places (shared out in turn), a few steps round it, now and then a swing of the tool.</summary>
+        private void GoToWork()
+        {
+            if (workSpots.Count == 0) return;
+            int next = workSpotOf.Count;
+            foreach (HostileMobAI m in subjects)
+            {
+                if (m == null || raiders.Contains(m)) continue;
+                if (!workSpotOf.TryGetValue(m, out int spot))
+                {
+                    spot = next++ % workSpots.Count;
+                    workSpotOf[m] = spot;
+                    m.PatrolRadius = Net.GuestBot.WorkRadius;
+                    m.SetGuardOrigin(workSpots[spot]);
+                }
+                if (m.CurrentCombatTarget != null || m.HasDestination || Random.value > Net.GuestBot.SwingChance) continue;
+                Vector3 to = workSpots[spot] - m.transform.position;
+                to.y = 0f;
+                if (to.sqrMagnitude > Net.GuestBot.WorkRadius * Net.GuestBot.WorkRadius * 2.25f) continue;
+                if (to.sqrMagnitude > 0.01f) m.transform.rotation = Quaternion.LookRotation(to);
+                m.GetComponentInChildren<CharacterAnimationDriver>()?.PlaySwing();
+            }
         }
 
         /// <summary>The once-a-game-hour decisions: raise the hall, send a raid.</summary>
@@ -1166,7 +1210,8 @@ namespace BattleOfAges.AI
             {
                 Id = stateIds.Id, Name = KingdomName, Home = Home, Hall = Economy.HallLevel, HallHealth = Hall != null ? Hall.CurrentHealth : 0,
                 Wood = Economy.Wood, Ore = Economy.Ore, Food = Economy.Food, StarveClock = Economy.StarveClock, Births = Economy.BirthCarry, Age = Age, Interregnum = InterregnumLeft, Defeated = IsDefeated,
-                Free = Free, Team = Team, Empire = IsEmpire, Demon = IsDemon, GuestToken = GuestToken, LastRaidEnd = float.IsInfinity(LastRaidEnd) ? -1000f : LastRaidEnd
+                Free = Free, Team = Team, Empire = IsEmpire, Demon = IsDemon, GuestToken = GuestToken, LastRaidEnd = float.IsInfinity(LastRaidEnd) ? -1000f : LastRaidEnd,
+                WorkSpots = new List<Vector3>(workSpots)
             };
             s.Hero.Id = stateIds.Hero;
             s.Capital.Id = stateIds.Settlement;
@@ -1226,6 +1271,8 @@ namespace BattleOfAges.AI
             k.stateIds = (s.Id, s.Hero.Id, s.Capital.Id, s.Capital.Garrison.Id);
             k.Free = s.Free;
             k.GuestToken = s.GuestToken;
+            if (s.WorkSpots != null) k.workSpots.AddRange(s.WorkSpots);
+            if (s.Guardian && s.Food < 0f) s.Food = 0f; // (a bot's food is what its people made, not a kingdom's start stock)
             k.IsEmpire = s.Empire;
             k.IsDemon = s.Demon;
             k.Economy.Free = s.Empire;

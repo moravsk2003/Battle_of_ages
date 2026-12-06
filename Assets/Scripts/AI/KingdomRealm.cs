@@ -428,7 +428,16 @@ namespace BattleOfAges.AI
         {
             if (s.Defeated || hours <= 0f) return;
             s.Age += hours;
-            if (s.Guardian) return; // a player's kingdom kept by a bot: it guards and waits, it does not grow (§14.4)
+            if (s.Guardian)
+            {
+                // A player's kingdom kept by a bot: it guards and waits, it does not grow (§14.4); its people work on for their player
+                int people = s.Subjects.Count + (s.HasKing ? 1 : 0);
+                foreach (ArmyState a in s.Armies) people += a.Units.Count;
+                float wood = s.Wood, ore = s.Ore, food = s.Food;
+                Net.GuestBot.Work(ref wood, ref ore, ref food, hours, s.Subjects.Count, people);
+                s.Wood = wood; s.Ore = ore; s.Food = food;
+                return;
+            }
             if (!s.HasKing)
             {
                 s.Interregnum -= hours * GameBalance.GameHourSeconds;

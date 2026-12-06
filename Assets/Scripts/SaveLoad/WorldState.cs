@@ -119,6 +119,11 @@ namespace BattleOfAges.SaveLoad
         /// <summary>A player's kingdom kept by a bot while the player is away (§14.4): only guards, never grows. Net.GuestBot.</summary>
         public string GuestToken;
         public bool Guardian => !string.IsNullOrEmpty(GuestToken);
+        /// <summary>
+        /// A guest's kingdom kept by its bot: the places its people work at (its fields, sawmills, mines, benches, chests and
+        /// market, from the guest's save). Its Wood, Ore and Food are then what they have made while kept (Net.GuestBot.Work).
+        /// </summary>
+        public List<Vector3> WorkSpots = new List<Vector3>();
         public int Team;
         public float Age, Interregnum;
         /// <summary>Its age when its last raid ended (the next waits for the cooldown).</summary>

@@ -91,6 +91,44 @@ namespace BattleOfAges.PlayModeTests
             Assert.AreEqual(4, JsonUtility.FromJson<SaveLoad.SaveData>(guest.Save).Units.Count, "the fallen are gone from the player's save");
         }
 
+        /// <summary>A bot's people go to the guest's work places and work there; what they make goes into the guest's save (§14.4).</summary>
+        [UnityTest, Timeout(60000)]
+        public IEnumerator ABotsPeople_GoToTheirWorkPlaces_AndWhatTheyMakeGoesToThePlayer()
+        {
+            Vector3 field = Far + new Vector3(24f, 0f, 0f);
+            field.y = RtsUnit.GetTerrainHeight(field);
+            var save = new SaveLoad.SaveData();
+            save.Player.Health = 400;
+            save.Food = 10f;
+            save.Wood = 5;
+            save.Buildings.Add(new SaveLoad.BuildingSave { Type = (int)Building.BuildingType.TownHall, Position = Far, Level = 2, Health = 900 });
+            save.Buildings.Add(new SaveLoad.BuildingSave { Type = (int)Building.BuildingType.Field, Position = field });
+            save.Buildings.Add(new SaveLoad.BuildingSave { Type = (int)Building.BuildingType.WorkerHouse, Position = Far + new Vector3(-10f, 0f, 0f) });
+            for (int i = 0; i < 4; i++) save.Units.Add(new SaveLoad.UnitSave { Name = "P" + i, Villager = true, Rank = (int)UnitRank.Person, Health = 50, Position = Far + new Vector3(i, 0f, 4f) });
+            var guest = new Net.GuestRecord { Token = "bot-work", Number = 4, Save = JsonUtility.ToJson(save) };
+            SaveLoad.KingdomState s = Net.GuestBot.FromSave(save, guest);
+            Assert.AreEqual(1, s.WorkSpots.Count, "the field is a work place, the house and the hall are not");
+            NpcKingdom k = NpcKingdom.FromState(s);
+            yield return Until(() =>
+            {
+                int there = 0;
+                foreach (HostileMobAI m in k.Subjects)
+                    if (m != null && new Vector2(m.transform.position.x - field.x, m.transform.position.z - field.z).magnitude < 7f) there++;
+                return there == 4;
+            }, 30f);
+            foreach (HostileMobAI m in k.Subjects)
+                Assert.Less(new Vector2(m.transform.position.x - field.x, m.transform.position.z - field.z).magnitude, 7f, m.name + " works at the field, not at home");
+
+            k.Advance(10f, 0f); // ten game hours of work
+            float wood = 4 * GameBalance.KingdomWoodPerWorkerHour * 10f;
+            Assert.Greater(k.Economy.Wood, wood * 0.99f, "four workers' wood");
+            Assert.IsTrue(Net.GuestBot.Retire(guest));
+            SaveLoad.SaveData back = JsonUtility.FromJson<SaveLoad.SaveData>(guest.Save);
+            Assert.GreaterOrEqual(back.Wood, 5 + Mathf.FloorToInt(wood), "the wood is the player's when it comes back");
+            Assert.Greater(back.OreTotal, 0, "and the ore");
+            Assert.Greater(back.Food, 10f, "and the food left over");
+        }
+
         [Category("Slow")]
         [UnityTest, Timeout(300000)]
         public IEnumerator Raid_WalksToTheTarget_DestroysIt_AndComesHome()

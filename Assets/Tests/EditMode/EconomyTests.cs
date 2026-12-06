@@ -26,9 +26,9 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
-        public void Smelting_BurnsFiveTimesTwoToThePowerOfTheTier_InWood()
+        public void Smelting_BurnsTwoToThePowerOfTheTier_InWood()
         {
-            int[] wood = { 0, 10, 20, 40, 80, 160 };
+            int[] wood = { 0, 2, 4, 8, 16, 32 };
             for (int tier = 0; tier < wood.Length; tier++) Assert.AreEqual(wood[tier], GameBalance.SmeltWood(tier), $"a piece of ore {tier}");
         }
 

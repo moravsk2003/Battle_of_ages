@@ -224,13 +224,10 @@ namespace BattleOfAges.Combat
         public static float WalkFactor = 0.5f;
         public static float SmeltSecondsPerPiece = 1f;
         /// <summary>
-        /// Wood to melt one piece of ore of this tier out of the tier below: SmeltWoodBase x 2 to the power of the tier
-        /// (2 to the power: the author's word, 2026-11-15; x5 since 2026-12-06, when a settlement melts up on its own for its
-        /// hall and wood piled up ~21 times what was spent, docs/KNOWN_ISSUES.md 15): 0 → I takes 10, I → II 20, II → III 40,
-        /// III → IV 80, IV → V 160.
+        /// Wood to melt one piece of ore of this tier out of the tier below: 2 to the power of the tier (the author's word,
+        /// 2026-11-15): 0 → I takes 2, I → II 4, II → III 8, III → IV 16, IV → V 32.
         /// </summary>
-        public static int SmeltWood(int toTier) => toTier <= 0 ? 0 : SmeltWoodBase << System.Math.Min(toTier, 20);
-        public static int SmeltWoodBase = 5;
+        public static int SmeltWood(int toTier) => toTier <= 0 ? 0 : 1 << System.Math.Min(toTier, 20);
         public static float AlarmRadius = 60f, AlarmTriggerRadius = 40f, AlarmStandDownSeconds = 10f, AlarmGatherRadius = 25f, AlarmChaseRadius = 90f, AlarmGatherNear = 9f, AlarmGatherFar = 16f;
         public static bool AutoAlarm = true;
 

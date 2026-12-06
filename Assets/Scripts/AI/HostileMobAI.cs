@@ -141,6 +141,9 @@ namespace BattleOfAges.AI
             ApplyMobStats();
         }
 
+        /// <summary>How far round its guard origin it walks about (a bot's worker at its place: a few steps).</summary>
+        public float PatrolRadius = 12f;
+
         public void SetGuardOrigin(Vector3 origin)
         {
             guardOrigin = origin;
@@ -540,7 +543,7 @@ namespace BattleOfAges.AI
             HostileMobAI mob = controller as HostileMobAI;
             if (mob == null) return;
 
-            Vector2 randCircle = Random.insideUnitCircle * 12.0f;
+            Vector2 randCircle = Random.insideUnitCircle * mob.PatrolRadius;
             Vector3 targetPos = mob.GuardOrigin + new Vector3(randCircle.x, 0, randCircle.y);
             mob.SetMoveDestination(targetPos);
             patrolTimer = 0f;

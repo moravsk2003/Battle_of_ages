@@ -74,7 +74,7 @@ namespace BattleOfAges.Tests
             Assert.AreEqual(10, bot.Subjects.Count, "no births");
             Assert.IsTrue(bot.Subjects.TrueForAll(u => u.Rank == (int)UnitRank.Person), "no training");
             Assert.AreEqual(hall, bot.Hall, "no building");
-            Assert.AreEqual(500f, bot.Wood, "nothing spent");
+            Assert.AreEqual(500f + 10 * GameBalance.KingdomWoodPerWorkerHour * 200f, bot.Wood, 1e-2f, "nothing spent; its people's work added (§14.4)");
 
             // Strong, with a weak neighbour: still no raid
             for (int i = 0; i < 60; i++) bot.Subjects.Add(new UnitState { Rank = (int)UnitRank.Knight, Position = bot.Home });
@@ -118,6 +118,42 @@ namespace BattleOfAges.Tests
             Assert.AreEqual(3, back.Player.Level, "the hero went up a level");
             Assert.AreEqual(8, back.Player.Xp);
             Assert.AreEqual(save.Player.AttributePoints + 1, back.Player.AttributePoints, "with its points");
+        }
+
+        [Test]
+        public void AFarBot_WorksOn_AndThePlayerGetsWhatItMade()
+        {
+            SaveData save = GuestSave(4, 1);
+            save.Buildings.Add(new BuildingSave { Type = (int)BuildingType.Mine, Position = new Vector3(120f, 0f, 100f) });
+            save.Buildings.Add(new BuildingSave { Type = (int)BuildingType.Sawmill, Position = new Vector3(80f, 0f, 100f), UnderConstruction = true });
+            save.Wood = 7;
+            save.Food = 3f;
+            GuestRecord guest = Guest(save);
+            KingdomState raised = GuestBot.Raise(guest);
+            CollectionAssert.AreEqual(new[] { new Vector3(120f, 0f, 100f) }, raised.WorkSpots, "the mine; a site is not a work place yet");
+            Assert.AreEqual(0f, raised.Wood, "it starts from nothing");
+
+            KingdomRealm.Advance(raised, 10f);
+            Assert.AreEqual(5 * GameBalance.KingdomWoodPerWorkerHour * 10f, raised.Wood, 1e-3f, "five at home work ten hours");
+            Assert.AreEqual(5 * GameBalance.KingdomOrePerWorkerHour * 10f, raised.Ore, 1e-3f);
+            Assert.GreaterOrEqual(raised.Food, 0f);
+            Assert.AreEqual(0, raised.Subjects.Count - 5, "and it does not grow");
+
+            Assert.IsTrue(GuestBot.Retire(guest));
+            SaveData back = JsonUtility.FromJson<SaveData>(guest.Save);
+            Assert.AreEqual(7 + Mathf.FloorToInt(5 * GameBalance.KingdomWoodPerWorkerHour * 10f), back.Wood);
+            Assert.AreEqual(Mathf.FloorToInt(5 * GameBalance.KingdomOrePerWorkerHour * 10f), back.OreTotal, "all the ore, by tier");
+            Assert.GreaterOrEqual(back.Food, 3f, "its own food is not eaten into");
+        }
+
+        [Test]
+        public void BotWork_NeverEatsThePlayersFood()
+        {
+            float wood = 0f, ore = 0f, food = 0f;
+            GuestBot.Work(ref wood, ref ore, ref food, 24f, 0, 30);
+            Assert.AreEqual(0f, food, "thirty eat, nobody works: still nothing, not less");
+            GuestBot.SplitOre(100, out int t0, out int t1, out int t2);
+            Assert.AreEqual(new[] { 80, 18, 2 }, new[] { t0, t1, t2 });
         }
 
         [Test]
