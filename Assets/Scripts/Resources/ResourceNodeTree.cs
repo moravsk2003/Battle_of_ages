@@ -107,10 +107,18 @@ namespace BattleOfAges.Resources
         {
             while (Mathf.Abs(wobbleAngle) > 0.01f || Mathf.Abs(wobbleVelocity) > 0.01f)
             {
-                float springForce = -wobbleAngle * 45f;
-                float dampingForce = -wobbleVelocity * 8f;
-                wobbleVelocity += (springForce + dampingForce) * Time.deltaTime;
-                wobbleAngle += wobbleVelocity * Time.deltaTime;
+                // Small steps: one long frame (sped-up time, a hitch) made the spring blow up to NaN rotations
+                float dt = Mathf.Min(Time.deltaTime, 0.5f);
+                int steps = Mathf.Max(1, Mathf.CeilToInt(dt / 0.01f));
+                float h = dt / steps;
+                for (int i = 0; i < steps; i++)
+                {
+                    float springForce = -wobbleAngle * 45f;
+                    float dampingForce = -wobbleVelocity * 8f;
+                    wobbleVelocity += (springForce + dampingForce) * h;
+                    wobbleAngle += wobbleVelocity * h;
+                }
+                if (!float.IsFinite(wobbleAngle) || !float.IsFinite(wobbleVelocity)) { wobbleAngle = 0f; wobbleVelocity = 0f; break; }
 
                 transform.localRotation = Quaternion.Euler(initialEuler.x + wobbleAngle, initialEuler.y, initialEuler.z);
                 yield return null;

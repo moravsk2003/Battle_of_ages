@@ -19,7 +19,7 @@ namespace BattleOfAges.PlayModeTests
     /// <summary>
     /// How fast a campaign goes from its real start (nothing given): a simple player marks the zones at once, sets a hall
     /// as soon as it can, raises it, then founds a settlement with SIM_BUILDERS workers. One game hour is a real minute.
-    /// Writes pace_report.md to CAPTURE_DIR (SIM_SPEED default 12, SIM_HOURS default 90, SIM_SEED default 777, SIM_RAIDS 1: bandits on),
+    /// Writes pace_report.md to CAPTURE_DIR (SIM_SPEED default 12, SIM_HOURS default 90, SIM_SEED default 777, SIM_RAIDS 1: bandits and neighbouring kingdoms' raids on),
     /// and adds a row to zone_ab.md there: SIM_ZONES names the zones to mark (default all), SIM_FOUND 0 leaves out the second settlement,
     /// to compare what each zone gives.
     /// </summary>
@@ -36,11 +36,12 @@ namespace BattleOfAges.PlayModeTests
             float speed = float.Parse(Env("SIM_SPEED", "12")), hours = float.Parse(Env("SIM_HOURS", "90"));
             int seed = int.Parse(Env("SIM_SEED", "777")), builders = int.Parse(Env("SIM_BUILDERS", "4"));
             float firstRaid = GameBalance.BanditFirstRaidHours;
+            float kingdomFirstRaid = GameBalance.KingdomFirstRaidHours;
             LogAssert.ignoreFailingMessages = true;
             SaveSystem.FolderOverride = Path.Combine(Path.GetTempPath(), "boa_pace_sim");
             SaveSystem.NewGame(new CampaignSetup { Seed = seed, Class = HeroClass.Tank, HasArtifact = true, Artifact = ArtifactType.Vampiric });
             yield return new WaitForSeconds(2f);
-            if (Env("SIM_RAIDS", "0") != "1") { GameBalance.BanditFirstRaidHours = 100000f; BanditRaids.NextRaidHour = 100000.0; }
+            if (Env("SIM_RAIDS", "0") != "1") { GameBalance.BanditFirstRaidHours = 100000f; BanditRaids.NextRaidHour = 100000.0; GameBalance.KingdomFirstRaidHours = 100000f; foreach (NpcKingdom k in NpcKingdom.All) if (k != null) k.FirstRaidAt = 100000f; } // neighbours' raids too: a settlement without soldiers fell at hour ~20
 
             ResourceManager rm = ResourceManager.Instance;
             var report = new StringBuilder($"# Pace from the real start (seed {seed}, speed {speed}, raids {Env("SIM_RAIDS", "0")})\n\n");
@@ -48,8 +49,31 @@ namespace BattleOfAges.PlayModeTests
             var marks = new List<string>();
             void Mark(string what) { marks.Add($"| {WorldClock.GameHours:0.0} | {what} | wood {rm.Main.WoodCount}, ore {rm.Main.OreCount}, food {rm.Main.FoodCount}, people {WorkerRegistry.WorkerCount} |"); }
             var seen = new HashSet<BuildingType>();
-
             Vector3 hallAt = new Vector3(0f, 0f, -44f);
+            // Who hits the settlement (raids are off, yet it once fell at hour ~73): one mark per kind of target a game hour
+            var hitMarks = new HashSet<string>();
+            void OnAttack(string what, Vector3 at)
+            {
+                string key = what + "@" + Mathf.FloorToInt((float)WorldClock.GameHours);
+                if (hitMarks.Add(key)) Mark($"attacked: {what} at ({at.x:0}, {at.z:0})");
+            }
+            UI.AttackAlerts.Raised += OnAttack;
+            void OnRaid(NpcKingdom k, HealthComponent target)
+            {
+                if (k == null) return;
+                float far = Vector3.Distance(k.transform.position, hallAt);
+                Mark($"raid by {k.name}{(k.IsEmpire ? " (the Empire)" : "")}{(k.Free ? " (free)" : "")}, {far:0} m away, on {(target != null ? target.name : "?")}");
+            }
+            NpcKingdom.RaidStarted += OnRaid;
+            Mark($"kingdoms: {NpcKingdom.All.Count}, nearest {NearestKingdom()}");
+            string NearestKingdom()
+            {
+                NpcKingdom best = null;
+                foreach (NpcKingdom k in NpcKingdom.All)
+                    if (k != null && (best == null || (k.transform.position - hallAt).sqrMagnitude < (best.transform.position - hallAt).sqrMagnitude)) best = k;
+                return best == null ? "none" : $"{best.name}{(best.IsEmpire ? " (the Empire)" : "")} {Vector3.Distance(best.transform.position, hallAt):0} m";
+            }
+
             string zoneList = Env("SIM_ZONES", "Fields,Housing,Mining,Crafts,Forest,Trade");
             void Zones(ZoneType t, Vector3 at, int strokes)
             {
@@ -67,7 +91,7 @@ namespace BattleOfAges.PlayModeTests
             TownHall hall = null;
             GameObject second = null;
             float foundingAt = -1f, hungryHours = 0f, minDays = float.MaxValue, nextRow = 0f, lastHour = 0f;
-            bool hallPlaced = false, foundWood = false, tradeMarked = false;
+            bool hallPlaced = false, foundWood = false, tradeMarked = false, hallLost = false;
             int level = 0;
             bool found = Env("SIM_FOUND", "1") != "0";
             float woodGained = 0f, oreGained = 0f, foodGained = 0f, farmerHours = 0f, sawyerHours = 0f, minerHours = 0f, peopleHours = 0f, hallOne = -1f, hallTwo = -1f, at15 = -1f, at25 = -1f;
@@ -115,7 +139,8 @@ namespace BattleOfAges.PlayModeTests
                     ConstructionSite.Begin(h, BuildingType.TownHall);
                     Mark("hall I placed");
                 }
-                if (hall == null && TownHall.Current != null) { hall = TownHall.Current; level = hall.Level; Mark("hall I standing"); }
+                if (hall == null && level > 0 && !hallLost) { hallLost = true; Mark("the first hall is gone"); }
+                if (hall == null && TownHall.Current != null) { hall = TownHall.Current; level = hall.Level; Mark(hallLost ? "now the current hall: " + hall.name : "hall I standing"); }
                 if (hall != null && hall.Level < TownHall.MaxLevel && hall.CanUpgrade(out _))
                 {
                     hall.TryUpgrade();
@@ -167,6 +192,8 @@ namespace BattleOfAges.PlayModeTests
                 yield return null;
             }
             Time.timeScale = 1f;
+            UI.AttackAlerts.Raised -= OnAttack;
+            NpcKingdom.RaidStarted -= OnRaid;
 
             report.AppendLine("## Milestones\n\n| game hour = real min | what | then |\n|---|---|---|");
             foreach (string m in marks) report.AppendLine(m);
@@ -185,6 +212,7 @@ namespace BattleOfAges.PlayModeTests
             File.AppendAllText(ab, $"| {zoneList} | {seed} | {hallOne:0.0} | {hallTwo:0.0} | {at15:0.0} | {at25:0.0} | {WorkerRegistry.WorkerCount} | {woodGained:0} | {oreGained:0} | {foodGained:0} | {rm.Main.WoodCount} | {rm.Main.OreCount} | {rm.Main.FoodCount} | {minDays:0.0} | {hungryHours:0.0} | {farmerHours:0} | {sawyerHours:0} | {minerHours:0} | {peopleHours:0} | {string.Join(", ", builtText)} |\n");
 
             GameBalance.BanditFirstRaidHours = firstRaid;
+            GameBalance.KingdomFirstRaidHours = kingdomFirstRaid;
             SaveSystem.FolderOverride = null;
             foreach (TownHall h in Object.FindObjectsByType<TownHall>(FindObjectsSortMode.None)) Object.Destroy(h.gameObject);
             GameObject hero = GameObject.Find("Player");
