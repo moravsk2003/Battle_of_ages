@@ -418,7 +418,7 @@ namespace BattleOfAges.Combat
         public static float PowerPiercingDpsFactor = 1.25f, PowerDdDpsFactor = 0.90f, PowerTankHealthFactor = 1.00f;
         public static float PowerMageFanBonus = 0.25f, PowerMageMeteorBonus = 0.35f;
         /// <summary>What one person of an NPC kingdom brings in per game hour of work at home (no walking to the trees).</summary>
-        public static float KingdomWoodPerWorkerHour = 2f, KingdomOrePerWorkerHour = 0.5f;
+        public static float KingdomWoodPerWorkerHour = 2f, KingdomOrePerWorkerHour = 0.5f, KingdomFoodPerWorkerHour = 0.10f;
         /// <summary>People within this of the hall work; enemies within DefendRadius are fought by everyone at home.</summary>
         public static float KingdomHomeRadius = 30f, KingdomDefendRadius = 40f;
         /// <summary>

@@ -45,6 +45,11 @@ namespace BattleOfAges.AI
         private Quaternion neckRest = Quaternion.identity;
         private Quaternion headRest = Quaternion.identity;
         private Quaternion tailRest = Quaternion.identity;
+        private Transform jaw;
+        private Quaternion jawRest = Quaternion.identity;
+        /// <summary>The wolf's threat face, 0..1: jaw a little open over the fangs, ears pinned back (eased in and out).</summary>
+        private float snarl;
+        private float snarlOverride = -1f;
         private Vector3 lastAnimPos;
         private float gaitSpeed;
         private float gaitPhase;
@@ -158,6 +163,9 @@ namespace BattleOfAges.AI
             if (el != earL && el != null) earLRest = el.localRotation;
             if (er != earR && er != null) earRRest = er.localRotation;
             earL = el; earR = er;
+            Transform j = headTransform != null ? headTransform.Find("Jaw") : null; // the Blender wolf's lower jaw
+            if (j != jaw && j != null) jawRest = j.localRotation;
+            jaw = j;
             for (int i = 0; i < 4; i++)
             {
                 legPivots[i] = visualModel.Find("LegPivot_" + i);
@@ -266,11 +274,14 @@ namespace BattleOfAges.AI
             ApplyGaitPose(gaitPhase, Mathf.Clamp01(gaitSpeed / 1.2f));
         }
 
-        /// <summary>Freezes the animal at a gait phase (0..1) and movement amount (0 idle .. 1 moving); for previews.</summary>
-        public void PoseGait(float phase01, float move)
+        /// <summary>Freezes the animal at a gait phase (0..1) and movement amount (0 idle .. 1 moving); for previews.
+        /// graze: 0 head up .. 1 head in the grass; below 0 the animal's own grazing cycle. snarl: the wolf's threat
+        /// face 0..1 (below 0: as its anger has it).</summary>
+        public void PoseGait(float phase01, float move, float graze = -1f, float snarl = -1f)
         {
             CacheVisualNodes();
-            ApplyGaitPose(phase01 * Mathf.PI * 2f, move);
+            snarlOverride = snarl;
+            ApplyGaitPose(phase01 * Mathf.PI * 2f, move, graze);
         }
 
         /// <summary>Freezes the animal standing with its head fully down in the grass; for previews.</summary>
@@ -284,6 +295,10 @@ namespace BattleOfAges.AI
         {
             bool rabbit = animalType == AnimalType.Rabbit;
             float swing = rabbit ? 40f : 28f;
+            // A bite: the head lunges up and forward and snaps back (BiteSeconds); an angry wolf bares its teeth
+            float bite = Time.time - biteStarted < BiteSeconds ? Mathf.Sin((Time.time - biteStarted) / BiteSeconds * Mathf.PI) : 0f;
+            snarl = snarlOverride >= 0f ? snarlOverride
+                : Mathf.MoveTowards(snarl, animalType == AnimalType.Wolf && IsAngry ? 1f : 0f, Time.deltaTime * 3f);
             float kneeAmp = rabbit ? 30f : 45f;
 
             for (int i = 0; i < 4; i++)
@@ -315,12 +330,19 @@ namespace BattleOfAges.AI
                 if (animalType == AnimalType.Wolf && IsAngry) grazeAngle = 8f; // head low and forward, no sniffing about
                 float walkNod = Mathf.Sin(2f * phase) * 4f;
                 float sniff = animalType == AnimalType.Boar ? Mathf.Sin(Time.time * 11f) * Mathf.Max(0f, Mathf.Sin(Time.time * 0.7f + GetInstanceID())) * 2.5f * (1f - move) : 0f;
-                // A bite: the head lunges up and forward and snaps back (BiteSeconds)
-                float bite = Time.time - biteStarted < BiteSeconds ? Mathf.Sin((Time.time - biteStarted) / BiteSeconds * Mathf.PI) : 0f;
-                neckPivot.localRotation = neckRest * Quaternion.Euler(Mathf.Lerp(grazeAngle + sniff, walkNod, move) - 22f * bite, 0f, 0f);
+                // A wolf carries its head low, a predator's carriage (on top of its rest pose, standing and trotting)
+                float carriage = animalType == AnimalType.Wolf ? 16f : 0f;
+                neckPivot.localRotation = neckRest * Quaternion.Euler(Mathf.Lerp(grazeAngle + sniff, walkNod, move) + carriage - 22f * bite, 0f, 0f);
                 // The neck alone does not bring the muzzle to the grass: the head tips down as well (deer, hare)
                 if (animalType != AnimalType.Boar && headTransform != null)
-                    headTransform.localRotation = headRest * Quaternion.Euler((animalType == AnimalType.Deer ? 22f : (animalType == AnimalType.Wolf ? 10f : 26f)) * grazeCycle * (1f - move) + 14f * bite, 0f, 0f);
+                    headTransform.localRotation = headRest * Quaternion.Euler((animalType == AnimalType.Deer ? 22f : (animalType == AnimalType.Wolf ? 10f : 26f)) * grazeCycle * (1f - move) + 14f * bite + 0.5f * carriage, 0f, 0f);
+            }
+
+            if (jaw != null)
+            {
+                // Snarling the mouth is a little open over the fangs, with a growl's tremble; a bite opens it wide
+                float growl = Mathf.Sin(Time.time * 9f + GetInstanceID()) * 1.2f * snarl;
+                jaw.localRotation = jawRest * Quaternion.Euler(10f * snarl + growl + 26f * bite, 0f, 0f);
             }
 
             if (tailPivot != null)
@@ -333,8 +355,10 @@ namespace BattleOfAges.AI
                 // Ears: an occasional flick each (independent timing), laid back while running
                 float t = Time.time + GetInstanceID() * 0.37f;
                 float flickL = EarFlick(t), flickR = EarFlick(t * 1.13f + 2.1f);
-                earL.localRotation = earLRest * Quaternion.Euler(-28f * move - 22f * flickL, 0f, 14f * flickL);
-                earR.localRotation = earRRest * Quaternion.Euler(-28f * move - 22f * flickR, 0f, -14f * flickR);
+                // a snarling wolf pins them flat back and out, and stops flicking them
+                float calm = 1f - snarl, back = Mathf.Max(28f * move, 48f * snarl);
+                earL.localRotation = earLRest * Quaternion.Euler(-back - 22f * flickL * calm, 0f, 14f * flickL * calm + 10f * snarl);
+                earR.localRotation = earRRest * Quaternion.Euler(-back - 22f * flickR * calm, 0f, -14f * flickR * calm - 10f * snarl);
             }
         }
 

@@ -33,18 +33,81 @@ namespace BattleOfAges.Net
     }
 
     /// <summary>
+    /// A player hero's exact pose on the wire (29 bytes): full-precision world feet position, facing angle, sender timestamp and
+    /// monotonic sequence number. Sent on its own fast packet at 20 Hz so heroes move smoothly without 0.25 m grid steps or waiting
+    /// behind multi-packet NPC bursts.
+    /// </summary>
+    public struct HeroPose
+    {
+        public const int Bytes = 29;
+        public byte Owner;
+        public uint Seq;
+        public float Time;
+        public Vector3 Position;
+        public float Yaw;
+        public byte Health, Flags, Gear;
+
+        public void Write(byte[] b)
+        {
+            b[0] = UnitSnapshotWriter.HeroMessage;
+            b[1] = Owner;
+            WriteUInt(b, 2, Seq);
+            WriteFloat(b, 6, Time);
+            WriteFloat(b, 10, Position.x);
+            WriteFloat(b, 14, Position.y);
+            WriteFloat(b, 18, Position.z);
+            WriteFloat(b, 22, Yaw);
+            b[26] = Health;
+            b[27] = Flags;
+            b[28] = Gear;
+        }
+
+        public static bool TryRead(byte[] b, int length, out HeroPose pose)
+        {
+            pose = default;
+            if (length < Bytes || b[0] != UnitSnapshotWriter.HeroMessage) return false;
+            pose = new HeroPose
+            {
+                Owner = b[1],
+                Seq = ReadUInt(b, 2),
+                Time = ReadFloat(b, 6),
+                Position = new Vector3(ReadFloat(b, 10), ReadFloat(b, 14), ReadFloat(b, 18)),
+                Yaw = ReadFloat(b, 22),
+                Health = b[26],
+                Flags = b[27],
+                Gear = b[28]
+            };
+            return true;
+        }
+
+        private static void WriteUInt(byte[] b, int at, uint v)
+        {
+            b[at] = (byte)v; b[at + 1] = (byte)(v >> 8); b[at + 2] = (byte)(v >> 16); b[at + 3] = (byte)(v >> 24);
+        }
+
+        private static uint ReadUInt(byte[] b, int at) =>
+            (uint)(b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24));
+
+        private static void WriteFloat(byte[] b, int at, float v) => WriteUInt(b, at, (uint)BitConverter.SingleToInt32Bits(v));
+        private static float ReadFloat(byte[] b, int at) => BitConverter.Int32BitsToSingle((int)ReadUInt(b, at));
+    }
+
+    /// <summary>
     /// The owner's side of the snapshots (M8 step 3): ten times a second, every unit that has moved, turned or been hurt, and each
     /// of the others every RefreshSeconds (a packet may be lost, a player may have just joined), in packets that fit the fast
-    /// channel. A unit gone says so a few times, with health 0.
+    /// channel. A unit gone says so a few times, with health 0. The player's hero goes on its own 20 Hz full-precision packet.
     /// </summary>
     public sealed class UnitSnapshotWriter
     {
         public const byte Message = 1;
+        /// <summary>Dedicated high-rate hero pose message (added after NetSession's DiplomacyOrderMessage = 23).</summary>
+        public const byte HeroMessage = 24;
         public const float Interval = 0.1f, RefreshSeconds = 2f, MovedMetres = 0.2f;
+        public const float HeroInterval = 0.05f, HeroRefreshSeconds = 0.5f;
         private const int Header = 1 + 4 + 2 + 2 + 1;
         /// <summary>The number a player's hero goes by (it has no place in the unit grid).</summary>
         public const ushort HeroId = 65535;
-        private const int GoneRepeats = 4;
+        private const int GoneRepeats = 4, HeroTailRepeats = 4;
         public static readonly int RowsPerPacket = (NetLink.MaxUnreliableBytes - Header) / UnitRow.Bytes;
 
         /// <summary>Half the side of the square coordinates are quantized over: 16 km at 0.25 m a step.</summary>
@@ -64,8 +127,9 @@ namespace BattleOfAges.Net
 
         private Known[] known = new Known[512];
         private readonly byte[] packet = new byte[NetLink.MaxUnreliableBytes];
-        private float nextAt;
-        private uint tick;
+        private readonly byte[] heroPacket = new byte[HeroPose.Bytes];
+        private float nextAt, heroNextAt;
+        private uint tick, heroSeq;
 
         public int RowsSent { get; private set; }
         /// <summary>The player whose units these are: their numbers mean something only with this.</summary>
@@ -73,7 +137,11 @@ namespace BattleOfAges.Net
         /// <summary>This player's hero, sent as well.</summary>
         public HealthComponent Hero { get; set; }
         private float heroSentAt = float.NegativeInfinity;
-        private UnitRow heroLast;
+        private bool heroHasLast;
+        private Vector3 heroLastPos;
+        private float heroLastYaw;
+        private byte heroLastHealth, heroLastFlags, heroLastGear;
+        private int heroTailLeft;
         private HealthComponent heroCombatOf;
         private CombatUnit heroCombat;
         private Equipment heroWorn;
@@ -90,6 +158,7 @@ namespace BattleOfAges.Net
         /// <summary>Sends what is due to everyone on the link, when it is due.</summary>
         public void Tick(NetLink link, float now)
         {
+            TickHero(link, now);
             if (now < nextAt) return;
             nextAt = now + Interval;
             tick++;
@@ -102,24 +171,13 @@ namespace BattleOfAges.Net
                 RowsSent++;
                 if (++rows == RowsPerPacket) { Flush(link, rows, now); rows = 0; }
             }
-            if (Hero != null && HeroDue(now, out UnitRow hero))
-            {
-                hero.Write(packet, Header + rows * UnitRow.Bytes);
-                RowsSent++;
-                rows++;
-            }
             if (rows > 0) Flush(link, rows, now);
         }
 
-        private bool HeroDue(float now, out UnitRow row)
+        private void TickHero(NetLink link, float now)
         {
-            Vector3 p = Hero.transform.position;
-            row = new UnitRow
-            {
-                Id = HeroId, X = Quantize(p.x), Z = Quantize(p.z), Yaw = (byte)Mathf.RoundToInt(Mathf.Repeat(Hero.transform.eulerAngles.y, 360f) / 360f * 255f),
-                Health = Hero.IsAlive ? (byte)Mathf.Clamp(Mathf.CeilToInt((float)Hero.CurrentHealth / Mathf.Max(1, Hero.MaxHealth) * 200f), 1, 200) : (byte)0,
-                Rank = (byte)UnitRank.General
-            };
+            if (Hero == null || now < heroNextAt) return;
+            heroNextAt = heroNextAt <= 0f || now - heroNextAt > HeroInterval * 2f ? now + HeroInterval : heroNextAt + HeroInterval;
             if (heroCombatOf != Hero)
             {
                 heroCombatOf = Hero;
@@ -127,16 +185,46 @@ namespace BattleOfAges.Net
                 heroWorn = Hero.GetComponent<Equipment>();
                 heroBody = Hero.GetComponent<CharacterController>();
             }
-            float feet = heroBody != null ? Hero.transform.TransformPoint(heroBody.center).y - heroBody.height * 0.5f * Hero.transform.lossyScale.y : p.y;
-            row.Team = LiftByte(feet - RtsUnit.GetTerrainHeight(p));
-            if (heroCombat != null && (heroCombat.AttacksStarted & 1) != 0) row.Rank |= SwingBit;
-            row.Rank |= PackOf(heroWorn, row.Rank);
-            bool same = row.X == heroLast.X && row.Z == heroLast.Z && row.Yaw == heroLast.Yaw && row.Health == heroLast.Health && row.Rank == heroLast.Rank && row.Team == heroLast.Team;
-            if (same && now - heroSentAt < RefreshSeconds) return false;
-            row.Gear = GearOf(heroWorn);
-            heroLast = row;
+            Vector3 p = Hero.transform.position;
+            float feetY = heroBody != null ? Hero.transform.TransformPoint(heroBody.center).y - heroBody.height * 0.5f * Hero.transform.lossyScale.y : p.y;
+            Vector3 feetPos = new Vector3(p.x, feetY, p.z);
+            float yaw = Mathf.Repeat(Hero.transform.eulerAngles.y, 360f);
+            byte health = Hero.IsAlive ? (byte)Mathf.Clamp(Mathf.CeilToInt((float)Hero.CurrentHealth / Mathf.Max(1, Hero.MaxHealth) * 200f), 1, 200) : (byte)0;
+            byte flags = 0;
+            if (heroCombat != null && (heroCombat.AttacksStarted & 1) != 0) flags |= SwingBit;
+            flags |= PackOf(heroWorn, (byte)UnitRank.General);
+            byte gear = GearOf(heroWorn);
+
+            bool changed = !heroHasLast
+                || (feetPos - heroLastPos).sqrMagnitude > 2.5e-5f
+                || Mathf.Abs(Mathf.DeltaAngle(yaw, heroLastYaw)) > 0.25f
+                || health != heroLastHealth || flags != heroLastFlags || gear != heroLastGear;
+            if (changed) heroTailLeft = HeroTailRepeats;
+            else if (heroTailLeft > 0) heroTailLeft--;
+            else if (health == 0 || now - heroSentAt < HeroRefreshSeconds) return;
+
+            heroHasLast = true;
+            heroLastPos = feetPos;
+            heroLastYaw = yaw;
+            heroLastHealth = health;
+            heroLastFlags = flags;
+            heroLastGear = gear;
             heroSentAt = now;
-            return true;
+
+            var pose = new HeroPose
+            {
+                Owner = Owner,
+                Seq = ++heroSeq,
+                Time = now,
+                Position = feetPos,
+                Yaw = yaw,
+                Health = health,
+                Flags = flags,
+                Gear = gear
+            };
+            pose.Write(heroPacket);
+            RowsSent++;
+            link.SendAll(NetChannel.Fast, heroPacket, HeroPose.Bytes);
         }
 
         /// <summary>What a row's Rank byte says beyond a rank: a camp's raider or an animal has a look of its own.</summary>
@@ -320,20 +408,49 @@ namespace BattleOfAges.Net
     }
 
     /// <summary>
-    /// A player's view of units it does not simulate (M8 step 3): a body for each, a little behind the snapshots so it moves between
-    /// two known places. No AI: what it looks like and wears, its swing and its fall, and something to strike.
+    /// A player's view of units it does not simulate (M8 step 3): a body for each, buffered behind the snapshots in sender time so
+    /// jitter and short packet loss play out smoothly instead of freezing and teleporting. No AI: what it looks like and wears, its
+    /// swing and its fall, and something to strike.
     /// </summary>
     public sealed class RemoteUnits : MonoBehaviour
     {
-        private const float RenderDelay = 0.15f, ForgetAfter = 6f;
+        private const float ForgetAfter = 6f;
+        private const float HeroBaseDelay = 0.09f, HeroMaxDelay = 0.25f;
+        private const float UnitBaseDelay = 0.12f, UnitMaxDelay = 0.30f;
+        private const float MaxExtrapolate = 0.15f, MaxExtrapolateSpeed = 45f, TeleportDistance = 15f;
+        private const int SampleCapacity = 12;
         private const int SpawnsPerFrame = 40;
         private const float BodyRadius = 0.45f;
+
+        private struct Sample
+        {
+            public float Time;
+            public Vector3 Pos;
+            public float Yaw;
+        }
+
+        private struct WaitingRow
+        {
+            public UnitRow Row;
+            public float Time;
+            public uint Tick;
+        }
+
+        private sealed class OwnerClock
+        {
+            public ushort LastMillis;
+            public double Time;
+        }
 
         private sealed class Body
         {
             public Transform Root;
-            public Vector3 From, To;
-            public float FromAt, ToAt, FromYaw, ToYaw, LastHeard;
+            public readonly Sample[] Samples = new Sample[SampleCapacity];
+            public int SampleCount;
+            public bool IsHero, HasClock, Extrapolating;
+            public uint LastTick;
+            public float ClockOffset, Jitter, RenderDelay, PlayTime, LastHeard;
+            public Vector3 Correction;
             public byte Rank, Team, Health, Gear, Swing;
             public bool Pack; // a backpack on its chest (UnitSnapshotWriter.PackBit)
             public RemoteBody Mark;
@@ -353,11 +470,16 @@ namespace BattleOfAges.Net
         }
 
         private readonly Dictionary<int, Body> bodies = new Dictionary<int, Body>();
-        private readonly Dictionary<int, UnitRow> waiting = new Dictionary<int, UnitRow>();
+        private readonly Dictionary<int, WaitingRow> waiting = new Dictionary<int, WaitingRow>();
+        private readonly Dictionary<int, HeroPose> waitingHeroes = new Dictionary<int, HeroPose>();
+        private readonly Dictionary<int, uint> lastHeroSeq = new Dictionary<int, uint>();
+        private readonly Dictionary<int, OwnerClock> ownerClocks = new Dictionary<int, OwnerClock>();
         private readonly List<int> forget = new List<int>();
         private readonly List<Item> worn = new List<Item>(6);
         private Action<UnitRow> onRow;
         private int owner;
+        private uint packetTick;
+        private float packetTime;
 
         /// <summary>A body's key: a unit's number means something only with its owner.</summary>
         public static int Key(int owner, ushort id) => owner << 16 | id;
@@ -369,14 +491,83 @@ namespace BattleOfAges.Net
         public bool WithModels { get; set; } = true;
         public int Count => bodies.Count;
 
-        /// <summary>A snapshot packet has come.</summary>
+        /// <summary>A snapshot packet has come (unit batch or dedicated hero pose).</summary>
         public bool Apply(byte[] data, int length)
         {
+            if (length < 1) return false;
+            if (data[0] == UnitSnapshotWriter.HeroMessage) return ApplyHero(data, length);
             if (onRow == null) onRow = OnRow;
             if (length < 10) return false;
             owner = UnitSnapshotWriter.OwnerOf(data);
             if (Self.HasValue && owner == Self.Value) return true;
+            packetTick = (uint)(data[1] | (data[2] << 8) | (data[3] << 16) | (data[4] << 24));
+            ushort millis = (ushort)(data[5] | (data[6] << 8));
+            packetTime = UnwrapOwnerTime(owner, packetTick, millis, Time.unscaledTime);
             return UnitSnapshotWriter.Read(data, length, onRow);
+        }
+
+        private float UnwrapOwnerTime(int who, uint tick, ushort millis, float now)
+        {
+            if (tick == 0 && millis == 0) return now; // synthetic packet with no clock
+            if (!ownerClocks.TryGetValue(who, out OwnerClock clock))
+            {
+                clock = new OwnerClock { LastMillis = millis, Time = now };
+                ownerClocks[who] = clock;
+                return now;
+            }
+            int diff = millis - clock.LastMillis;
+            if (diff < -30000) diff += 60000;
+            else if (diff > 30000) diff -= 60000;
+            double sample = clock.Time + diff * 0.001;
+            if (diff > 0)
+            {
+                clock.LastMillis = millis;
+                clock.Time = sample;
+            }
+            return (float)sample;
+        }
+
+        private bool ApplyHero(byte[] data, int length)
+        {
+            if (!HeroPose.TryRead(data, length, out HeroPose pose)) return false;
+            if (Self.HasValue && pose.Owner == Self.Value) return true;
+            if (pose.Seq != 0 && lastHeroSeq.TryGetValue(pose.Owner, out uint seen) && pose.Seq <= seen) return true;
+            if (pose.Seq != 0) lastHeroSeq[pose.Owner] = pose.Seq;
+
+            int key = Key(pose.Owner, UnitSnapshotWriter.HeroId);
+            if (pose.Health == 0)
+            {
+                waitingHeroes.Remove(key);
+                waiting.Remove(key);
+                Remove(key);
+                return true;
+            }
+            if (bodies.TryGetValue(key, out Body gone) && gone.Root == null) Remove(key); // (lost to a scene load)
+            if (bodies.TryGetValue(key, out Body b))
+            {
+                PushSample(b, pose.Time, pose.Position, pose.Yaw, Time.unscaledTime, UnitSnapshotWriter.HeroInterval);
+                b.Health = pose.Health;
+                HealthComponent hp = b.Mark.Health;
+                hp.SetCurrentHealth(Mathf.Max(1, Mathf.RoundToInt(pose.Health / 200f * hp.MaxHealth)));
+                byte swing = (byte)(pose.Flags & UnitSnapshotWriter.SwingBit);
+                if (swing != b.Swing)
+                {
+                    b.Swing = swing;
+                    if (b.Driver != null) b.Driver.PlaySwing();
+                }
+                bool pack = (pose.Flags & UnitSnapshotWriter.PackBit) != 0;
+                if (pose.Gear != b.Gear || pack != b.Pack)
+                {
+                    b.Gear = pose.Gear;
+                    b.Pack = pack;
+                    Wear(b, UnitSnapshotWriter.HeroId);
+                }
+            }
+            else
+            {
+                waitingHeroes[key] = pose;
+            }
+            return true;
         }
 
         /// <summary>A hero's row: how high it is (its Team byte), and its team put back.</summary>
@@ -398,6 +589,7 @@ namespace BattleOfAges.Net
             float lift = LiftOf(ref row);
             if (row.Health == 0)
             {
+                if (bodies.TryGetValue(key, out Body cur) && packetTick != 0 && cur.LastTick != 0 && packetTick < cur.LastTick) return;
                 waiting.Remove(key);
                 if (row.Yaw == UnitSnapshotWriter.FellYaw && row.Id != UnitSnapshotWriter.HeroId && row.Rank < UnitSnapshotWriter.AnimalLook) Fall(key);
                 else Remove(key);
@@ -406,7 +598,9 @@ namespace BattleOfAges.Net
             if (bodies.TryGetValue(key, out Body gone) && gone.Root == null) Remove(key); // (lost to a scene load)
             if (bodies.TryGetValue(key, out Body b) && b.Rank == row.Rank && b.Team == row.Team)
             {
-                Retarget(b, row, lift);
+                if (packetTick != 0 && b.LastTick != 0 && packetTick < b.LastTick) return; // stale out-of-order tick
+                if (packetTick != 0) b.LastTick = packetTick;
+                Retarget(b, row, lift, packetTime);
                 if (swing != b.Swing)
                 {
                     b.Swing = swing;
@@ -422,23 +616,154 @@ namespace BattleOfAges.Net
             else
             {
                 if (b != null) Remove(key); // the number has passed to another unit
-                waiting[key] = raw; // a few a frame (a sudden army was a hitch)
+                waiting[key] = new WaitingRow { Row = raw, Time = packetTime, Tick = packetTick }; // a few a frame (a sudden army was a hitch)
             }
         }
 
-        private void Retarget(Body b, UnitRow row, float lift)
+        private void Retarget(Body b, UnitRow row, float lift, float sampleTime)
         {
-            float now = Time.time;
-            b.From = b.Root.position;
-            b.FromYaw = b.Root.eulerAngles.y;
-            b.FromAt = now;
-            b.To = PlaceOf(row, lift);
-            b.ToYaw = row.Yaw / 255f * 360f;
-            b.ToAt = now + RenderDelay;
-            b.LastHeard = now;
+            PushSample(b, sampleTime, PlaceOf(row, lift), row.Yaw / 255f * 360f, Time.unscaledTime, UnitSnapshotWriter.Interval);
             b.Health = row.Health;
             HealthComponent hp = b.Mark.Health;
             hp.SetCurrentHealth(Mathf.Max(1, Mathf.RoundToInt(row.Health / 200f * hp.MaxHealth)));
+        }
+
+        private static void PushSample(Body b, float sampleTime, Vector3 pos, float yaw, float now, float expectedInterval)
+        {
+            b.LastHeard = now;
+            float baseDelay = b.IsHero ? HeroBaseDelay : UnitBaseDelay;
+            float maxDelay = b.IsHero ? HeroMaxDelay : UnitMaxDelay;
+            float rawOffset = sampleTime - now;
+            if (!b.HasClock)
+            {
+                b.HasClock = true;
+                b.ClockOffset = rawOffset;
+                b.Jitter = 0f;
+                b.RenderDelay = baseDelay;
+                b.PlayTime = sampleTime - baseDelay;
+            }
+            else
+            {
+                float diff = rawOffset - b.ClockOffset;
+                if (Mathf.Abs(diff) > 0.75f)
+                {
+                    b.ClockOffset = rawOffset;
+                    b.PlayTime = sampleTime - b.RenderDelay;
+                }
+                else
+                {
+                    float absDiff = Mathf.Abs(diff);
+                    b.Jitter = Mathf.Lerp(b.Jitter, absDiff, absDiff > b.Jitter ? 0.25f : 0.05f);
+                    float targetDelay = Mathf.Clamp(baseDelay + b.Jitter * 2f, baseDelay, maxDelay);
+                    b.RenderDelay = Mathf.Lerp(b.RenderDelay, targetDelay, 0.12f);
+                    b.ClockOffset = Mathf.Lerp(b.ClockOffset, rawOffset, diff > 0f ? 0.25f : 0.04f);
+                }
+            }
+
+            if (b.SampleCount > 0)
+            {
+                ref Sample last = ref b.Samples[b.SampleCount - 1];
+                if (sampleTime <= last.Time)
+                {
+                    if (Mathf.Abs(sampleTime - last.Time) < 1e-4f)
+                    {
+                        last.Pos = pos;
+                        last.Yaw = yaw;
+                    }
+                    return;
+                }
+                // After an idle gap, insert a standstill anchor right before movement starts so the body launches smoothly instead of jumping
+                bool wasIdle = b.SampleCount == 1 || (last.Pos - b.Samples[b.SampleCount - 2].Pos).sqrMagnitude < 0.01f;
+                float gap = sampleTime - last.Time;
+                if (wasIdle && gap > expectedInterval * 1.8f && (pos - last.Pos).sqrMagnitude > 0.01f)
+                {
+                    float anchorTime = sampleTime - expectedInterval;
+                    if (anchorTime > last.Time) AppendSample(b, new Sample { Time = anchorTime, Pos = last.Pos, Yaw = last.Yaw });
+                }
+            }
+            AppendSample(b, new Sample { Time = sampleTime, Pos = pos, Yaw = yaw });
+        }
+
+        private static void AppendSample(Body b, Sample s)
+        {
+            if (b.SampleCount == SampleCapacity)
+            {
+                Array.Copy(b.Samples, 1, b.Samples, 0, SampleCapacity - 1);
+                b.SampleCount = SampleCapacity - 1;
+            }
+            b.Samples[b.SampleCount++] = s;
+        }
+
+        private static void StepBody(Body b, float now, float dt)
+        {
+            if (b.SampleCount == 0) return;
+            float desired = now + b.ClockOffset - b.RenderDelay;
+            float err = desired - b.PlayTime;
+            if (Mathf.Abs(err) > 0.5f) b.PlayTime = desired;
+            else b.PlayTime += dt * Mathf.Clamp(1f + err * 2.5f, 0.85f, 1.15f);
+
+            Sample oldest = b.Samples[0];
+            Sample newest = b.Samples[b.SampleCount - 1];
+            Vector3 targetPos;
+            float targetYaw;
+            bool teleported = false;
+            bool nowExtrap = false;
+
+            if (b.SampleCount == 1 || b.PlayTime <= oldest.Time)
+            {
+                targetPos = oldest.Pos;
+                targetYaw = oldest.Yaw;
+            }
+            else if (b.PlayTime <= newest.Time)
+            {
+                int i = b.SampleCount - 2;
+                while (i > 0 && b.Samples[i].Time > b.PlayTime) i--;
+                Sample a = b.Samples[i], c = b.Samples[i + 1];
+                if ((c.Pos - a.Pos).sqrMagnitude > TeleportDistance * TeleportDistance)
+                {
+                    targetPos = c.Pos;
+                    targetYaw = c.Yaw;
+                    teleported = true;
+                }
+                else
+                {
+                    float span = c.Time - a.Time;
+                    float u = span > 1e-4f ? Mathf.Clamp01((b.PlayTime - a.Time) / span) : 1f;
+                    targetPos = Vector3.Lerp(a.Pos, c.Pos, u);
+                    targetYaw = Mathf.LerpAngle(a.Yaw, c.Yaw, u);
+                }
+            }
+            else
+            {
+                nowExtrap = true;
+                float extra = Mathf.Min(b.PlayTime - newest.Time, MaxExtrapolate);
+                Sample prev = b.Samples[b.SampleCount - 2];
+                float span = newest.Time - prev.Time;
+                if (span > 1e-3f && span <= 0.35f && (newest.Pos - prev.Pos).sqrMagnitude <= TeleportDistance * TeleportDistance)
+                {
+                    Vector3 vel = (newest.Pos - prev.Pos) / span;
+                    float speed = vel.magnitude;
+                    if (speed > MaxExtrapolateSpeed) vel *= MaxExtrapolateSpeed / speed;
+                    targetPos = newest.Pos + vel * extra;
+                    float ground = RtsUnit.GetTerrainHeight(targetPos);
+                    if (targetPos.y < ground && newest.Pos.y >= ground - 0.1f) targetPos.y = ground;
+                }
+                else targetPos = newest.Pos;
+                targetYaw = newest.Yaw;
+            }
+
+            if (teleported || (targetPos - b.Root.position).sqrMagnitude > TeleportDistance * TeleportDistance)
+                b.Correction = Vector3.zero;
+            else if (b.Extrapolating && !nowExtrap)
+                b.Correction = Vector3.ClampMagnitude(b.Root.position - targetPos, 5f);
+            b.Extrapolating = nowExtrap;
+
+            if (b.Correction.sqrMagnitude > 1e-6f)
+            {
+                b.Correction *= Mathf.Exp(-14f * dt);
+                if (b.Correction.sqrMagnitude < 1e-5f) b.Correction = Vector3.zero;
+            }
+            b.Root.SetPositionAndRotation(targetPos + b.Correction, Quaternion.Euler(0f, targetYaw, 0f));
         }
 
         private static Vector3 PlaceOf(UnitRow row, float lift = 0f)
@@ -449,15 +774,53 @@ namespace BattleOfAges.Net
             return new Vector3(x, RtsUnit.GetTerrainHeight(new Vector3(x, 0f, z)) + lift, z);
         }
 
-        private void Spawn(int key, UnitRow row)
+        private void SpawnHero(int key, HeroPose pose)
         {
+            bool pack = (pose.Flags & UnitSnapshotWriter.PackBit) != 0;
+            byte swing = (byte)(pose.Flags & UnitSnapshotWriter.SwingBit);
+            var row = new UnitRow { Id = UnitSnapshotWriter.HeroId, Rank = (byte)UnitRank.General, Team = UnitSpatialGrid.TeamPlayer, Health = pose.Health, Gear = pose.Gear };
+            var go = new GameObject("Remote_" + UnitSnapshotWriter.HeroId);
+            go.transform.SetPositionAndRotation(pose.Position, Quaternion.Euler(0f, pose.Yaw, 0f));
+            if (WithModels) DressBody(go, row);
+            float now = Time.unscaledTime;
+            var b = new Body
+            {
+                Root = go.transform, IsHero = true, Rank = row.Rank, Team = row.Team,
+                Health = pose.Health, Gear = pose.Gear, Swing = swing, Pack = pack, LastHeard = now
+            };
+            b.Driver = go.GetComponentInChildren<CharacterAnimationDriver>();
+            int who = key >> 16;
+            int rank = Mathf.Clamp((int)UnitRank.General, 0, GameBalance.RankHealth.Length - 1);
+            b.Mark = go.AddComponent<RemoteBody>();
+            b.Mark.Setup(who, UnitSnapshotWriter.HeroId, false, GameBalance.RankHealth[rank] * 3);
+            if (WithModels)
+            {
+                CharacterController cc = go.AddComponent<CharacterController>();
+                cc.height = 2f; cc.radius = BodyRadius; cc.center = new Vector3(0f, 1f, 0f);
+            }
+            b.GridId = UnitSpatialGrid.Register(b.Mark, b.Mark.Health, TeamOf(row.Team, who), BodyRadius);
+            if (WithModels) Wear(b, UnitSnapshotWriter.HeroId);
+            PushSample(b, pose.Time, pose.Position, pose.Yaw, now, UnitSnapshotWriter.HeroInterval);
+            bodies[key] = b;
+        }
+
+        private void Spawn(int key, WaitingRow item)
+        {
+            UnitRow row = item.Row;
             // Each a root of its own: a thousand moving children of one parent all go through one hierarchy
             bool pack = UnitSnapshotWriter.TakePack(ref row);
             float lift = LiftOf(ref row);
             var go = new GameObject("Remote_" + row.Id);
-            go.transform.SetPositionAndRotation(PlaceOf(row, lift), Quaternion.Euler(0f, row.Yaw / 255f * 360f, 0f));
+            Vector3 pos = PlaceOf(row, lift);
+            float yaw = row.Yaw / 255f * 360f;
+            go.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
             if (WithModels) DressBody(go, row);
-            var b = new Body { Root = go.transform, Rank = row.Rank, Team = row.Team, Health = row.Health, Gear = row.Gear, Pack = pack, LastHeard = Time.time };
+            float now = Time.unscaledTime;
+            var b = new Body
+            {
+                Root = go.transform, IsHero = row.Id == UnitSnapshotWriter.HeroId, LastTick = item.Tick,
+                Rank = row.Rank, Team = row.Team, Health = row.Health, Gear = row.Gear, Pack = pack, LastHeard = now
+            };
             b.Driver = go.GetComponentInChildren<CharacterAnimationDriver>();
             int who = key >> 16;
             int rank = row.Rank < UnitSnapshotWriter.MobLook ? Mathf.Clamp(row.Rank, 0, GameBalance.RankHealth.Length - 1) : 1;
@@ -471,9 +834,7 @@ namespace BattleOfAges.Net
             }
             b.GridId = UnitSpatialGrid.Register(b.Mark, b.Mark.Health, TeamOf(row.Team, who), BodyRadius);
             if (WithModels) Wear(b, row.Id);
-            b.To = b.From = go.transform.position;
-            b.ToYaw = b.FromYaw = go.transform.eulerAngles.y;
-            b.ToAt = b.FromAt = Time.time;
+            PushSample(b, item.Time, pos, yaw, now, UnitSnapshotWriter.Interval);
             bodies[key] = b;
         }
 
@@ -530,6 +891,11 @@ namespace BattleOfAges.Net
             forget.Clear();
             foreach (int key in waiting.Keys) if (key >> 16 == who) forget.Add(key);
             foreach (int key in forget) waiting.Remove(key);
+            forget.Clear();
+            foreach (int key in waitingHeroes.Keys) if (key >> 16 == who) forget.Add(key);
+            foreach (int key in forget) waitingHeroes.Remove(key);
+            lastHeroSeq.Remove(who);
+            ownerClocks.Remove(who);
         }
 
         /// <summary>Fallen in battle: it plays its fall and lies there, and is nobody's business any more.</summary>
@@ -576,11 +942,21 @@ namespace BattleOfAges.Net
 
         private void LateUpdate()
         {
+            if (waitingHeroes.Count > 0)
+            {
+                forget.Clear();
+                foreach (KeyValuePair<int, HeroPose> w in waitingHeroes)
+                {
+                    SpawnHero(w.Key, w.Value);
+                    forget.Add(w.Key);
+                }
+                foreach (int id in forget) waitingHeroes.Remove(id);
+            }
             if (waiting.Count > 0)
             {
                 int spawned = 0;
                 forget.Clear();
-                foreach (KeyValuePair<int, UnitRow> w in waiting)
+                foreach (KeyValuePair<int, WaitingRow> w in waiting)
                 {
                     if (spawned++ >= SpawnsPerFrame) break;
                     Spawn(w.Key, w.Value);
@@ -588,15 +964,15 @@ namespace BattleOfAges.Net
                 }
                 foreach (int id in forget) waiting.Remove(id);
             }
-            float now = Time.time;
+            float now = Time.unscaledTime;
+            float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
             forget.Clear();
             foreach (KeyValuePair<int, Body> kv in bodies)
             {
                 Body b = kv.Value;
                 // (a body made before a scene load went with the old scene: forgotten, it comes again with the next row)
                 if (now - b.LastHeard > ForgetAfter || b.Root == null) { forget.Add(kv.Key); continue; }
-                float t = b.ToAt > b.FromAt ? Mathf.Clamp01((now - b.FromAt) / (b.ToAt - b.FromAt)) : 1f;
-                b.Root.SetPositionAndRotation(Vector3.Lerp(b.From, b.To, t), Quaternion.Euler(0f, Mathf.LerpAngle(b.FromYaw, b.ToYaw, t), 0f));
+                StepBody(b, now, dt);
             }
             foreach (int id in forget) Remove(id);
         }

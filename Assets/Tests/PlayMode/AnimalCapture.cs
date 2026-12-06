@@ -15,7 +15,8 @@ namespace BattleOfAges.PlayModeTests
     /// Visual review tool for one animal model (not a regular test): 14 views around a single specimen that faces the
     /// sun, plus a gait strip, a grazing pose, a group and a scale comparison. CAPTURE_ANIMAL = Boar / Deer / Rabbit / Wolf,
     /// CAPTURE_VIEWS = 1..14 (priority order), CAPTURE_FROM = first view, CAPTURE_LIST = "3,8,10" (view numbers),
-    /// CAPTURE_LOD = forced LOD level of the animals, CAPTURE_DIR = output folder.
+    /// CAPTURE_LOD = forced LOD level of the animals, CAPTURE_SNARL = 0..1 the main wolf's bared teeth and pinned ears,
+    /// CAPTURE_DIR = output folder.
     /// </summary>
     [Explicit("Visual capture tool, run on demand")]
     public class AnimalCapture
@@ -89,7 +90,10 @@ namespace BattleOfAges.PlayModeTests
             yield return null;
             yield return null;
 
-            specimen.PoseGait(0f, 0f);
+            // standing, head up: the model, not a moment of its grazing cycle; CAPTURE_SNARL = 0..1 the wolf's threat face
+            float snarlPose = float.TryParse(Environment.GetEnvironmentVariable("CAPTURE_SNARL"), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out float sn) ? sn : -1f;
+            specimen.PoseGait(0f, 0f, 0f, snarlPose);
             grazer.PoseGrazing();
             for (int i = 0; i < gaitRow.Count; i++) gaitRow[i].PoseGait(i * 0.25f, 1f);
             for (int i = 0; i < herd.Count; i++) herd[i].PoseGait(0.15f + i * 0.3f, i == 1 ? 0f : 1f);

@@ -120,6 +120,18 @@ namespace BattleOfAges.AI
         /// <summary>The NPC kingdom this unit lives in (null: a mob of a camp or a deserter).</summary>
         public NpcKingdom Kingdom { get; set; }
 
+        /// <summary>True when this unit is defending a walled NPC town (not out on a raid): holds inside the walls and gates.</summary>
+        public bool HoldsTownWalls => Kingdom != null && !Kingdom.IsRaider(this) && Kingdom.Town != null && Kingdom.Town.HasWalls;
+
+        /// <summary>Where a defender holding a walled town should move to meet an enemy: inside the gate for melee, behind the wall for ranged.</summary>
+        public Vector3 WalledDefenseDestination(HealthComponent target, bool ranged)
+        {
+            Vector3 targetPos = target.transform.position;
+            KingdomTown town = Kingdom.Town;
+            if (town.IsInsideRing(targetPos, -1f)) return GetApproachDestination(target);
+            return ranged ? town.ClampInsideRing(targetPos, 2.5f) : town.NearestGateInside(targetPos);
+        }
+
         /// <summary>A unit of an NPC kingdom (docs/GAME_DESIGN.md §12): its own rank and kit instead of the mob type's.</summary>
         public void InitializeAsSubject(UnitRank rank, Item[] kit, bool hero = false)
         {
@@ -296,11 +308,15 @@ namespace BattleOfAges.AI
             float half = Utils.WallBuilder.Thickness * 0.5f;
             if (Combat != null && Combat.CanHarmWalls)
             {
-                Vector3 stand = siegePoint + siegeSide * (half + 0.6f);
-                if (FlatDistance(transform.position, stand) > stoppingDistance + 0.3f) { SetMoveDestination(stand); return true; } // (it stops within stoppingDistance)
+                // Walk right up to the outer face of the wall (stoppingDistance stops the unit ~1.2 m from the face,
+                // well within melee reach without creeping into the wall)
+                Vector3 face = siegePoint + siegeSide * half;
+                HealthComponent wallHp = siegeWall.GetComponent<HealthComponent>();
+                bool inReach = FlatDistance(transform.position, face) <= stoppingDistance + 0.6f
+                               && (wallHp == null || wallHp.DistanceFrom(transform.position) <= AttackRange + 0.5f);
+                if (!inReach) { SetMoveDestination(face); return true; }
                 StopMovement();
                 Face(siegePoint);
-                HealthComponent wallHp = siegeWall.GetComponent<HealthComponent>();
                 if (wallHp != null && wallHp.IsAlive && Combat.CanAttack) Combat.TryAttack(wallHp);
                 return true;
             }
@@ -562,13 +578,16 @@ namespace BattleOfAges.AI
         {
             HostileMobAI mob = controller as HostileMobAI;
             if (mob == null || mob.CurrentCombatTarget == null) return;
-            if (mob.Combat != null && mob.Combat.IsRanged && mob.CurrentCombatTarget.DistanceFrom(mob.transform.position) <= mob.AttackRange)
+            bool shootsOver = mob.Combat != null && mob.Combat.IsRanged;
+            if (shootsOver && mob.CurrentCombatTarget.DistanceFrom(mob.transform.position) <= mob.AttackRange)
             {
                 mob.StopMovement();
                 mob.ChangeState(AIStateType.Attack);
                 return;
             }
-            mob.SetMoveDestination(mob.GetApproachDestination(mob.CurrentCombatTarget));
+            mob.SetMoveDestination(mob.HoldsTownWalls
+                ? mob.WalledDefenseDestination(mob.CurrentCombatTarget, shootsOver)
+                : mob.GetApproachDestination(mob.CurrentCombatTarget));
         }
 
         public void UpdateState(AIBaseController controller, float deltaTime)
@@ -612,7 +631,9 @@ namespace BattleOfAges.AI
             if (mob.HandleWallInWay(mob.CurrentCombatTarget.transform.position)) return;
             if (dist > mob.AttackRange)
             {
-                mob.SetMoveDestination(mob.GetApproachDestination(mob.CurrentCombatTarget));
+                mob.SetMoveDestination(mob.HoldsTownWalls
+                    ? mob.WalledDefenseDestination(mob.CurrentCombatTarget, shootsOver)
+                    : mob.GetApproachDestination(mob.CurrentCombatTarget));
             }
         }
 
@@ -675,9 +696,10 @@ namespace BattleOfAges.AI
             }
             else if (melee && mob.CurrentCombatTarget.BodyRadius <= 0f)
             {
-                // Combat Strafe: Move laterally around target during attack cooldown
+                // Combat Strafe: Move laterally around target during attack cooldown (walled defenders stay inside the ring)
                 Vector3 strafePos = mob.GetFlankingDestination(mob.CurrentCombatTarget, mob.AttackRange * 0.95f, circling: true);
-                mob.SetMoveDestination(strafePos);
+                if (!mob.HoldsTownWalls || mob.Kingdom.Town.IsInsideRing(strafePos, 1f)) mob.SetMoveDestination(strafePos);
+                else mob.StopMovement();
             }
             else
             {

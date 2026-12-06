@@ -13,9 +13,7 @@ namespace BattleOfAges.Combat
         [SerializeField] private float attackRange = 3.0f;
 
         private float nextAttackTime = 0f;
-        private Vector3 originalLocalPos;
-        private bool isPunching = false;
-        private float punchProgress = 0f;
+        private float swingAnimUntil = float.NegativeInfinity;
 
         public int AttackDamage => attackDamage;
         public float AttackCooldown => attackCooldown;
@@ -112,7 +110,6 @@ namespace BattleOfAges.Combat
 
         private void Awake()
         {
-            originalLocalPos = transform.localPosition;
             RecalculateSpeed();
         }
 
@@ -263,39 +260,17 @@ namespace BattleOfAges.Combat
             }
         }
 
+        /// <summary>
+        /// Fires the attack swing event for rigged / GPU animations, throttled to the swing duration (~0.52 s) so
+        /// continuous callers (such as builders hammering at a construction site) keep a steady cadence without moving
+        /// the unit's root transform.
+        /// </summary>
         public void TriggerAttackAnimation()
         {
-            if (!isPunching)
-            {
-                isPunching = true;
-                enabled = true; // (its Update runs only through a swing)
-                AttacksStarted++;
-                OnAttackStarted?.Invoke();
-                punchProgress = 0f;
-            }
-        }
-
-        private void Update()
-        {
-            // Procedural punch/swing animation for unit visual feedback. Asleep between swings: ten thousand units' empty
-            // Updates were a millisecond or two a frame
-            if (!isPunching) { enabled = false; return; }
-            if (isPunching)
-            {
-                punchProgress += Time.deltaTime * 6f; // Fast punch forward and back
-                if (punchProgress >= Mathf.PI)
-                {
-                    isPunching = false;
-                    punchProgress = 0f;
-                }
-                else
-                {
-                    // A swordsman's step into the blow, about 0.47 m (who strikes from afar stays put: mages crept up to their
-                    // targets); assaults on walls are timed with this step (docs/KNOWN_ISSUES.md)
-                    float offset = Mathf.Sin(punchProgress) * 0.35f;
-                    if (!IsRanged) transform.Translate(Vector3.forward * offset * Time.deltaTime * 4f, Space.Self);
-                }
-            }
+            if (Time.time < swingAnimUntil) return;
+            swingAnimUntil = Time.time + Mathf.PI / 6f;
+            AttacksStarted++;
+            OnAttackStarted?.Invoke();
         }
     }
 }

@@ -149,7 +149,50 @@ namespace BattleOfAges.Combat
         public static PriorityTable Player => player;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => player = new PriorityTable();
+        private static void ResetStatics()
+        {
+            player = new PriorityTable();
+            System.Array.Clear(kindOwner, 0, kindOwner.Length);
+        }
+
+        // Each grid agent's kind and strength as a target, looked up (three GetComponent) at most twice a second rather
+        // than for every candidate of every pick: a rank, a hero's crown or new gear shows within half a second
+        private const float KindKeepSeconds = 0.5f;
+        private const int KindKeepFrames = 30;
+        private static Component[] kindOwner = new Component[256];
+        private static TargetKind[] kindOf = new TargetKind[256];
+        private static float[] strengthOf = new float[256], kindTime = new float[256];
+        private static int[] kindFrame = new int[256];
+
+        /// <summary>KindOf the grid agent id, kept a little while for its owner.</summary>
+        private static TargetKind KindOfAgent(int id, out float strength)
+        {
+            Component owner = UnitSpatialGrid.Owner(id);
+            if ((object)owner == null) return KindOf(owner, out strength);
+            if (id >= kindOwner.Length)
+            {
+                int n = Mathf.NextPowerOfTwo(id + 1);
+                System.Array.Resize(ref kindOwner, n);
+                System.Array.Resize(ref kindOf, n);
+                System.Array.Resize(ref strengthOf, n);
+                System.Array.Resize(ref kindTime, n);
+                System.Array.Resize(ref kindFrame, n);
+            }
+            float now = Time.realtimeSinceStartup;
+            int frame = Time.frameCount;
+            if (ReferenceEquals(kindOwner[id], owner) && now - kindTime[id] < KindKeepSeconds && frame - kindFrame[id] < KindKeepFrames)
+            {
+                strength = strengthOf[id];
+                return kindOf[id];
+            }
+            TargetKind kind = KindOf(owner, out strength);
+            kindOwner[id] = owner;
+            kindOf[id] = kind;
+            strengthOf[id] = strength;
+            kindTime[id] = now;
+            kindFrame[id] = frame;
+            return kind;
+        }
 
         public static void SetPlayerTable(PriorityTable table) => player = table != null ? table.Clone() : new PriorityTable();
 
@@ -262,7 +305,7 @@ namespace BattleOfAges.Combat
                 if (id == keep && attackers > 0) attackers--;
                 TargetKind kind = TargetKind.Warrior;
                 float ratio = 1f;
-                if (!plain) { kind = KindOf(UnitSpatialGrid.Owner(id), out float strength); ratio = strength / mine; }
+                if (!plain) { kind = KindOfAgent(id, out float strength); ratio = strength / mine; }
                 float c = Cost(set, distance, attackers, kind, ratio);
                 if (id == keep) keepCost = c;
                 if (c < cost) { cost = c; best = id; }

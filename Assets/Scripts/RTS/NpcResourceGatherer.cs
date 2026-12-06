@@ -764,7 +764,7 @@ namespace BattleOfAges.RTS
             }
             else
             {
-                if (rtsUnit != null) rtsUnit.IssueMoveCommand(entrancePos);
+                HeadFor(entrancePos);
             }
         }
 
@@ -891,6 +891,21 @@ namespace BattleOfAges.RTS
             return true;
         }
 
+        /// <summary>
+        /// Keeps the unit on its way to p: a new order only when it is not already going there. An order every tick (as
+        /// before) zeroed the unit's stuck clock each time, so a worker pressed against a trunk or a crowd never went round.
+        /// </summary>
+        private void HeadFor(Vector3 p)
+        {
+            if (rtsUnit == null) return;
+            if (rtsUnit.HasMoveTarget)
+            {
+                Vector3 d = rtsUnit.MoveTarget - p;
+                if (d.x * d.x + d.z * d.z < 0.25f) return;
+            }
+            rtsUnit.IssueMoveCommand(p);
+        }
+
         private void HandleMovingToResourceState()
         {
             Vector3 myPos = transform.position;
@@ -913,7 +928,7 @@ namespace BattleOfAges.RTS
                 }
                 else
                 {
-                    if (rtsUnit != null) rtsUnit.IssueMoveCommand(targetPebble.transform.position);
+                    HeadFor(targetPebble.transform.position);
                 }
             }
             else if (targetTree != null)
@@ -938,7 +953,7 @@ namespace BattleOfAges.RTS
                 }
                 else
                 {
-                    if (rtsUnit != null) rtsUnit.IssueMoveCommand(targetTree.transform.position);
+                    HeadFor(targetTree.transform.position);
                 }
             }
             else
@@ -1003,7 +1018,7 @@ namespace BattleOfAges.RTS
             }
             else
             {
-                if (rtsUnit != null) rtsUnit.IssueMoveCommand(depositPos);
+                HeadFor(depositPos);
             }
         }
 
@@ -1128,8 +1143,8 @@ namespace BattleOfAges.RTS
             }
             else
             {
-                // Continuously issue move command to ensure worker travels all the way to chest
-                if (rtsUnit != null) rtsUnit.IssueMoveCommand(chestPos);
+                // On its way all the way to the chest (a new order only if it is not going there)
+                HeadFor(chestPos);
             }
         }
     }

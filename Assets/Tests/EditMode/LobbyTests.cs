@@ -118,6 +118,17 @@ namespace BattleOfAges.Tests
         }
 
         [Test]
+        public void ASecondGameOnOneComputer_NamesItsOwnProfile()
+        {
+            // KNOWN_ISSUES 46: two games on one machine share PlayerPrefs, -netprofile tells them apart
+            Assert.IsNull(GuestBook.ProfileFrom(new[] { "game.exe" }));
+            Assert.AreEqual("two", GuestBook.ProfileFrom(new[] { "game.exe", "-netprofile", "two" }));
+            Assert.IsNull(GuestBook.ProfileFrom(new[] { "game.exe", "-netprofile" }), "no name after it");
+            Assert.IsNull(GuestBook.ProfileFrom(new[] { "game.exe", "-netprofile", "-netdemo" }), "the next flag is not a name");
+            Assert.IsNull(GuestBook.ProfileFrom(null));
+        }
+
+        [Test]
         public void ARecordOfAnOldSave_ReadsWithoutTheLobbysFields()
         {
             GuestRecord r = JsonUtility.FromJson<GuestRecord>("{\"Token\":\"x\",\"Number\":2,\"Save\":\"\"}");

@@ -300,6 +300,8 @@ namespace BattleOfAges.UI
             var ids = new List<int>();
             foreach (RtsUnit unit in commander.SelectedUnits) if (unit != null) ids.Add(Net.WorldEntity.IdOf(unit).Value);
             Net.CommandBus.Submit(new Net.SetDirectiveCommand { Units = ids.ToArray(), Directive = directive });
+            // Release selection (as OrderDistricts and RMB work orders do) so worker AI resumes right away
+            commander.DeselectAll();
         }
 
         private void DeselectAll()

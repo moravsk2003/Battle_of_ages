@@ -7,7 +7,9 @@ namespace BattleOfAges.Utils
     /// compact four-toed paws, thick neck ruff, broad skull with a long muzzle and a black nose, amber eyes, upright
     /// pointed ears, a bushy tail hanging low. Coat: grizzled grey with a darker saddle and tail tip, tawny legs and ear
     /// backs, cream belly, throat, inner legs, cheeks and lips.
-    /// Rig (animated by PeacefulAnimalAI): LegPivot_0..3 / Knee_0..3, NeckPivot / Head / Ear_L, Ear_R, TailPivot.
+    /// Rig (animated by PeacefulAnimalAI): LegPivot_0..3 / Knee_0..3, NeckPivot / Head / Jaw, Ear_L, Ear_R, TailPivot.
+    /// In the game the wolf is the Blender model on these joints (Art/Blender/Creatures/Wolf.py): its mouth opens on Jaw
+    /// to bare the fangs when angry and to bite; the sculpted shapes below are the ANIMALS_CODE=1 fallback.
     /// </summary>
     public static class WolfModelBuilder
     {
@@ -28,6 +30,12 @@ namespace BattleOfAges.Utils
         public static void Build(Transform root)
         {
             var sdf = new SdfCreature(root) { Paint = PaintCoat, AmbientOcclusion = 0.5f };
+            // The Blender wolf stands on a real grey wolf's frame (Wolf.py: paws ~0.6 m apart at a 0.8 m withers, the head
+            // close to the shoulders); the sculpted one below keeps its own longer frame (ANIMALS_CODE=1).
+            ImportedModel imported = ImportedWolf();
+            bool blender = imported != null;
+            Vector3 neckBase = blender ? new Vector3(0f, 0.64f, 0.33f) : NeckBase;
+            Vector3 headPos = blender ? new Vector3(0f, 0.79f, 0.49f) : HeadPos;
 
             // ---- torso (root bone): deep chest, tucked waist, a little lower over the croup
             sdf.Ellipsoid(root, new Vector3(0f, 0.58f, 0.22f), new Vector3(0.145f, 0.20f, 0.24f), Vector3.zero, Coat, 0.08f);              // chest
@@ -44,8 +52,11 @@ namespace BattleOfAges.Utils
             {
                 bool hind = i >= 2;
                 float side = (i % 2 == 0) ? -1f : 1f;
-                Transform pivot = Joint("LegPivot_" + i, root, hind ? new Vector3(side * 0.085f, 0.56f, -0.40f) : new Vector3(side * 0.09f, 0.52f, 0.30f), Quaternion.identity);
-                Vector3 kneePos = hind ? new Vector3(0f, -0.36f, -0.10f) : new Vector3(0f, -0.32f, 0f);
+                Vector3 pivotPos = hind
+                    ? (blender ? new Vector3(side * 0.08f, 0.56f, -0.24f) : new Vector3(side * 0.085f, 0.56f, -0.40f))
+                    : (blender ? new Vector3(side * 0.085f, 0.52f, 0.24f) : new Vector3(side * 0.09f, 0.52f, 0.30f));
+                Transform pivot = Joint("LegPivot_" + i, root, pivotPos, Quaternion.identity);
+                Vector3 kneePos = hind ? new Vector3(0f, -0.36f, blender ? -0.08f : -0.10f) : new Vector3(0f, -0.32f, 0f);
                 Transform knee = Joint("Knee_" + i, pivot, kneePos, Quaternion.identity);
 
                 if (hind)
@@ -68,13 +79,15 @@ namespace BattleOfAges.Utils
             }
 
             // ---- neck: thick, with the ruff, reaching forward and a little up
-            Transform neck = Joint("NeckPivot", root, NeckBase, Quaternion.identity);
+            Transform neck = Joint("NeckPivot", root, neckBase, Quaternion.identity);
             sdf.Cone(neck, Vector3.zero, new Vector3(0f, 0.12f, 0.22f), 0.13f, 0.09f, Coat, 0.07f, new Vector3(0.85f, 1f, 1f));
             sdf.Ellipsoid(neck, new Vector3(0f, 0.02f, 0.08f), new Vector3(0.135f, 0.16f, 0.14f), new Vector3(-30f, 0f, 0f), Coat, 0.07f);  // ruff
             sdf.Ellipsoid(neck, new Vector3(0f, -0.07f, 0.15f), new Vector3(0.08f, 0.09f, 0.09f), Vector3.zero, Coat, 0.06f);               // throat
 
             // ---- head: broad skull, a long muzzle, black nose
-            Transform head = Joint("Head", neck, HeadPos - NeckBase, Quaternion.identity);
+            Transform head = Joint("Head", neck, headPos - neckBase, Quaternion.identity);
+            // The lower jaw's hinge (the Blender wolf's mouth opens on it: snarl, bite); the sculpted one has no shapes on it
+            Joint("Jaw", head, new Vector3(0f, -0.04f, 0f), Quaternion.identity);
             sdf.Ellipsoid(head, new Vector3(0f, 0.02f, 0f), new Vector3(0.085f, 0.075f, 0.10f), Vector3.zero, Coat, 0.04f);                       // cranium
             sdf.Ellipsoid(head, new Vector3(0f, 0.04f, 0.06f), new Vector3(0.06f, 0.04f, 0.06f), new Vector3(12f, 0f, 0f), Coat, 0.035f);         // forehead
             sdf.Cone(head, new Vector3(0f, 0.0f, 0.06f), new Vector3(0f, -0.012f, 0.232f), 0.05f, 0.024f, Coat, 0.035f, new Vector3(0.88f, 1f, 1f)); // muzzle
@@ -90,13 +103,15 @@ namespace BattleOfAges.Utils
                 sdf.CarveCone(head, new Vector3(s * 0.018f, -0.046f, 0.215f), new Vector3(s * 0.044f, -0.04f, 0.085f), 0.005f, 0.005f, 0.006f, Crease); // mouth line
 
                 // Ear: upright pointed triangle, cupped forward, a little out
-                Transform ear = Joint(s < 0f ? "Ear_L" : "Ear_R", head, new Vector3(s * 0.05f, 0.075f, -0.025f), Quaternion.Euler(-8f, s * 12f, -s * 16f));
+                Transform ear = blender
+                    ? Joint(s < 0f ? "Ear_L" : "Ear_R", head, new Vector3(s * 0.058f, 0.07f, -0.015f), Quaternion.Euler(-12f, s * 14f, -s * 22f))
+                    : Joint(s < 0f ? "Ear_L" : "Ear_R", head, new Vector3(s * 0.05f, 0.075f, -0.025f), Quaternion.Euler(-8f, s * 12f, -s * 16f));
                 sdf.Cone(ear, Vector3.zero, new Vector3(0f, 0.115f, 0.004f), 0.04f, 0.004f, Tawny, 0.012f, new Vector3(1f, 1f, 0.45f));
                 sdf.CarveCone(ear, new Vector3(0f, 0.018f, 0.016f), new Vector3(0f, 0.08f, 0.01f), 0.024f, 0.004f, 0.006f, InnerEar, new Vector3(1f, 1f, 0.45f));
             }
 
             // ---- tail: bushy, hanging low behind the hocks, dark tip
-            Transform tail = Joint("TailPivot", root, new Vector3(0f, 0.68f, -0.56f), Quaternion.identity);
+            Transform tail = Joint("TailPivot", root, blender ? new Vector3(0f, 0.66f, -0.38f) : new Vector3(0f, 0.68f, -0.56f), Quaternion.identity);
             sdf.Cone(tail, Vector3.zero, new Vector3(0f, -0.16f, -0.09f), 0.035f, 0.055f, Coat, 0.03f);
             sdf.Ellipsoid(tail, new Vector3(0f, -0.23f, -0.12f), new Vector3(0.055f, 0.13f, 0.06f), new Vector3(-22f, 0f, 0f), Coat, 0.04f);
             sdf.Ellipsoid(tail, new Vector3(0f, -0.35f, -0.16f), new Vector3(0.04f, 0.05f, 0.042f), Vector3.zero, Dark, 0.03f);
@@ -111,14 +126,32 @@ namespace BattleOfAges.Utils
             sdf.BodyBristles(300, 0.035f, 0.06f, 0.0055f, new Vector3(0f, -0.7f, -0.7f), 0.8f, (p, n) => CheekMask(p) > 0.3f ? 1f : 0f);
 
             // Full mesh up close, a coarse one beyond, culled when a speck (as the deer)
-            SkinnedMeshRenderer[] skins = sdf.ApplyWithLod("Wolf", 0.014f, 0.024f, 0.18f, 0.006f);
+            SkinnedMeshRenderer[] skins = imported != null
+                ? imported.SpawnSkinned(root, 0.18f, 0.006f) // the joints above are the bones; the shapes are not sculpted
+                : sdf.ApplyWithLod("Wolf", 0.014f, 0.024f, 0.18f, 0.006f);
 
             // Individual coat shade (greyer / browner, lighter / darker) so a pack is not a row of clones.
             var block = new MaterialPropertyBlock();
-            float shade = Random.Range(0.85f, 1.12f), warm = Random.Range(-0.05f, 0.06f);
+            float shade = Random.Range(0.88f, 1.1f), warm = Random.Range(-0.04f, 0.05f);
             block.SetColor("_BaseColor", new Color(shade * (1f + warm), shade, shade * (1f - warm)));
             foreach (SkinnedMeshRenderer skin in skins)
-                for (int i = 0; i < 2; i++) skin.SetPropertyBlock(block, i); // coat and hair, not the eyes
+            {
+                if (imported != null) skin.SetPropertyBlock(block);
+                else for (int i = 0; i < 2; i++) skin.SetPropertyBlock(block, i); // coat and hair, not the eyes
+            }
+        }
+
+        /// <summary>
+        /// The Blender wolf (Art/Blender/Creatures/Wolf.py → Resources/Models/Creatures/Wolf): the same joints plus Jaw,
+        /// skinned with baked textures. ANIMALS_CODE=1 keeps the sculpted one from this file (A/B comparisons).
+        /// </summary>
+        public const string Imported = "Wolf";
+
+        private static ImportedModel ImportedWolf()
+        {
+            if (System.Environment.GetEnvironmentVariable("ANIMALS_CODE") == "1") return null;
+            ImportedModel model = ImportedModel.Load("Creatures", Imported);
+            return model != null && model.Skinned ? model : null;
         }
 
         /// <summary>Pastern from the wrist / hock and a compact paw: pad, four toes with dark claws (knee bone space).</summary>

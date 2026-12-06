@@ -11,7 +11,7 @@ namespace BattleOfAges.UI
     /// <summary>
     /// One look for the whole game UI: dark leather panels with bronze rims, gold accents, parchment text in a serif
     /// face with Cyrillic, all sprites and icons generated in code (no texture assets). Helpers build themed elements;
-    /// Restyle converts UI built with default looks (the pause menu from the scene, the inventory: they call it on themselves).
+    /// Restyle converts UI built with default looks (the inventory calls it on itself).
     /// </summary>
     public static class UiTheme
     {

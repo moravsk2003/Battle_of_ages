@@ -23,7 +23,6 @@ namespace BattleOfAges.RTS
         private CharacterController characterController;
         private Vector3 targetPosition;
         private bool hasTarget = false;
-        private static Collider cachedTerrainCollider;
 
         // Anti-stuck & obstacle avoidance state
         private Vector3 lastPos;
@@ -754,6 +753,8 @@ namespace BattleOfAges.RTS
 
         /// <summary>Still on its way somewhere.</summary>
         public bool HasMoveTarget => hasTarget;
+        /// <summary>Where it is on its way to (while HasMoveTarget).</summary>
+        public Vector3 MoveTarget => targetPosition;
 
         private bool IsValidObstacle(RaycastHit hit)
         {
@@ -798,12 +799,10 @@ namespace BattleOfAges.RTS
             if (hit.collider is CharacterController) return false; // other units: crowd separation handles them
             if (hit.collider.gameObject == gameObject || hit.transform.root == transform) return false;
 
-            // Only the chunk's own ground mesh is terrain; trees and rocks parented to a chunk are obstacles
-            // (with kinematic movement nothing else stops a unit from walking through them).
-            if (hit.collider is TerrainCollider || hit.collider.GetComponent<ProceduralBiomeChunk>() != null) return false;
-
-            string name = hit.collider.gameObject.name;
-            if (name.Contains("SteppeTerrain") || name.Contains("Ground") || name.Contains("Chunk") || name.Contains("Terrain") || name.Contains("SelectionIndicator")) return false;
+            // Only the ground itself (GroundSurface, chunk ground mesh, TerrainCollider) is ignored; trees and rocks parented
+            // to a chunk are obstacles (with kinematic movement nothing else stops a unit from walking through them).
+            if (World.GroundSurface.Is(hit.collider)) return false;
+            if (selectionIndicator != null && hit.collider.gameObject == selectionIndicator) return false;
             return true;
         }
 
@@ -820,22 +819,9 @@ namespace BattleOfAges.RTS
                 return InfiniteWorldManager.GetSampledTerrainHeight(worldPos.x, worldPos.z);
             }
 
-            if (cachedTerrainCollider == null)
+            if (World.GroundSurface.TryRaycastHeight(worldPos, out float groundY))
             {
-                GameObject terrainObj = GameObject.Find("SteppeTerrain") ?? GameObject.Find("Ground");
-                if (terrainObj != null)
-                {
-                    cachedTerrainCollider = terrainObj.GetComponent<Collider>();
-                }
-            }
-
-            if (cachedTerrainCollider != null)
-            {
-                Ray ray = new Ray(new Vector3(worldPos.x, 300f, worldPos.z), Vector3.down);
-                if (cachedTerrainCollider.Raycast(ray, out RaycastHit hit, 500f))
-                {
-                    return hit.point.y;
-                }
+                return groundY;
             }
 
             return InfiniteWorldManager.GetSampledTerrainHeight(worldPos.x, worldPos.z);

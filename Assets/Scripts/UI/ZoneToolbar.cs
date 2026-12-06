@@ -270,11 +270,12 @@ namespace BattleOfAges.UI
         {
             if (zone == ZoneType.None) return "";
             BuildingDefinition def = BuildingData.GetDefinition(ZoneGrower.BuildingOf(zone));
-            int per = ZoneGrower.CellsPerBuilding(zone);
+            int per = ZoneGrower.CellsPerBuilding(zone), side = ZoneGrower.SideInCells(zone);
             string tier = def.OreTierRequired > 0 ? " " + Crafting.ItemTypeNames.Roman(def.OreTierRequired) + "+" : "";
             string ore = def.OreCost > 0 ? Loc.Pick($", {def.OreCost} руди{tier}", $", {def.OreCost} ore{tier}") : "";
-            return Loc.Pick($"<color=#F5CC73>«{def.DisplayName}»: {def.WoodCost} дерева{ore} · одна на {per} кл.</color>",
-                            $"<color=#F5CC73>{def.DisplayName}: {def.WoodCost} wood{ore} · one per {per} cells</color>");
+            string square = side > 1 ? Loc.Pick($", стає на квадрат {side}×{side}", $", stands on a {side}×{side} square") : "";
+            return Loc.Pick($"<color=#F5CC73>«{def.DisplayName}»: {def.WoodCost} дерева{ore} · одна на {per} кл.{square}</color>",
+                            $"<color=#F5CC73>{def.DisplayName}: {def.WoodCost} wood{ore} · one per {per} cells{square}</color>");
         }
 
         /// <summary>What the brush in hand does, what is marked and what comes next.</summary>
@@ -294,6 +295,10 @@ namespace BattleOfAges.UI
                 $"Розмічено {cells} кл.: споруд {wanted}, стоїть {have - sites}" + (sites > 0 ? $", будується {sites}" : "") + $". Ще одна — за {next} кл. Вільні люди йдуть самі; інших: виділити, ПКМ по споруді.",
                 $"Marked {cells} cells: {wanted} buildings, {have - sites} built" + (sites > 0 ? $", {sites} under construction" : "") + $". Next in {next} cells. Idle people assign themselves; others: select, RMB building.");
             if (have >= wanted) return text;
+            int side = ZoneGrower.SideInCells(zone);
+            if (side > 1 && !ZoneGrower.HasRoomFor(zone, hall))
+                return text + Loc.Pick($" <color=#DB5242>«{def.DisplayName}» стає лише на квадрат {side}×{side} кл. цієї зони: розмітьте його.</color>",
+                                       $" <color=#DB5242>{def.DisplayName} needs a {side}×{side} square of this zone's cells: mark one.</color>");
             ResourceManager rm = ResourceManager.Instance;
             SettlementStock stock = rm == null ? null : hall != null ? hall.Stock : rm.Main;
             if (stock != null && (stock.WoodCount < def.WoodCost || stock.GetOreCountAtLeast(def.OreTierRequired) < def.OreCost))

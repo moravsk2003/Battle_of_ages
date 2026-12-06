@@ -69,9 +69,22 @@ namespace BattleOfAges.World
             }
         }
 
+        private GameObject FindBaseTerrain()
+        {
+            GroundSurface gs = GroundSurface.Base;
+            if (gs != null) return gs.gameObject;
+            GameObject found = GameObject.Find(WorldSettings.BaseGroundName);
+            if (found != null)
+            {
+                GroundSurface marker = found.GetComponent<GroundSurface>() ?? found.AddComponent<GroundSurface>();
+                marker.IsBaseGround = true;
+            }
+            return found;
+        }
+
         private void Start()
         {
-            steppeTerrainRef = GameObject.Find("SteppeTerrain");
+            steppeTerrainRef = FindBaseTerrain();
             if (steppeTerrainRef != null && steppeTerrainRef.TryGetComponent(out MeshRenderer baseGround)) GroundTextures.Apply(baseGround.sharedMaterial); // (the scene's own material)
             FindViewerTarget();
             if (viewerTarget != null) currentViewerChunk = GetChunkCoordFromWorldPos(viewerTarget.position); // not the (99999, 99999) placeholder
@@ -211,7 +224,7 @@ namespace BattleOfAges.World
         {
             if (steppeTerrainRef == null)
             {
-                steppeTerrainRef = GameObject.Find("SteppeTerrain");
+                steppeTerrainRef = FindBaseTerrain();
             }
             if (steppeTerrainRef == null) return false;
 

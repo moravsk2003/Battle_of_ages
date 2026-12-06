@@ -107,6 +107,45 @@ namespace BattleOfAges.PlayModeTests
             Assert.IsFalse(route.Active, "open ground: straight on, no search");
             Assert.AreEqual(gap.x + 30f, via.x, 1e-4f);
         }
+
+        /// <summary>
+        /// A look (the goal's slack, the straight way, the search) gathers the buildings and props round it once, not four
+        /// times; a unit waiting for a search of the frame's few gathers nothing more while it waits.
+        /// </summary>
+        [UnityTest, Timeout(30000)]
+        public IEnumerator ALook_GathersTheGroundOnce_AndWaitingGathersNothing()
+        {
+            Vector3 gap = SawmillAndBoulder();
+            yield return null;
+            Vector3 from = gap + new Vector3(0f, 0f, -8f), to = gap + new Vector3(0f, 0f, 8f);
+            int searches = LocalPaths.SearchesPerFrame;
+            try
+            {
+                var found = new LocalRoute();
+                int before = LocalPaths.Gatherings;
+                found.Via(from, to, 0.4f);
+                Assert.IsTrue(found.Active, "a way round");
+                Assert.AreEqual(1, LocalPaths.Gatherings - before, "slack, straight way and search: one gathering");
+
+                LocalPaths.SearchesPerFrame = 0; // every search waits
+                yield return null;
+                var route = new LocalRoute();
+                before = LocalPaths.Gatherings;
+                route.Via(from, to, 0.4f);
+                Assert.IsFalse(route.Active, "no search this frame");
+                Assert.AreEqual(1, LocalPaths.Gatherings - before, "the look: one gathering");
+                yield return null;
+                before = LocalPaths.Gatherings;
+                route.Via(from, to, 0.4f);
+                Assert.AreEqual(0, LocalPaths.Gatherings - before, "waiting for a search: nothing gathered again");
+
+                LocalPaths.SearchesPerFrame = 4;
+                yield return null;
+                route.Via(from, to, 0.4f);
+                Assert.IsTrue(route.Active, "its turn came: a way round");
+            }
+            finally { LocalPaths.SearchesPerFrame = searches; }
+        }
             /// <summary>
         /// The author's report (2026-11-22): a knight of the player's stuck among the houses of a housing zone. Houses grow on
         /// the zone's 8 m cells; an own knight (a worker promoted, told to stay idle) is sent across the block by several ways

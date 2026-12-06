@@ -103,7 +103,7 @@ namespace BattleOfAges.AI
 
         private static NativeArray<Vector3> gridPos;
         private static NativeArray<float> gridRadius;
-        private static NativeArray<int> gridNext, gridHead;
+        private static NativeArray<int> gridNext, gridHead, gridCell;
         private static NativeArray<byte> gridAlive;
         private static NativeArray<float3> fronts;
 
@@ -185,7 +185,7 @@ namespace BattleOfAges.AI
             void Free<T>(ref NativeArray<T> a) where T : struct { if (a.IsCreated) a.Dispose(); a = default; }
             Free(ref bodies); Free(ref minds); Free(ref states); Free(ref steer); Free(ref outDesired); Free(ref outFlags); Free(ref outDt);
             Free(ref outThink); Free(ref outProbe); Free(ref outSpeed); Free(ref gridPos); Free(ref gridRadius); Free(ref gridNext); Free(ref gridHead);
-            Free(ref gridAlive); Free(ref outLook); Free(ref outWhy); Free(ref fronts); Free(ref casts); Free(ref castHits);
+            Free(ref gridAlive); Free(ref gridCell); Free(ref outLook); Free(ref outWhy); Free(ref fronts); Free(ref casts); Free(ref castHits);
             Free(ref castAgent); Free(ref castHard);
             if (colliderKindJob.IsCreated) colliderKindJob.Dispose();
             colliderKindJob = default;
@@ -588,11 +588,12 @@ namespace BattleOfAges.AI
             int cap = UnitSpatialGrid.Capacity;
             if (!gridPos.IsCreated || gridPos.Length != p.Length)
             {
-                if (gridPos.IsCreated) { gridPos.Dispose(); gridRadius.Dispose(); gridNext.Dispose(); gridAlive.Dispose(); }
+                if (gridPos.IsCreated) { gridPos.Dispose(); gridRadius.Dispose(); gridNext.Dispose(); gridAlive.Dispose(); gridCell.Dispose(); }
                 gridPos = new NativeArray<Vector3>(p.Length, Allocator.Persistent);
                 gridRadius = new NativeArray<float>(p.Length, Allocator.Persistent);
                 gridNext = new NativeArray<int>(p.Length, Allocator.Persistent);
                 gridAlive = new NativeArray<byte>(p.Length, Allocator.Persistent);
+                gridCell = new NativeArray<int>(p.Length, Allocator.Persistent);
             }
             if (!gridHead.IsCreated) gridHead = new NativeArray<int>(UnitSpatialGrid.Buckets, Allocator.Persistent);
             if (cap > 0)
@@ -601,6 +602,7 @@ namespace BattleOfAges.AI
                 NativeArray<float>.Copy(UnitSpatialGrid.RadiusArray, 0, gridRadius, 0, cap);
                 NativeArray<int>.Copy(UnitSpatialGrid.NextArray, 0, gridNext, 0, cap);
                 NativeArray<byte>.Copy(UnitSpatialGrid.AliveArray, 0, gridAlive, 0, cap);
+                NativeArray<int>.Copy(UnitSpatialGrid.CellArray, 0, gridCell, 0, cap);
             }
             gridHead.CopyFrom(UnitSpatialGrid.HeadArray);
         }
@@ -624,7 +626,7 @@ namespace BattleOfAges.AI
             {
                 Bodies = bodies, Minds = minds, States = states, Steer = steer, OutDesired = outDesired, OutFlags = outFlags, OutDt = outDt,
                 OutThink = outThink, OutProbe = outProbe, OutSpeed = outSpeed,
-                GridPos = gridPos, GridRadius = gridRadius, GridNext = gridNext, GridHead = gridHead, GridAlive = gridAlive, Fronts = fronts,
+                GridPos = gridPos, GridRadius = gridRadius, GridNext = gridNext, GridHead = gridHead, GridAlive = gridAlive, GridCell = gridCell, Fronts = fronts,
                 OutLook = outLook, OutWhy = outWhy, Eye = look != null ? (float3)look.transform.position : float3.zero, LookScale = lookScale, LookOrtho = lookOrtho,
                 Cells = cellClass, Tiles = tileAt, TileData = tileData.AsArray(), Props = props, CellRing = cellRing, Rings = rings.AsArray(),
                 RingRadius = KingdomTown.WallRingRadius, RingStep = 360f / KingdomTown.RingSegments, WayHalfAngle = KingdomTown.WaySegments * (360f / KingdomTown.RingSegments),
@@ -841,7 +843,7 @@ namespace BattleOfAges.AI
             [NativeDisableParallelForRestriction] public NativeArray<float> OutDt, OutThink, OutProbe, OutSpeed;
             [NativeDisableParallelForRestriction] public NativeArray<Vector3> GridPos; // each unit writes its own place only
             [ReadOnly] public NativeArray<float> GridRadius;
-            [ReadOnly] public NativeArray<int> GridNext, GridHead;
+            [ReadOnly] public NativeArray<int> GridNext, GridHead, GridCell;
             [ReadOnly] public NativeArray<byte> GridAlive;
             [ReadOnly] public NativeArray<float3> Fronts;
             [ReadOnly] public NativeParallelHashMap<long, byte> Cells;
@@ -1229,9 +1231,10 @@ namespace BattleOfAges.AI
                     for (int dx = -1; dx <= 1; dx++)
                     {
                         int bucket = (((cx + dx) * 73856093) ^ ((cz + dz) * 19349663)) & UnitSpatialGrid.BucketMask;
+                        int key = ((cx + dx) & 0xFFFF) | ((cz + dz) << 16); // UnitSpatialGrid.CellKey (a bucket holds other cells too: each agent once)
                         for (int id = GridHead[bucket]; id >= 0; id = GridNext[id])
                         {
-                            if (id == self || GridAlive[id] == 0) continue;
+                            if (GridCell[id] != key || id == self || GridAlive[id] == 0) continue;
                             float3 away = position - (float3)GridPos[id];
                             away.y = 0f;
                             float min = radius + GridRadius[id], sqr = math.lengthsq(away);

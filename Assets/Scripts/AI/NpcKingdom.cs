@@ -394,7 +394,8 @@ namespace BattleOfAges.AI
             if (!InInterregnum && King != null && King.Health.IsAlive) HeroAutoPilot.UseSkills(King.Combat, King.Health, King.CurrentCombatTarget);
 
             if (count) workersCounted = IsEmpire ? 0 : Workers();
-            int born = Economy.Tick(hours, workersCounted, subjects.Count);
+            int born = Economy.Tick(hours, workersCounted, subjects.Count, out int starved);
+            for (int i = 0; i < starved; i++) StarveOne();
             for (int i = 0; i < born; i++) AddSubject(UnitRank.Person, Spot());
 
             promotionClock += hours;
@@ -481,6 +482,29 @@ namespace BattleOfAges.AI
         {
             subjects.RemoveAll(m => m == null || m.Health == null || !m.Health.IsAlive);
             raiders.RemoveAll(m => m == null || m.Health == null || !m.Health.IsAlive);
+        }
+
+        /// <summary>True when this unit is part of the active outgoing raid party.</summary>
+        internal bool IsRaider(HostileMobAI m) => m != null && raiders.Contains(m);
+
+        /// <summary>Hunger takes the lowest-rank living subject (never the king), as in TownHall.StarveOne.</summary>
+        private bool StarveOne()
+        {
+            HostileMobAI victim = null;
+            UnitRank lowest = UnitRank.General;
+            for (int i = 0; i < subjects.Count; i++)
+            {
+                HostileMobAI m = subjects[i];
+                if (m == null || m == King || m.Health == null || !m.Health.IsAlive) continue;
+                UnitProgress p = m.GetComponent<UnitProgress>();
+                UnitRank rank = p != null ? p.Rank : UnitRank.Person;
+                if (victim == null || rank < lowest) { victim = m; lowest = rank; }
+            }
+            if (victim == null) return false;
+            victim.Health.TakeDamage(victim.Health.MaxHealth + 1, ignoreArmor: true);
+            subjects.Remove(victim);
+            raiders.Remove(victim);
+            return true;
         }
 
         // ------------------------------------------------------------------ war
@@ -992,10 +1016,13 @@ namespace BattleOfAges.AI
             return best;
         }
 
-        /// <summary>An enemy close to home: everyone at home goes for it.</summary>
+        /// <summary>An enemy close to home (or approaching a walled town's ring): everyone at home defends.</summary>
         private void Defend()
         {
-            HealthComponent enemy = NearestEnemyUnit(Home, GameBalance.KingdomDefendRadius);
+            float radius = Town != null && Town.HasWalls
+                ? Mathf.Max(GameBalance.KingdomDefendRadius, KingdomTown.WallRingRadius + 18f)
+                : GameBalance.KingdomDefendRadius;
+            HealthComponent enemy = NearestEnemyUnit(Home, radius);
             if (enemy == null) return;
             foreach (HostileMobAI m in subjects)
                 if (!raiders.Contains(m) && m.CurrentCombatTarget == null && m.CurrentStateType != AIStateType.Retreat) m.OrderAttack(enemy);
@@ -1138,7 +1165,7 @@ namespace BattleOfAges.AI
             var s = new SaveLoad.KingdomState
             {
                 Id = stateIds.Id, Name = KingdomName, Home = Home, Hall = Economy.HallLevel, HallHealth = Hall != null ? Hall.CurrentHealth : 0,
-                Wood = Economy.Wood, Ore = Economy.Ore, Births = Economy.BirthCarry, Age = Age, Interregnum = InterregnumLeft, Defeated = IsDefeated,
+                Wood = Economy.Wood, Ore = Economy.Ore, Food = Economy.Food, StarveClock = Economy.StarveClock, Births = Economy.BirthCarry, Age = Age, Interregnum = InterregnumLeft, Defeated = IsDefeated,
                 Free = Free, Team = Team, Empire = IsEmpire, Demon = IsDemon, GuestToken = GuestToken, LastRaidEnd = float.IsInfinity(LastRaidEnd) ? -1000f : LastRaidEnd
             };
             s.Hero.Id = stateIds.Hero;
@@ -1205,7 +1232,7 @@ namespace BattleOfAges.AI
             k.Team = s.Team >= UnitSpatialGrid.TeamKingdomFirst ? s.Team : NewSide();
             if (k.Team >= nextTeam) nextTeam = k.Team + 1;
             if (k.IsDemon && !s.Defeated) Diplomacy.SetWorldEnemy(k.Team, true);
-            k.Economy.Wood = s.Wood; k.Economy.Ore = s.Ore; k.Economy.BirthCarry = s.Births; k.Economy.HallLevel = s.Hall;
+            k.Economy.Wood = s.Wood; k.Economy.Ore = s.Ore; k.Economy.Food = s.Food >= 0f ? s.Food : GameBalance.FoodStart; k.Economy.StarveClock = s.StarveClock; k.Economy.BirthCarry = s.Births; k.Economy.HallLevel = s.Hall;
             k.Economy.Ruins = new List<int>(s.Capital.Ruins ?? new List<int>());
             k.Economy.RepairClock = s.Capital.RepairClock;
             k.Age = s.Age;

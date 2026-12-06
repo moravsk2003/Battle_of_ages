@@ -230,6 +230,34 @@ namespace BattleOfAges.PlayModeTests
             yield return Frames(30);
             Assert.AreEqual("", GpuSkinnedCharacter.AuditBatch(), "far again");
         }
+
+        /// <summary>
+        /// The batch's end comes down when the last bodies go (it stayed at the most there ever were: after a great battle
+        /// every frame went over thousands of empty places), and bodies after that take places as sound as before.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator TheBatchsEnd_ComesDownWhenTheLastBodiesGo()
+        {
+            cam.transform.position = new Vector3(0f, 1.5f, -45f);
+            cam.transform.LookAt(new Vector3(0f, 1f, 0f));
+            var units = new List<GameObject>();
+            for (int i = 0; i < 6; i++) units.Add(Unit(HumanoidModelBuilder.HumanType.Villager, new Vector3(i * 0.8f - 2f, 0f, 0f)));
+            yield return Frames(12);
+            foreach (GameObject u in units) Assert.IsTrue(u.GetComponentInChildren<GpuSkinnedCharacter>().DrawnOnGpu, $"{u.name}: in the batch");
+            int high = CrowdDraw.High;
+
+            foreach (GameObject u in units) { spawned.Remove(u); UnityEngine.Object.Destroy(u); }
+            yield return Frames(3);
+            Assert.IsTrue(CrowdDraw.High == 0 || CrowdDraw.KindOf(CrowdDraw.High - 1) >= 0, $"the end ({CrowdDraw.High}) sits on a body, not on empty places");
+            Assert.LessOrEqual(CrowdDraw.High, high);
+            Assert.AreEqual("", GpuSkinnedCharacter.AuditBatch(), "after they went");
+
+            units.Clear();
+            for (int i = 0; i < 6; i++) units.Add(Unit(HumanoidModelBuilder.HumanType.Bandit, new Vector3(i * 0.8f - 2f, 0f, 1f)));
+            yield return Frames(12);
+            foreach (GameObject u in units) Assert.IsTrue(u.GetComponentInChildren<GpuSkinnedCharacter>().DrawnOnGpu, $"{u.name}: in the batch again");
+            Assert.AreEqual("", GpuSkinnedCharacter.AuditBatch(), "every place its own");
+        }
     }
 
     /// <summary>

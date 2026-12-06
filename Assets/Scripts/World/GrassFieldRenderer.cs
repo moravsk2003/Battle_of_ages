@@ -92,16 +92,23 @@ namespace BattleOfAges.World
         {
             if (cachedMainCam == null || !cachedMainCam.isActiveAndEnabled || !cachedMainCam.CompareTag("MainCamera"))
                 cachedMainCam = Camera.main;
-            if (cachedMainCam != null) Submit(cachedMainCam.transform.position, cachedMainCam);
+            if (cachedMainCam != null) Submit(cachedMainCam.transform.position, cachedMainCam, budgeted: true);
         }
 
-        /// <summary>Queues grass for one camera (e.g. a manually rendered screenshot camera) around its position.</summary>
+        /// <summary>Queues grass for one camera (e.g. a manually rendered screenshot camera) around its position: every tile at once.</summary>
         public void SubmitFor(Camera cam)
         {
-            if (cam != null) Submit(cam.transform.position, cam);
+            if (cam != null) Submit(cam.transform.position, cam, budgeted: false);
         }
 
-        private void Submit(Vector3 c, Camera cam)
+        /// <summary>
+        /// Milliseconds a frame for making new tiles, the nearest first (the rest wait for the next frames): a jump of the
+        /// camera or a field ploughed made all ~90 tiles in one frame, some 60 000 terrain heights.
+        /// </summary>
+        public static float BuildBudgetMs = 1f;
+        private readonly System.Diagnostics.Stopwatch buildWatch = new System.Diagnostics.Stopwatch();
+
+        private void Submit(Vector3 c, Camera cam, bool budgeted)
         {
             if (material == null) return;
 
@@ -159,11 +166,16 @@ namespace BattleOfAges.World
             Vector2Int center = new Vector2Int(Mathf.FloorToInt(c.x / TileSize), Mathf.FloorToInt(c.z / TileSize));
             Reset(near); Reset(far); Reset(flowers);
 
-            int drawn = 0;
+            int drawn = 0, built = 0;
+            bool waiting = false;
             const float halfDiagonal = TileSize * 0.7072f;
-            for (int tz = -r; tz <= r; tz++)
+            buildWatch.Restart();
+            // Ring by ring out from the viewer's tile: the near tiles are made first when there is not time for all
+            for (int k = 0; k <= r; k++)
+            for (int tz = -k; tz <= k; tz++)
             {
-                for (int tx = -r; tx <= r; tx++)
+                int step = tz == -k || tz == k ? 1 : 2 * k;
+                for (int tx = -k; tx <= k; tx += step)
                 {
                     Vector2Int key = new Vector2Int(center.x + tx, center.y + tz);
                     Vector2 tileMid = new Vector2((key.x + 0.5f) * TileSize, (key.y + 0.5f) * TileSize);
@@ -172,8 +184,10 @@ namespace BattleOfAges.World
 
                     if (!tileCache.TryGetValue(key, out Tile tile))
                     {
+                        if (budgeted && built > 0 && buildWatch.Elapsed.TotalMilliseconds > BuildBudgetMs) { waiting = true; continue; }
                         tile = BuildTile(key);
                         tileCache[key] = tile;
+                        built++;
                     }
                     if (tile.Grass.Length == 0 || !GeometryUtility.TestPlanesAABB(frustum, tile.Bounds)) continue;
 
@@ -183,6 +197,7 @@ namespace BattleOfAges.World
                         for (int i = 0; i < tile.Flowers.Length; i++) { Add(flowers, in tile.Flowers[i]); drawn++; }
                 }
             }
+            if (waiting) lastCacheVersion = -1; // tiles still to make: gathered again next frame, even if the camera stands
             Render(near, ref rp); Render(far, ref rp); Render(flowers, ref rp);
             LastDrawn = drawn;
 
@@ -224,11 +239,20 @@ namespace BattleOfAges.World
                 Graphics.RenderMeshInstanced(rp, b.Mesh, 0, b.Pages[b.PageIndex], b.CountInLastPage);
         }
 
+        // The ground under a tile on a 1 m grid, from a metre before it to a metre past it: the slope of each clump is read
+        // off it (three full terrain heights a clump made a tile cost 675 of them); a clump that stays takes its own height
+        private const int HeightSide = (int)TileSize + 2;
+        private static readonly float[] tileHeights = new float[HeightSide * HeightSide];
+
         private static Tile BuildTile(Vector2Int key)
         {
             var grass = new List<Matrix4x4>(256);
             var flowerList = new List<Matrix4x4>(8);
             float minY = float.MaxValue, maxY = float.MinValue;
+            float ox = key.x * TileSize - 1f, oz = key.y * TileSize - 1f;
+            for (int j = 0; j < HeightSide; j++)
+                for (int i = 0; i < HeightSide; i++)
+                    tileHeights[j * HeightSide + i] = InfiniteWorldManager.GetSampledTerrainHeight(ox + i, oz + j);
             int cells = Mathf.RoundToInt(TileSize / Spacing);
             for (int gz = 0; gz < cells; gz++)
             {
@@ -240,9 +264,11 @@ namespace BattleOfAges.World
                     float x = cx + (r0 - 0.5f) * Spacing * 0.9f;
                     float z = cz + (r1 - 0.5f) * Spacing * 0.9f;
 
-                    float density = GrassDensity(x, z, out float y);
+                    GroundAt(x - ox, z - oz, out float near, out float slope);
+                    float density = Density(x, z, near, slope);
                     if (r2 > density) continue;
                     if (SolidProps.Covered(x, z)) continue; // under a rock or an ore lump: no blade through it
+                    float y = InfiniteWorldManager.GetSampledTerrainHeight(x, z); // where the blades stand: the ground itself
 
                     float scale = Mathf.Lerp(0.75f, 1.25f, r1) * Mathf.Lerp(0.7f, 1f, density);
                     var m = Matrix4x4.TRS(new Vector3(x, y - 0.03f, z), Quaternion.Euler(0f, r0 * 360f, 0f), new Vector3(scale, scale * Mathf.Lerp(0.8f, 1.3f, r2), scale));
@@ -261,19 +287,36 @@ namespace BattleOfAges.World
             return tile;
         }
 
+        /// <summary>The tile's ground grid (tileHeights) at a point measured from its corner: the height and the slope (1 - normal.y).</summary>
+        private static void GroundAt(float lx, float lz, out float height, out float slope)
+        {
+            int i = Mathf.Clamp(Mathf.FloorToInt(lx), 0, HeightSide - 2), j = Mathf.Clamp(Mathf.FloorToInt(lz), 0, HeightSide - 2);
+            float tx = Mathf.Clamp01(lx - i), tz = Mathf.Clamp01(lz - j);
+            int at = j * HeightSide + i;
+            float h00 = tileHeights[at], h10 = tileHeights[at + 1], h01 = tileHeights[at + HeightSide], h11 = tileHeights[at + HeightSide + 1];
+            height = Mathf.Lerp(Mathf.Lerp(h00, h10, tx), Mathf.Lerp(h01, h11, tx), tz);
+            float alongX = Mathf.Lerp(h10 - h00, h11 - h01, tz), alongZ = Mathf.Lerp(h01 - h00, h11 - h10, tx); // rise over a metre
+            slope = 1f - new Vector3(-alongX, 1f, -alongZ).normalized.y;
+        }
+
         /// <summary>0..1 chance of a clump here; mirrors the dirt/rock/snow/camp masks of Custom/StylizedTerrain.</summary>
         public static float GrassDensity(float x, float z, out float y)
         {
             y = InfiniteWorldManager.GetSampledTerrainHeight(x, z);
             if (y > ProceduralBiomeChunk.SnowLineHeight - 6f) return 0f;
-            if (Building.FieldNode.IsFieldAt(x, z)) return 0f; // ploughed
-            if (Building.ReceptionHallNode.IsHallAt(x, z)) return 0f; // a hall's floor
-
             float hx = InfiniteWorldManager.GetSampledTerrainHeight(x + 1f, z);
             float hz = InfiniteWorldManager.GetSampledTerrainHeight(x, z + 1f);
             Vector3 n = new Vector3(y - hx, 1f, y - hz).normalized;
-            float slope = 1f - n.y;
+            return Density(x, z, y, 1f - n.y);
+        }
+
+        /// <summary>GrassDensity by a height and slope already known.</summary>
+        private static float Density(float x, float z, float y, float slope)
+        {
+            if (y > ProceduralBiomeChunk.SnowLineHeight - 6f) return 0f;
             if (slope > 0.2f) return 0f;
+            if (Building.FieldNode.IsFieldAt(x, z)) return 0f; // ploughed
+            if (Building.ReceptionHallNode.IsHallAt(x, z)) return 0f; // a hall's floor
 
             float m2 = Fbm3(x * 0.05f + 31.7f, z * 0.05f + 7.3f);
             float m3 = Noise(x * 0.33f + 5.1f, z * 0.33f + 9.9f);

@@ -273,6 +273,52 @@ namespace BattleOfAges.PlayModeTests
             Assert.AreEqual(2, ZoneGrower.Wanted(ZoneType.Fields, GameBalance.ZoneCellsField + 1));
         }
 
+        [Test]
+        public void AField_StandsOnlyOnASquareOfItsZone_AllInside()
+        {
+            BuildingDefinition def = BuildingData.GetDefinition(BuildingType.Field);
+            Assert.AreEqual(2, ZoneGrower.SideInCells(ZoneType.Fields), "a field of 13 m takes a square of 2 x 2 cells");
+            Assert.AreEqual(2, ZoneGrower.SideInCells(ZoneType.Trade), "a market of 9 m too");
+            Assert.AreEqual(1, ZoneGrower.SideInCells(ZoneType.Mining), "a mine one cell");
+            Assert.AreEqual(1, ZoneGrower.SideInCells(ZoneType.Forest), "a sawmill one cell");
+
+            var a = new Vector2Int(7, 7);
+            ZoneMap.SetRaw(a, ZoneType.Fields);
+            Assert.IsFalse(ZoneGrower.TryFindSpot(ZoneType.Fields, def, out _), "one cell of 8 m: no field (it spilled 2.5 m over each side)");
+            Assert.IsFalse(ZoneGrower.HasRoomFor(ZoneType.Fields));
+            Grower().Tick();
+            Assert.AreEqual(0, ConstructionSite.All.Count, "no site on one cell");
+            ZonePainter.Begin(ZoneType.Fields);
+            try { StringAssert.Contains("2×2", ZoneToolbar.StatusText(), "the brush's line says what is missing"); }
+            finally { ZonePainter.Stop(); }
+
+            for (int i = 1; i < 4; i++) ZoneMap.SetRaw(a + new Vector2Int(i, 0), ZoneType.Fields);
+            Assert.IsFalse(ZoneGrower.TryFindSpot(ZoneType.Fields, def, out _), "a row of four is no square");
+
+            ZoneMap.SetRaw(a + new Vector2Int(1, 1), ZoneType.Fields);
+            ZoneMap.SetRaw(a + new Vector2Int(2, 1), ZoneType.Fields);
+            Assert.IsTrue(ZoneGrower.TryFindSpot(ZoneType.Fields, def, out Vector3 spot), "a 2 x 2 square holds one");
+            Assert.AreEqual(0f, Mathf.Repeat(spot.x, ZoneMap.CellSize), 0.001f, "in the middle of the square: on the cells' corner");
+            Assert.AreEqual(0f, Mathf.Repeat(spot.z, ZoneMap.CellSize), 0.001f);
+            ZoneGrower.FootprintCells(spot, def, out Vector2Int first, out Vector2Int last);
+            Assert.AreEqual(new Vector2Int(1, 1), last - first, "its ground takes four cells");
+            for (int x = first.x; x <= last.x; x++)
+                for (int y = first.y; y <= last.y; y++)
+                    Assert.IsTrue(ZoneMap.Cells.TryGetValue(new Vector2Int(x, y), out ZoneType t) && t == ZoneType.Fields, $"cell {x},{y} under the field is the zone's");
+            float half = def.Size.x * 0.5f;
+            Assert.AreEqual(ZoneType.Fields, ZoneMap.At(spot + new Vector3(-half + 0.3f, 0f, -half + 0.3f)), "its near corner inside");
+            Assert.AreEqual(ZoneType.Fields, ZoneMap.At(spot + new Vector3(half - 0.3f, 0f, half - 0.3f)), "its far corner inside");
+            Assert.IsTrue(ZoneGrower.StandsIn(spot, ZoneType.Fields), "counted as the zone's");
+
+            Grower().Tick();
+            Assert.AreEqual(1, ConstructionSite.All.Count, "the square gets its field");
+            Assert.AreEqual(spot.x, ConstructionSite.All[0].transform.position.x, 0.001f);
+            Assert.AreEqual(spot.z, ConstructionSite.All[0].transform.position.z, 0.001f);
+            ZoneGrower.Progress(ZoneType.Fields, null, out _, out _, out int have, out int sites);
+            Assert.AreEqual(1, have, "the field on the corner counts for the zone");
+            Assert.AreEqual(1, sites);
+        }
+
         [UnityTest, Timeout(120000)]
         public IEnumerator AMarkedZone_GetsItsBuildings_OnFreeGround_AndThePays()
         {

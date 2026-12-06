@@ -56,7 +56,7 @@ namespace BattleOfAges.RTS
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { frame = -1; usedThisFrame = 0; Searches = Found = Looks = 0; Expanded = 0; Milliseconds = LookMilliseconds = 0; }
+        private static void ResetStatics() { frame = -1; usedThisFrame = 0; Searches = Found = Looks = Gatherings = 0; Expanded = 0; Milliseconds = LookMilliseconds = 0; held = false; }
 
         /// <summary>A unit of this radius cannot stand here.</summary>
         public static bool Blocked(float x, float z, float radius)
@@ -65,9 +65,41 @@ namespace BattleOfAges.RTS
             return InArea(x, z, radius);
         }
 
-        /// <summary>Gathers what stands in this square (and a unit's reach round it).</summary>
+        // One unit's look (LocalRoute.Via: the goal's slack, the straight way, a search) asks several questions of the same
+        // ground: it is gathered once for them all while held, not afresh for each (four gatherings a search before)
+        private static bool held;
+        private static float heldMinX, heldMinZ, heldMaxX, heldMaxZ, heldRadius;
+        /// <summary>The widest square held for one look (a goal further off is looked at piece by piece, as before).</summary>
+        public const float HoldSpan = 72f;
+        /// <summary>For probes and tests: gatherings of the ground made.</summary>
+        public static int Gatherings;
+
+        /// <summary>
+        /// Gathers this square (a unit of up to this radius anywhere in it) once for the questions that follow, till Release.
+        /// False, holding nothing, when it is wider than HoldSpan.
+        /// </summary>
+        public static bool Hold(float minX, float minZ, float maxX, float maxZ, float radius)
+        {
+            held = false;
+            if (maxX - minX > HoldSpan || maxZ - minZ > HoldSpan) return false;
+            Area(minX, minZ, maxX, maxZ, radius);
+            held = true;
+            heldMinX = minX; heldMinZ = minZ; heldMaxX = maxX; heldMaxZ = maxZ; heldRadius = radius;
+            return true;
+        }
+
+        /// <summary>The look is over: the next question gathers its ground afresh (buildings and props may come and go).</summary>
+        public static void Release() => held = false;
+
+        /// <summary>Gathers what stands in this square (and a unit's reach round it), unless the square held covers it.</summary>
         private static void Area(float minX, float minZ, float maxX, float maxZ, float radius)
         {
+            if (held)
+            {
+                if (minX >= heldMinX && minZ >= heldMinZ && maxX <= heldMaxX && maxZ <= heldMaxZ && radius <= heldRadius) return;
+                held = false; // another square: the held one is gone
+            }
+            Gatherings++;
             for (int i = 0; i < areaW * areaH; i++) { bucketRects[i].Clear(); bucketCircles[i].Clear(); }
             rects.Clear();
             circles.Clear();
@@ -180,7 +212,11 @@ namespace BattleOfAges.RTS
         /// MaxReach, a point toward it). False with spent: this frame's searches are used up (ask again next frame); without:
         /// no way within the window.
         /// </summary>
-        public static bool TryFind(Vector3 start, Vector3 goal, float radius, List<Vector3> corners, out bool spent)
+        public static bool TryFind(Vector3 start, Vector3 goal, float radius, List<Vector3> corners, out bool spent) =>
+            TryFind(start, goal, radius, -1f, corners, out spent);
+
+        /// <summary>TryFind with the goal's slack already looked up (GoalSlack; below 0: looked up here).</summary>
+        public static bool TryFind(Vector3 start, Vector3 goal, float radius, float goalSlack, List<Vector3> corners, out bool spent)
         {
             spent = false;
             corners.Clear();
@@ -189,21 +225,21 @@ namespace BattleOfAges.RTS
             usedThisFrame++;
             Searches++;
             watch.Restart();
-            bool found = Search(start, goal, radius, corners);
+            bool found = Search(start, goal, radius, goalSlack, corners);
             watch.Stop();
             Milliseconds += watch.Elapsed.TotalMilliseconds;
             if (found) Found++;
             return found;
         }
 
-        private static bool Search(Vector3 start, Vector3 goal, float radius, List<Vector3> corners)
+        private static bool Search(Vector3 start, Vector3 goal, float radius, float knownSlack, List<Vector3> corners)
         {
             Vector3 toGoal = goal - start;
             toGoal.y = 0f;
             Vector3 end = goal;
             bool partial = toGoal.magnitude > MaxReach;
             if (partial) end = start + toGoal.normalized * MaxReach;
-            float slack = partial ? 2f : GoalSlack(goal, radius);
+            float slack = partial ? 2f : knownSlack >= 0f ? knownSlack : GoalSlack(goal, radius);
 
             float ox = Mathf.Floor(Mathf.Min(start.x, end.x) - Pad), oz = Mathf.Floor(Mathf.Min(start.z, end.z) - Pad);
             int w = Mathf.Min(MaxSide, Mathf.CeilToInt((Mathf.Max(start.x, end.x) + Pad - ox) / CellSize));
@@ -347,6 +383,11 @@ namespace BattleOfAges.RTS
         private int next;
         private Vector3 goal;
         private float slack, lookAt, checkAt, replanAt;
+        // Blocked and waiting for a search of this frame's few: what the look found holds a while, the next frames only
+        // ask for the search (they looked at the slack and the straight way afresh each frame, twice gathering the ground)
+        private bool waiting;
+        private Vector3 waitingFor;
+        private float waitUntil;
 
         /// <summary>Walking a way round something now (the crowd's job must leave the unit to its own code).</summary>
         public bool Active { get; private set; }
@@ -359,6 +400,7 @@ namespace BattleOfAges.RTS
             Active = false;
             corners.Clear();
             lookAt = 0f;
+            waiting = false;
         }
 
         /// <summary>Where the unit should head now on its way to target: target itself, or the next corner round what is in the way.</summary>
@@ -375,23 +417,56 @@ namespace BattleOfAges.RTS
                     if (now >= checkAt)
                     {
                         checkAt = now + CheckEvery;
-                        if (LocalPaths.Clear(pos, target, radius * 0.8f, target, slack)) { Active = false; lookAt = now + LookEvery; return target; }
-                        while (next < corners.Count - 1 && LocalPaths.Clear(pos, corners[next + 1], radius * 0.9f, target, slack)) next++;
+                        // The straight way and the corners ahead, on the ground gathered once
+                        Vector3 reach = Reach(pos, target);
+                        float minX = Mathf.Min(pos.x, reach.x), minZ = Mathf.Min(pos.z, reach.z), maxX = Mathf.Max(pos.x, reach.x), maxZ = Mathf.Max(pos.z, reach.z);
+                        for (int i = next; i < corners.Count; i++)
+                        {
+                            Vector3 c = Reach(pos, corners[i]);
+                            minX = Mathf.Min(minX, c.x); minZ = Mathf.Min(minZ, c.z); maxX = Mathf.Max(maxX, c.x); maxZ = Mathf.Max(maxZ, c.z);
+                        }
+                        LocalPaths.Hold(minX - 0.5f, minZ - 0.5f, maxX + 0.5f, maxZ + 0.5f, radius * 0.9f); // (a little room: Clear rounds its own end)
+                        try
+                        {
+                            if (LocalPaths.Clear(pos, target, radius * 0.8f, target, slack)) { Active = false; lookAt = now + LookEvery; return target; }
+                            while (next < corners.Count - 1 && LocalPaths.Clear(pos, corners[next + 1], radius * 0.9f, target, slack)) next++;
+                        }
+                        finally { LocalPaths.Release(); }
                     }
                     if (next >= corners.Count - 1 && Flat2(corners[corners.Count - 1] - pos) < CornerReached * CornerReached) { Active = false; lookAt = 0f; return target; }
                     return corners[next];
                 }
             }
             if (now < lookAt) return target;
-            lookAt = now + LookEvery;
-            slack = LocalPaths.GoalSlack(target, radius);
-            if (LocalPaths.Clear(pos, target, radius * 0.8f, target, slack)) { Unreachable = false; return target; }
-            if (!LocalPaths.TryFind(pos, target, radius, corners, out bool spent))
+            bool found, spent;
+            if (waiting && now < waitUntil && Flat2(target - waitingFor) < 1f)
+                found = LocalPaths.TryFind(pos, target, radius, slack, corners, out spent); // the look stands: only the search
+            else
             {
-                if (spent) lookAt = 0f; // next frame
-                else { Unreachable = true; lookAt = now + 2f; }
+                waiting = false;
+                lookAt = now + LookEvery;
+                // The goal's slack, the straight way and the search window all lie within GoalSlack's 12 m round the two
+                LocalPaths.Hold(Mathf.Min(pos.x, target.x) - 12f, Mathf.Min(pos.z, target.z) - 12f,
+                                Mathf.Max(pos.x, target.x) + 12f, Mathf.Max(pos.z, target.z) + 12f, radius);
+                try
+                {
+                    slack = LocalPaths.GoalSlack(target, radius);
+                    if (LocalPaths.Clear(pos, target, radius * 0.8f, target, slack)) { Unreachable = false; return target; }
+                    found = LocalPaths.TryFind(pos, target, radius, slack, corners, out spent);
+                }
+                finally { LocalPaths.Release(); }
+            }
+            if (!found)
+            {
+                if (spent)
+                {
+                    lookAt = 0f; // next frame
+                    if (!waiting) { waiting = true; waitingFor = target; waitUntil = now + LookEvery; }
+                }
+                else { waiting = false; Unreachable = true; lookAt = now + 2f; }
                 return target;
             }
+            waiting = false;
             Unreachable = false;
             Active = corners.Count > 1;
             next = 1;
@@ -402,5 +477,14 @@ namespace BattleOfAges.RTS
         }
 
         private static float Flat2(Vector3 v) => v.x * v.x + v.z * v.z;
+
+        /// <summary>The farthest LocalPaths.Clear looks from a toward b (MaxReach along it).</summary>
+        private static Vector3 Reach(Vector3 a, Vector3 b)
+        {
+            float dx = b.x - a.x, dz = b.z - a.z, length = Mathf.Sqrt(dx * dx + dz * dz);
+            if (length <= LocalPaths.MaxReach) return b;
+            float t = LocalPaths.MaxReach / length;
+            return new Vector3(a.x + dx * t, b.y, a.z + dz * t);
+        }
     }
 }

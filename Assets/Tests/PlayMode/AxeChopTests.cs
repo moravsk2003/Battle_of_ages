@@ -55,6 +55,7 @@ namespace BattleOfAges.PlayModeTests
             BoxCollider box = ground.AddComponent<BoxCollider>();
             box.center = new Vector3(Far.x, -0.5f, Far.z);
             box.size = new Vector3(200f, 1f, 200f);
+            ground.AddComponent<BattleOfAges.World.GroundSurface>();
             spawned.Add(ground);
             if (ResourceManager.Instance == null) spawned.Add(new GameObject("Resources", typeof(ResourceManager)));
             GameObject w = BuildingNode.CreateWorkerNpc(Far, "NPC_Chopper");

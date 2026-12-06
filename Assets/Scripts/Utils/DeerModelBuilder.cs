@@ -31,13 +31,32 @@ namespace BattleOfAges.Utils
         private static int spawned;
         private static Material[] stagMaterials;
 
-        /// <summary>Stag (antlers, full size) or hind (antler submesh not rendered, a little smaller). visualModel = the deer's VisualModel.</summary>
+        /// <summary>Stag (antlers, full size) or hind (antlers not rendered, a little smaller). visualModel = the deer's VisualModel.</summary>
         public static void SetStag(Transform visualModel, bool stag)
         {
-            if (stagMaterials == null) return;
-            Material[] mats = stag ? stagMaterials : new[] { stagMaterials[0], stagMaterials[1], stagMaterials[2] };
-            foreach (SkinnedMeshRenderer skin in visualModel.GetComponentsInChildren<SkinnedMeshRenderer>()) skin.sharedMaterials = mats;
+            bool imported = false;
+            foreach (SkinnedMeshRenderer skin in visualModel.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                if (skin.name.StartsWith(Imported + "_Antlers", System.StringComparison.Ordinal)) { skin.enabled = stag; imported = true; }
+            if (!imported)
+            {
+                if (stagMaterials == null) return;
+                Material[] mats = stag ? stagMaterials : new[] { stagMaterials[0], stagMaterials[1], stagMaterials[2] };
+                foreach (SkinnedMeshRenderer skin in visualModel.GetComponentsInChildren<SkinnedMeshRenderer>()) skin.sharedMaterials = mats;
+            }
             visualModel.localScale = Vector3.one * (stag ? 1f : 0.92f);
+        }
+
+        /// <summary>
+        /// The Blender deer (Art/Blender/Creatures/Deer.py → Resources/Models/Creatures/Deer): the same joints, skinned
+        /// with baked textures. ANIMALS_CODE=1 keeps the sculpted one from this file (A/B comparisons).
+        /// </summary>
+        public const string Imported = "Deer";
+
+        private static ImportedModel ImportedDeer()
+        {
+            if (System.Environment.GetEnvironmentVariable("ANIMALS_CODE") == "1") return null;
+            ImportedModel model = ImportedModel.Load("Creatures", Imported);
+            return model != null && model.Skinned ? model : null;
         }
 
         public static void Build(Transform root)
@@ -143,9 +162,12 @@ namespace BattleOfAges.Utils
             sdf.BodyBristles(500, 0.03f, 0.065f, 0.006f, new Vector3(0f, -1f, -0.3f), 0.5f, (p, n) => ManeMask(p, n));
 
             // Full mesh up close (~10 m at a 60 deg view), a coarse one beyond, culled when a speck (as the characters)
-            SkinnedMeshRenderer[] skins = sdf.ApplyWithLod("Deer", 0.017f, 0.028f, 0.18f, 0.006f);
+            ImportedModel imported = ImportedDeer();
+            SkinnedMeshRenderer[] skins = imported != null
+                ? imported.SpawnSkinned(root, 0.18f, 0.006f) // the joints above are the bones; the shapes are not sculpted
+                : sdf.ApplyWithLod("Deer", 0.017f, 0.028f, 0.18f, 0.006f);
 
-            if (skins[0].sharedMaterials.Length > 3) stagMaterials = skins[0].sharedMaterials;
+            if (imported == null && skins[0].sharedMaterials.Length > 3) stagMaterials = skins[0].sharedMaterials;
             SetStag(root, spawned++ % 3 == 0); // two hinds to a stag
 
             // Individual coat shade so a herd is not a row of clones.
@@ -153,7 +175,10 @@ namespace BattleOfAges.Utils
             float shade = Random.Range(0.88f, 1.1f), warm = Random.Range(-0.04f, 0.04f);
             block.SetColor("_BaseColor", new Color(shade * (1f + warm), shade, shade * (1f - warm)));
             foreach (SkinnedMeshRenderer skin in skins)
-                for (int i = 0; i < 2; i++) skin.SetPropertyBlock(block, i); // coat and hair, not eyes / hooves / antlers
+            {
+                if (imported != null) { if (!skin.name.StartsWith(Imported + "_Antlers", System.StringComparison.Ordinal)) skin.SetPropertyBlock(block); }
+                else for (int i = 0; i < 2; i++) skin.SetPropertyBlock(block, i); // coat and hair, not eyes / hooves / antlers
+            }
         }
 
         /// <summary>Cannon, fetlock, pastern, two pointed hoof toes with a cleft and dewclaws below the carpus / hock (knee bone space).</summary>

@@ -148,19 +148,27 @@ namespace BattleOfAges.AI
         }
 
         /// <summary>
-        /// Every world has its Central Empire (§9.1.1), unless the player's hero is its bearer: on the site furthest from the
-        /// player's start, the middle of the map, so that the strongest of all is not at the door at the start of the game.
+        /// Every world has its Central Empire (§9.1.1), unless the player's hero is its bearer: placed in the central inner
+        /// ring (closest site outside the immediate RealKingdomsNearHome neighbours and the starting buffer, scaled down on
+        /// small worlds) instead of the outer edge, now that diplomacy (§22) keeps it neutral at the start.
         /// </summary>
-        private static int EmpireSite(List<Vector3> sites)
+        public static int EmpireSite(List<Vector3> sites)
         {
-            int best = -1;
-            float bestSqr = -1f;
+            if (sites == null || sites.Count == 0) return -1;
+            var order = new List<(float sqr, int index)>(sites.Count);
             for (int i = 0; i < sites.Count; i++)
-            {
-                float d = sites[i].x * sites[i].x + sites[i].z * sites[i].z;
-                if (d > bestSqr) { bestSqr = d; best = i; }
-            }
-            return best;
+                order.Add((sites[i].x * sites[i].x + sites[i].z * sites[i].z, i));
+            order.Sort((a, b) => a.sqr.CompareTo(b.sqr));
+
+            float minRadius = WorldSettings.Bounded
+                ? Mathf.Min(GameBalance.MaterializeRadius, WorldSettings.PlayableHalf * 0.5f)
+                : GameBalance.MaterializeRadius;
+            float minSqr = minRadius * minRadius;
+            int skip = sites.Count > GameBalance.RealKingdomsNearHome ? GameBalance.RealKingdomsNearHome : 0;
+
+            for (int i = skip; i < order.Count; i++)
+                if (order[i].sqr >= minSqr) return order[i].index;
+            return order[skip].index;
         }
 
         /// <summary>A hero's start (§7.1): the hero, a mixed starting squad (squadFactor times as strong) and KingdomStartWood wood on level ground, no hall.</summary>
@@ -169,7 +177,7 @@ namespace BattleOfAges.AI
             BuildSite.FindLevel(site, 7f, GameBalance.KingdomSiteSearchRadius, GameBalance.KingdomSiteMaxRise, out site);
             var s = new KingdomState
             {
-                Name = name, Home = site, Hall = 0, Wood = GameBalance.KingdomStartWood, Free = free, Team = team, HasKing = true,
+                Name = name, Home = site, Hall = 0, Wood = GameBalance.KingdomStartWood, Food = GameBalance.FoodStart, Free = free, Team = team, HasKing = true,
                 KingClass = forcedClass != HeroClass.None ? (int)forcedClass : rng.Next((int)HeroClass.Tank, (int)HeroClass.Dd + 1),
                 King = new UnitState { Rank = (int)UnitRank.General, Position = Around(site, rng) }
             };
@@ -428,8 +436,24 @@ namespace BattleOfAges.AI
                 return;
             }
             if (s.Capital.Ruins == null) s.Capital.Ruins = new List<int>();
-            var economy = new KingdomEconomy { Wood = s.Wood, Ore = s.Ore, HallLevel = s.Hall, BirthCarry = s.Births, Free = s.Empire, Ruins = s.Capital.Ruins, RepairClock = s.Capital.RepairClock };
-            int born = economy.Tick(hours, s.Empire ? 0 : s.Subjects.Count, s.Subjects.Count);
+            var economy = new KingdomEconomy
+            {
+                Wood = s.Wood, Ore = s.Ore,
+                Food = s.Food >= 0f ? s.Food : GameBalance.FoodStart,
+                StarveClock = s.StarveClock,
+                HallLevel = s.Hall, BirthCarry = s.Births, Free = s.Empire,
+                Ruins = s.Capital.Ruins, RepairClock = s.Capital.RepairClock
+            };
+            int away = 0;
+            foreach (ArmyState a in s.Armies) away += a.Units.Count;
+            int born = economy.Tick(hours, s.Empire ? 0 : s.Subjects.Count, s.Subjects.Count + away, out int starved);
+            for (int k = 0; k < starved && s.Subjects.Count > 0; k++)
+            {
+                int victim = 0;
+                for (int i = 1; i < s.Subjects.Count; i++)
+                    if (s.Subjects[i].Rank < s.Subjects[victim].Rank) victim = i;
+                s.Subjects.RemoveAt(victim);
+            }
             var rng = new System.Random(s.Name.GetHashCode() ^ Mathf.FloorToInt(s.Age * 7f)); // (the same hour's draws: births, work, training)
             for (int i = 0; i < born; i++) s.Subjects.Add(new UnitState { Rank = (int)UnitRank.Person, Position = Around(s.Home, rng) });
             // Work and training, as a real one's (NpcKingdom.PromoteWorkers): at most one rank per unit per tick
@@ -439,7 +463,7 @@ namespace BattleOfAges.AI
                 if (u.Rank >= 0 && u.Rank < chances.Length && rng.NextDouble() < chances[u.Rank]) u.Rank++;
             if (!s.Free && (economy.HallLevel == 0 || s.Subjects.Count >= economy.Cap - GameBalance.KingdomHallRoom) && economy.TryUpgrade())
                 s.HallHealth = GameBalance.TownHallHealth[economy.HallLevel];
-            s.Wood = economy.Wood; s.Ore = economy.Ore; s.Hall = economy.HallLevel; s.Births = economy.BirthCarry;
+            s.Wood = economy.Wood; s.Ore = economy.Ore; s.Food = economy.Food; s.StarveClock = economy.StarveClock; s.Hall = economy.HallLevel; s.Births = economy.BirthCarry;
             s.Capital.RepairClock = economy.RepairClock;
         }
 

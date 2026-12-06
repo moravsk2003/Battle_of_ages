@@ -3,40 +3,26 @@ using UnityEngine.UI;
 using BattleOfAges.InputSystem;
 using BattleOfAges.Managers;
 using BattleOfAges.SaveLoad;
-using TMPro;
 
 namespace BattleOfAges.UI
 {
     /// <summary>
-    /// Manages Pause Menu UI state, settings adjustment sliders, controls keybinding configuration, and cursor lock states.
-    /// Safely restores gameplay states upon resuming.
+    /// In-game Pause Menu and Settings host, built in code with UiTheme (created by UiBoot for gameplay scenes).
+    /// Manages Esc handling, Time.timeScale, cursor state and the shared 5-tab SettingsWindowUI.
     /// </summary>
     [DisallowMultipleComponent]
     public class PauseMenuController : MonoBehaviour
     {
         public static PauseMenuController Instance { get; private set; }
 
-        [Header("UI Panels")]
-        [SerializeField] private GameObject pauseMenuPanel;
-        [SerializeField] private GameObject settingsPanel;
+        private GameModeManager gameModeManager;
+        private GameObject pauseMenuPanel;
+        private GameObject settingsPanel;
+        private SettingsWindowUI settingsWindow;
 
-        [Header("UI Controls")]
-        [SerializeField] private Slider fpsSensSlider;
-        [SerializeField] private Slider mapSensSlider;
-        [SerializeField] private Slider volumeSlider;
-        [SerializeField] private Button resumeButton;
-        [SerializeField] private Button settingsButton;
-        [SerializeField] private Button closeSettingsButton;
-        [SerializeField] private Button quitButton;
-
-        [Header("References")]
-        [SerializeField] private GameModeManager gameModeManager;
-
-        private bool isPaused = false;
+        private bool isPaused;
         private CursorLockMode previousCursorLockMode;
         private bool previousCursorVisible;
-
-        private SettingsWindowUI settingsWindow;
 
         private void Awake()
         {
@@ -46,84 +32,57 @@ namespace BattleOfAges.UI
                 return;
             }
             Instance = this;
+            Build();
         }
 
         private void Start()
         {
-            InitializeReferences();
-            SetupButtonListeners();
-            BuildSaveButtons();
-            // The menu comes from the scene (SetupPauseMenuTool): the theme's face, frames and buttons are made at run time, so
-            // it takes them here, once (it used to wait for UiRestyler's pass over every canvas)
-            UiTheme.RestyleTree(transform);
-            if (GetComponent<UiThemed>() == null) gameObject.AddComponent<UiThemed>();
-
-            if (pauseMenuPanel != null) pauseMenuPanel.SetActive(false);
-            if (settingsPanel != null) settingsPanel.SetActive(false);
-            Transform pauseWindow = pauseMenuPanel != null ? pauseMenuPanel.transform.Find("PauseWindow") : null;
-            if (pauseWindow != null) PopIn.On(pauseWindow);
-
-            if (pauseMenuPanel != null)
-                foreach (TMP_Text t in pauseMenuPanel.GetComponentsInChildren<TMP_Text>(true))
-                    LocText.Attach(t);
+            if (gameModeManager == null) gameModeManager = GameContext.Modes;
         }
 
-        /// <summary>
-        /// Save / Load / Main menu in the pause column: copies of the Settings button stacked under it, the Quit button
-        /// moved to the bottom (Resume, Settings, Save, Load, Main menu, Quit).
-        /// </summary>
-        private void BuildSaveButtons()
+        private void OnDestroy()
         {
-            if (resumeButton == null || settingsButton == null) return;
-            var resume = (RectTransform)resumeButton.transform;
-            var settings = (RectTransform)settingsButton.transform;
-            Vector2 step = settings.anchoredPosition - resume.anchoredPosition;
-            if (step.sqrMagnitude < 1f) step = new Vector2(0f, -(settings.rect.height + 12f));
-            Vector2 at = settings.anchoredPosition;
-            AddPauseButton("SaveButton", "Зберегти", at += step, () => SaveSlotsUI.Open(true));
-            AddPauseButton("LoadButton", "Завантажити", at += step, () => SaveSlotsUI.Open(false));
-            AddPauseButton("MainMenuButton", "Головне меню", at += step, SaveSystem.ToMainMenu);
-            if (quitButton != null) ((RectTransform)quitButton.transform).anchoredPosition = at + step;
-
-            // A window behind the column, from the title down to the last button
-            Transform title = resume.parent.Find("Title");
-            float top = (title != null ? ((RectTransform)title).anchoredPosition.y : resume.anchoredPosition.y) + 50f;
-            float bottom = (at + step).y - 45f;
-            RectTransform window = UiTheme.Rect(resume.parent, "PauseWindow", new Vector2(0.5f, 0.5f), new Vector2(0f, (top + bottom) * 0.5f), new Vector2(resume.rect.width + 140f, top - bottom));
-            UiTheme.PanelImage(window).raycastTarget = false;
-            window.SetAsFirstSibling();
+            if (Instance == this) Instance = null;
         }
 
-        private void AddPauseButton(string name, string text, Vector2 position, UnityEngine.Events.UnityAction onClick)
+        private void Build()
         {
-            GameObject copy = Instantiate(settingsButton.gameObject, settingsButton.transform.parent);
-            copy.name = name;
-            ((RectTransform)copy.transform).anchoredPosition = position;
-            Button b = copy.GetComponent<Button>();
-            b.onClick = new Button.ButtonClickedEvent();
-            b.onClick.AddListener(onClick);
-            TMP_Text label = copy.GetComponentInChildren<TMP_Text>(true);
-            if (label != null)
-            {
-                label.text = text;
-                LocText.SetSource(label, text);
-            }
-        }
+            Canvas canvas = UiTheme.CreateCanvas("PauseCanvas", 100);
+            canvas.transform.SetParent(transform, false);
 
-        private void InitializeReferences()
-        {
-            if (gameModeManager == null)
-            {
-                gameModeManager = Managers.GameContext.Modes;
-            }
-        }
+            // Pause screen overlay + window
+            RectTransform pauseOverlay = UiTheme.Child(canvas.transform, "PauseMenuPanel", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            pauseOverlay.gameObject.AddComponent<Image>().color = new Color(0.04f, 0.035f, 0.03f, 0.68f);
+            pauseMenuPanel = pauseOverlay.gameObject;
 
-        private void SetupButtonListeners()
-        {
-            if (resumeButton != null) resumeButton.onClick.AddListener(ResumeGame);
-            if (settingsButton != null) settingsButton.onClick.AddListener(OpenSettings);
-            if (closeSettingsButton != null) closeSettingsButton.onClick.AddListener(CloseSettings);
-            if (quitButton != null) quitButton.onClick.AddListener(QuitGame);
+            RectTransform window = UiTheme.Rect(pauseOverlay, "PauseWindow", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(440f, 590f));
+            UiTheme.PanelImage(window);
+            PopIn.On(window);
+
+            RectTransform titleRect = UiTheme.Rect(window, "Title", new Vector2(0.5f, 1f), new Vector2(0f, -18f), new Vector2(380f, 48f));
+            UiTheme.Label(titleRect, "Text", "ПАУЗА", 36, TextAnchor.MiddleCenter, UiTheme.Gold, FontStyle.Bold);
+            UiTheme.Divider(window, -72f, 340f);
+
+            RectTransform tipRect = UiTheme.Rect(window, "Tip", new Vector2(0.5f, 1f), new Vector2(0f, -90f), new Vector2(380f, 26f));
+            UiTheme.Label(tipRect, "Text", "Натисніть Esc, щоб повернутися", 15, TextAnchor.MiddleCenter, UiTheme.InkDim);
+
+            Vector2 buttonSize = new Vector2(300f, 54f);
+            float y = -138f;
+            const float step = 68f;
+            UiTheme.TextButton(window, "ResumeButton", "Відновити гру", new Vector2(0.5f, 1f), new Vector2(0f, y), buttonSize, ResumeGame, 20);
+            UiTheme.TextButton(window, "SettingsButton", "Налаштування", new Vector2(0.5f, 1f), new Vector2(0f, y -= step), buttonSize, OpenSettings, 20);
+            UiTheme.TextButton(window, "SaveButton", "Зберегти", new Vector2(0.5f, 1f), new Vector2(0f, y -= step), buttonSize, () => SaveSlotsUI.Open(true), 20);
+            UiTheme.TextButton(window, "LoadButton", "Завантажити", new Vector2(0.5f, 1f), new Vector2(0f, y -= step), buttonSize, () => SaveSlotsUI.Open(false), 20);
+            UiTheme.TextButton(window, "MainMenuButton", "Головне меню", new Vector2(0.5f, 1f), new Vector2(0f, y -= step), buttonSize, SaveSystem.ToMainMenu, 20);
+            UiTheme.TextButton(window, "QuitButton", "Вийти з гри", new Vector2(0.5f, 1f), new Vector2(0f, y - step), buttonSize, QuitGame, 20);
+
+            // Settings overlay (SettingsWindowUI is built lazily on first OpenSettings)
+            RectTransform settingsOverlay = UiTheme.Child(canvas.transform, "SettingsPanel", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            settingsOverlay.gameObject.AddComponent<Image>().color = new Color(0.04f, 0.035f, 0.03f, 0.72f);
+            settingsPanel = settingsOverlay.gameObject;
+
+            pauseMenuPanel.SetActive(false);
+            settingsPanel.SetActive(false);
         }
 
         private void Update()
@@ -151,16 +110,16 @@ namespace BattleOfAges.UI
                 // person view; only there it pauses
                 var placement = Building.BuildingPlacementSystem.Instance;
                 if (placement != null && (placement.IsPlacing || placement.CancelledFrame == Time.frameCount)) return;
+                if (gameModeManager == null) gameModeManager = GameContext.Modes;
                 if (!isPaused && gameModeManager != null && gameModeManager.CurrentMode == GameMode.RtsMap)
                 {
                     // First Esc lets go of those chosen, the next leaves the map
-                    RTS.RtsUnitCommander commander = Managers.GameContext.Commander;
+                    RTS.RtsUnitCommander commander = GameContext.Commander;
                     if (commander != null && commander.SelectedUnits.Count > 0) { commander.DeselectAll(); return; }
                     if (commander != null && commander.SelectedBuilding != null) { commander.SelectBuilding(null); return; }
                     gameModeManager.SetGameMode(GameMode.FirstPerson);
                     return;
                 }
-
 
                 TogglePause();
             }
@@ -168,14 +127,8 @@ namespace BattleOfAges.UI
 
         public void TogglePause()
         {
-            if (isPaused)
-            {
-                ResumeGame();
-            }
-            else
-            {
-                PauseGame();
-            }
+            if (isPaused) ResumeGame();
+            else PauseGame();
         }
 
         public void PauseGame()
@@ -202,6 +155,7 @@ namespace BattleOfAges.UI
             if (pauseMenuPanel != null) pauseMenuPanel.SetActive(false);
             if (settingsPanel != null) settingsPanel.SetActive(false);
 
+            if (gameModeManager == null) gameModeManager = GameContext.Modes;
             if (gameModeManager != null)
             {
                 gameModeManager.SetGameMode(gameModeManager.CurrentMode);
@@ -232,8 +186,6 @@ namespace BattleOfAges.UI
         private void BuildSettingsUI()
         {
             if (settingsPanel == null || settingsWindow != null) return;
-            foreach (Transform child in settingsPanel.transform)
-                child.gameObject.SetActive(false);
             settingsWindow = SettingsWindowUI.Build(settingsPanel.transform, "SettingsWindow", Vector2.zero, CloseSettings);
         }
 
@@ -241,30 +193,6 @@ namespace BattleOfAges.UI
         public void ShowSettingsTab(int index)
         {
             settingsWindow?.ShowTab(index);
-        }
-
-        public void OnFpsSensChanged(float val)
-        {
-            if (SettingsManager.Instance != null)
-            {
-                SettingsManager.Instance.SetFpsSensitivity(val);
-            }
-        }
-
-        public void OnMapSensChanged(float val)
-        {
-            if (SettingsManager.Instance != null)
-            {
-                SettingsManager.Instance.SetMapSensitivity(val);
-            }
-        }
-
-        public void OnVolumeChanged(float val)
-        {
-            if (SettingsManager.Instance != null)
-            {
-                SettingsManager.Instance.SetMasterVolume(val);
-            }
         }
 
         public void QuitGame()

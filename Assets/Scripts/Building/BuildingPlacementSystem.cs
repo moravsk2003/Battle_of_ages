@@ -371,25 +371,7 @@ namespace BattleOfAges.Building
         }
 
         /// <summary>The ground itself (terrain, a biome chunk, the steppe), not something standing on it.</summary>
-        public static bool IsTerrainCollider(Collider col)
-        {
-            if (col == null) return false;
-            if (col is TerrainCollider) return true;
-            if (col.GetComponent<ProceduralBiomeChunk>() != null || 
-                col.GetComponentInParent<ProceduralBiomeChunk>() != null)
-            {
-                return true;
-            }
-
-            string colName = col.gameObject.name;
-            if (colName.Contains("Terrain") || colName.Contains("Ground") || 
-                colName.Contains("Chunk") || colName.Contains("Steppe"))
-            {
-                return true;
-            }
-
-            return false;
-        }
+        public static bool IsTerrainCollider(Collider col) => World.GroundSurface.Is(col);
 
         private void TryConfirmPlacement()
         {

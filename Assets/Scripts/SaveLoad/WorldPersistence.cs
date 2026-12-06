@@ -17,15 +17,18 @@ namespace BattleOfAges.SaveLoad
         private static readonly Dictionary<string, TreeSave> Trees = new Dictionary<string, TreeSave>();
         private static readonly Dictionary<string, CampSave> Camps = new Dictionary<string, CampSave>();
         private static readonly HashSet<string> KilledAnimals = new HashSet<string>();
+        private static readonly HashSet<string> PickedPebbles = new HashSet<string>();
 
         // ---- In a game with others (Net.NetSession): what changes here is told, what is told is applied
-        /// <summary>A camp's state or a killed animal to tell the others; null when alone.</summary>
+        /// <summary>A camp's state, a killed animal or a picked pebble to tell the others; null when alone.</summary>
         public static System.Action<CampSave> CampChanged;
         public static System.Action<string> AnimalKilled;
+        public static System.Action<string> PebblePicked;
         /// <summary>Trees are told only while someone listens; those changed since the last look.</summary>
         public static bool ListeningToTrees;
         private static readonly HashSet<ResourceNodeTree> dirtyTrees = new HashSet<ResourceNodeTree>();
         private static readonly Dictionary<string, ResourceNodeTree> liveTrees = new Dictionary<string, ResourceNodeTree>();
+        private static readonly Dictionary<string, OrePebbleNode> livePebbles = new Dictionary<string, OrePebbleNode>();
         private static bool applying;
 
         /// <summary>A tree has changed by someone's hand here.</summary>
@@ -73,6 +76,32 @@ namespace BattleOfAges.SaveLoad
 
         public static void ApplyKilledAnimal(string key) { if (!string.IsNullOrEmpty(key)) KilledAnimals.Add(key); }
 
+        /// <summary>What another player picked up: remembered, and hidden if that pebble is loaded here now.</summary>
+        public static void ApplyPickedPebble(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            applying = true;
+            PickedPebbles.Add(key);
+            if (livePebbles.TryGetValue(key, out OrePebbleNode p) && p != null && p.PersistentKey == key) p.ApplyPickedUp();
+            applying = false;
+        }
+
+        public static bool IsPebblePicked(string key) => !string.IsNullOrEmpty(key) && PickedPebbles.Contains(key);
+
+        /// <summary>Clears any loaded trees standing in a newly marked non-forest zone cell without waiting for chunk reload.</summary>
+        public static int ClearLiveTreesInCell(Vector2Int cell)
+        {
+            int cleared = 0;
+            foreach (ResourceNodeTree t in liveTrees.Values)
+            {
+                if (t == null || !t.gameObject.activeSelf) continue;
+                if (World.ZoneMap.CellOf(t.transform.position) != cell) continue;
+                t.gameObject.SetActive(false);
+                cleared++;
+            }
+            return cleared;
+        }
+
         /// <summary>True while one scene is replaced by another: the old world must not overwrite the loaded state.</summary>
         public static bool Suspended { get; set; }
 
@@ -81,8 +110,10 @@ namespace BattleOfAges.SaveLoad
             Trees.Clear();
             Camps.Clear();
             KilledAnimals.Clear();
+            PickedPebbles.Clear();
             dirtyTrees.Clear();
             liveTrees.Clear();
+            livePebbles.Clear();
         }
 
         public static void Load(WorldSave w)
@@ -92,6 +123,7 @@ namespace BattleOfAges.SaveLoad
             foreach (TreeSave t in w.Trees) if (!string.IsNullOrEmpty(t.Key)) Trees[t.Key] = t;
             foreach (CampSave c in w.Camps) if (!string.IsNullOrEmpty(c.Camp)) Camps[c.Camp] = c;
             foreach (string a in w.KilledAnimals) KilledAnimals.Add(a);
+            if (w.PickedPebbles != null) foreach (string p in w.PickedPebbles) if (!string.IsNullOrEmpty(p)) PickedPebbles.Add(p);
         }
 
         /// <summary>Everything, including what is loaded right now.</summary>
@@ -104,6 +136,7 @@ namespace BattleOfAges.SaveLoad
             w.Trees.AddRange(Trees.Values);
             w.Camps.AddRange(Camps.Values);
             w.KilledAnimals.AddRange(KilledAnimals);
+            w.PickedPebbles.AddRange(PickedPebbles);
             return w;
         }
 
@@ -126,11 +159,39 @@ namespace BattleOfAges.SaveLoad
             Trees[tree.PersistentKey] = new TreeSave { Key = tree.PersistentKey, State = (int)tree.CurrentState, Wood = tree.WoodRemaining };
         }
 
-        /// <summary>Scene-placed trees (the base area) are keyed by their place in the hierarchy.</summary>
+        /// <summary>Scene-placed trees and pebbles (the base area) are keyed by their place in the hierarchy.</summary>
         public static void RegisterSceneTrees()
         {
             foreach (ResourceNodeTree t in Object.FindObjectsByType<ResourceNodeTree>(FindObjectsSortMode.None))
                 if (string.IsNullOrEmpty(t.PersistentKey)) RegisterTree(t, "scene:" + PathOf(t.transform));
+            RegisterScenePebbles();
+        }
+
+        // ------------------------------------------------------------------ pebbles
+
+        public static void RegisterPebble(OrePebbleNode pebble, string key)
+        {
+            if (pebble == null) return;
+            pebble.PersistentKey = key;
+            if (!string.IsNullOrEmpty(key)) livePebbles[key] = pebble;
+            if (!string.IsNullOrEmpty(key) && PickedPebbles.Contains(key)) pebble.ApplyPickedUp();
+            else if (pebble.IsPickedUp) pebble.ResetPebbleState();
+        }
+
+        public static void NotePebblePicked(OrePebbleNode pebble)
+        {
+            if (Suspended || applying || pebble == null || string.IsNullOrEmpty(pebble.PersistentKey)) return;
+            if (Net.NetSession.Active)
+            {
+                PickedPebbles.Add(pebble.PersistentKey);
+                PebblePicked?.Invoke(pebble.PersistentKey);
+            }
+        }
+
+        public static void RegisterScenePebbles()
+        {
+            foreach (OrePebbleNode p in Object.FindObjectsByType<OrePebbleNode>(FindObjectsSortMode.None))
+                if (string.IsNullOrEmpty(p.PersistentKey)) RegisterPebble(p, "scene:" + PathOf(p.transform));
         }
 
         private static string PathOf(Transform t)

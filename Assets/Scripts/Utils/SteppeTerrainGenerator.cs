@@ -16,6 +16,7 @@ namespace BattleOfAges.Utils
             MeshFilter mf = terrainObj.AddComponent<MeshFilter>();
             MeshRenderer mr = terrainObj.AddComponent<MeshRenderer>();
             MeshCollider mc = terrainObj.AddComponent<MeshCollider>();
+            terrainObj.AddComponent<GroundSurface>().IsBaseGround = true;
 
             Mesh mesh = new Mesh();
             mesh.name = "SteppeMesh";

@@ -91,6 +91,8 @@ namespace BattleOfAges.SaveLoad
         public Vector3 Position;
         public int Hall, HallHealth;
         public float Wood, Ore, Births;
+        /// <summary>Food in stock (-1: a save from before kingdom food, starts with GameBalance.FoodStart) and hunger clock.</summary>
+        public float Food = -1f, StarveClock;
         public ArmyState Garrison = new ArmyState();
         /// <summary>Its town's buildings in ruins (AI.KingdomTown.RuinCode) and the hours towards the next rising again.</summary>
         public List<int> Ruins = new List<int>();
@@ -146,6 +148,8 @@ namespace BattleOfAges.SaveLoad
         public int HallHealth { get => Capital.HallHealth; set => Capital.HallHealth = value; }
         public float Wood { get => Capital.Wood; set => Capital.Wood = value; }
         public float Ore { get => Capital.Ore; set => Capital.Ore = value; }
+        public float Food { get => Capital.Food; set => Capital.Food = value; }
+        public float StarveClock { get => Capital.StarveClock; set => Capital.StarveClock = value; }
         public float Births { get => Capital.Births; set => Capital.Births = value; }
         public List<UnitState> Subjects { get => Capital.Garrison.Units; set => Capital.Garrison.Units = value; }
         public bool HasKing { get => Hero.Alive; set => Hero.Alive = value; }

@@ -79,12 +79,29 @@ namespace BattleOfAges.Utils
             public readonly List<Vector3> V = new List<Vector3>(), N = new List<Vector3>(), S = new List<Vector3>();
             public readonly List<Color> C = new List<Color>();
             public readonly List<Vector2> U = new List<Vector2>(); // texture coordinates (textured models), else empty
+            public readonly List<BoneWeight> W = new List<BoneWeight>(); // skin weights (indices into the model's Bones), one per vertex
+            public bool Skinned; // any skinned mesh went in: the mesh keeps its weights
             public readonly List<int> T = new List<int>();
             public int Triangles => T.Count / 3;
 
-            public void Add(Mesh mesh, Material[] mats, Matrix4x4 toFrame, ICollection<string> unknown, IDictionary<string, string> seen, List<string> report, string where)
+            public void Add(Mesh mesh, Material[] mats, Matrix4x4 toFrame, ICollection<string> unknown, IDictionary<string, string> seen, List<string> report, string where,
+                            string[] boneNames = null, List<string> modelBones = null)
             {
                 Vector3[] verts = mesh.vertices, normals = mesh.normals;
+                BoneWeight[] skin = boneNames != null ? mesh.boneWeights : null;
+                bool hasSkin = skin != null && skin.Length == verts.Length && modelBones != null;
+                int[] boneMap = null;
+                if (hasSkin)
+                {
+                    Skinned = true;
+                    boneMap = new int[boneNames.Length];
+                    for (int b = 0; b < boneNames.Length; b++)
+                    {
+                        int at = modelBones.IndexOf(boneNames[b]);
+                        if (at < 0) { at = modelBones.Count; modelBones.Add(boneNames[b]); }
+                        boneMap[b] = at;
+                    }
+                }
                 Color[] colors = mesh.colors;
                 Vector2[] uvs = mesh.uv;
                 bool hasNormals = normals.Length == verts.Length, hasColors = colors.Length == verts.Length, hasUv = uvs.Length == verts.Length;
@@ -110,6 +127,14 @@ namespace BattleOfAges.Utils
                         C.Add(new Color(c.r, c.g, c.b, 1f).linear); // Blender and Unity colours are sRGB; the shader takes linear
                         S.Add(surface);
                         U.Add(hasUv ? uvs[i] : Vector2.zero);
+                        if (hasSkin)
+                        {
+                            BoneWeight w = skin[i];
+                            w.boneIndex0 = boneMap[w.boneIndex0]; w.boneIndex1 = boneMap[w.boneIndex1];
+                            w.boneIndex2 = boneMap[w.boneIndex2]; w.boneIndex3 = boneMap[w.boneIndex3];
+                            W.Add(w);
+                        }
+                        else W.Add(new BoneWeight { boneIndex0 = 0, weight0 = 1f }); // rigid on the model root
                         remap[i] = o;
                         return o;
                     }
@@ -137,6 +162,7 @@ namespace BattleOfAges.Utils
                     mesh.SetUVs(0, U);
                     mesh.RecalculateTangents(); // MikkTSpace-like, as the bake's tangent normal map expects
                 }
+                if (Skinned && W.Count == V.Count) mesh.boneWeights = W.ToArray(); // bind poses come from the game's joints (ImportedModel.SpawnSkinned)
                 mesh.RecalculateBounds();
                 return mesh;
             }
@@ -206,15 +232,22 @@ namespace BattleOfAges.Utils
             var seen = new SortedDictionary<string, string>(StringComparer.Ordinal);
             Matrix4x4 bodyInv = body.Frame.inverse;
             bool ownFar = false;
+            var bones = new List<string> { "" }; // skinned models: bone names, "" = the model root
 
             void AddMeshOf(Transform node, Builder into, Matrix4x4 frameInv, Builder alsoAll)
             {
+                // A skinned mesh (an animal on its armature) keeps its weights by bone name; the game binds them to its
+                // own joints of the same names (ImportedModel.SpawnSkinned). The file must be in its rest pose.
+                SkinnedMeshRenderer smr = node.GetComponent<SkinnedMeshRenderer>();
                 MeshFilter mf = node.GetComponent<MeshFilter>();
-                if (mf == null || mf.sharedMesh == null) return;
+                Mesh mesh = smr != null ? smr.sharedMesh : mf != null ? mf.sharedMesh : null;
+                if (mesh == null) return;
+                string[] boneNames = smr != null && smr.bones != null && smr.bones.Length > 0
+                    ? System.Array.ConvertAll(smr.bones, b => b != null ? b.name : "") : null;
                 Renderer r = node.GetComponent<Renderer>();
                 Material[] mats = r != null ? r.sharedMaterials : null;
-                into.Add(mf.sharedMesh, mats, frameInv * Rel(node), unknown, seen, report, node.name);
-                alsoAll?.Add(mf.sharedMesh, mats, bodyInv * Rel(node), new List<string>(), new Dictionary<string, string>(), new List<string>(), node.name);
+                into.Add(mesh, mats, frameInv * Rel(node), unknown, seen, report, node.name, boneNames, bones);
+                alsoAll?.Add(mesh, mats, bodyInv * Rel(node), new List<string>(), new Dictionary<string, string>(), new List<string>(), node.name, boneNames, bones);
             }
 
             void CollectFar(Transform node)
@@ -270,11 +303,13 @@ namespace BattleOfAges.Utils
             }
             model.Sockets.AddRange(sockets);
             model.Bounds = all.Bounds();
+            if (all.Skinned) model.Bones.AddRange(bones);
 
             (int nearBudget, int farBudget) = BudgetFor(category);
             Builder farMesh = ownFar ? far : all.Triangles <= farBudget ? all : Simplify(all, farBudget);
             if (!ownFar && farMesh != all && all.U.Count > 0 && all.U.TrueForAll(u => u == Vector2.zero) == false)
                 report.Add($"  ! {modelName} has texture coordinates but no {modelName}_Far: the automatic distant mesh smears the texture across seams");
+            if (all.Skinned && !ownFar) report.Add($"  ! {modelName} is skinned but has no {modelName}_Far: the automatic distant mesh loses the weights");
             if (farMesh.Triangles > 0) model.Far = farMesh.ToMesh(modelName + "_Far");
             model.FarTriangles = farMesh.Triangles;
 
@@ -283,6 +318,7 @@ namespace BattleOfAges.Utils
                        $"size {size.x:0.###} x {size.y:0.###} x {size.z:0.###} m");
             report.Add($"  parts: {string.Join(", ", model.Parts.ConvertAll(p => $"{p.Name} ({(p.Mesh != null ? p.Mesh.triangles.Length / 3 : 0)} tris{(p.Parent == "" ? "" : " on " + p.Parent)} at ({p.Position.x:0.###}, {p.Position.y:0.###}, {p.Position.z:0.###}), turned {p.Rotation.eulerAngles.x:0}/{p.Rotation.eulerAngles.y:0}/{p.Rotation.eulerAngles.z:0})"))}");
             report.Add($"  sockets: {(sockets.Count == 0 ? "none" : string.Join(", ", sockets.ConvertAll(s => $"{s.Name}{(s.Parent == "" ? "" : " on " + s.Parent)} at ({s.Position.x:0.###}, {s.Position.y:0.###}, {s.Position.z:0.###})")))}");
+            if (all.Skinned) report.Add($"  bones: {string.Join(", ", bones.ConvertAll(b => b.Length == 0 ? "(root)" : b))}");
             report.Add($"  materials: {string.Join(", ", System.Linq.Enumerable.Select(seen, kv => kv.Key + " " + kv.Value))}");
             if (model.NearTriangles == 0) report.Add("  ! no geometry");
             if (model.NearTriangles > nearBudget) report.Add($"  ! near mesh over budget ({model.NearTriangles} > {nearBudget})");

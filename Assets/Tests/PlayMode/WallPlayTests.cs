@@ -378,11 +378,17 @@ namespace BattleOfAges.PlayModeTests
 
             Time.timeScale = 3f;
             var lastPos = new Vector3[mobs.Count];
+            var lastAttacks = new int[mobs.Count];
             var stillFor = new float[mobs.Count];
             float t = 0f;
             bool AllIn()
             {
-                foreach (AI.HostileMobAI m in mobs) if (m != null && m.Health != null && m.Health.IsAlive && m.transform.position.z > Far.z - 1.7f) return false;
+                foreach (AI.HostileMobAI m in mobs)
+                {
+                    if (m == null || m.Health == null || !m.Health.IsAlive) continue;
+                    if (m.Combat != null && m.Combat.IsRanged) continue; // archers shoot over the wall from outside
+                    if (m.transform.position.z > Far.z - 1.7f) return false;
+                }
                 return true;
             }
             for (; t < 150f && !AllIn(); t += Time.deltaTime)
@@ -391,15 +397,29 @@ namespace BattleOfAges.PlayModeTests
                 {
                     AI.HostileMobAI m = mobs[i];
                     if (m == null || m.Health == null || !m.Health.IsAlive || m.transform.position.z < Far.z - 1.7f) continue;
-                    if ((m.transform.position - lastPos[i]).sqrMagnitude > 0.25f || m.IsClimbing) { lastPos[i] = m.transform.position; stillFor[i] = 0f; continue; }
+                    int attacks = m.Combat != null ? m.Combat.AttacksStarted : 0;
+                    if ((m.transform.position - lastPos[i]).sqrMagnitude > 0.25f || m.IsClimbing || attacks != lastAttacks[i])
+                    {
+                        lastPos[i] = m.transform.position;
+                        lastAttacks[i] = attacks;
+                        stillFor[i] = 0f;
+                        continue;
+                    }
                     stillFor[i] += Time.deltaTime;
-                    // waiting its turn at a ladder is fine, standing still outside for half a minute is not
+                    // waiting its turn at a ladder is fine, standing still outside doing nothing for half a minute is not
                     Assert.Less(stillFor[i], 30f, $"{m.name} ({kinds[i]}) stuck outside at {m.transform.position - Far} after {t:0} s");
                 }
                 yield return null;
             }
             Time.timeScale = 1f;
-            Assert.IsTrue(AllIn(), $"everyone got in within {t:0} s of game time");
+            var outside = new System.Text.StringBuilder();
+            for (int i = 0; i < mobs.Count; i++)
+            {
+                AI.HostileMobAI m = mobs[i];
+                if (m != null && m.Health != null && m.Health.IsAlive && m.transform.position.z > Far.z - 1.7f)
+                    outside.Append($" {m.name}({kinds[i]},ranged={m.Combat?.IsRanged},at={m.transform.position - Far},atk={m.Combat?.AttacksStarted})");
+            }
+            Assert.IsTrue(AllIn(), $"everyone got in within {t:0} s of game time; still outside:{outside}");
             foreach (SiegeLadder l in new List<SiegeLadder>(SiegeLadder.Active)) if (l != null) Object.Destroy(l.gameObject);
         }
 

@@ -169,5 +169,142 @@ namespace BattleOfAges.PlayModeTests
             Assert.AreEqual(NetSession.NoAttacker, NetSession.IdOf(null));
             Object.Destroy(go);
         }
+
+        [Test]
+        public void AHeroPose_ComesBackExact()
+        {
+            var sent = new HeroPose
+            {
+                Owner = 3, Seq = 42, Time = 123.456f,
+                Position = new Vector3(1234.567f, 18.25f, -987.654f),
+                Yaw = 271.5f, Health = 187, Flags = UnitSnapshotWriter.SwingBit | UnitSnapshotWriter.PackBit, Gear = 57
+            };
+            var bytes = new byte[HeroPose.Bytes];
+            sent.Write(bytes);
+            Assert.IsTrue(HeroPose.TryRead(bytes, bytes.Length, out HeroPose back));
+            Assert.AreEqual(sent.Owner, back.Owner);
+            Assert.AreEqual(sent.Seq, back.Seq);
+            Assert.AreEqual(sent.Time, back.Time, 1e-5f);
+            Assert.AreEqual(sent.Position.x, back.Position.x, 1e-5f);
+            Assert.AreEqual(sent.Position.y, back.Position.y, 1e-5f);
+            Assert.AreEqual(sent.Position.z, back.Position.z, 1e-5f);
+            Assert.AreEqual(sent.Yaw, back.Yaw, 1e-4f);
+            Assert.AreEqual(sent.Health, back.Health);
+            Assert.AreEqual(sent.Flags, back.Flags);
+            Assert.AreEqual(sent.Gear, back.Gear);
+        }
+
+        [UnityTest, Timeout(30000)]
+        public IEnumerator ARunningHero_MovesSmoothly_SurvivesPacketLoss_AndIgnoresStalePackets()
+        {
+            remote = new GameObject("RemoteUnitsSmoothTest").AddComponent<RemoteUnits>();
+            remote.WithModels = false;
+            var buf = new byte[HeroPose.Bytes];
+            float ground = RtsUnit.GetTerrainHeight(Far);
+            float speed = 12f;
+            float startT = Time.realtimeSinceStartup;
+            float nextSend = startT;
+            uint seq = 0;
+            byte[] stalePacket = null;
+            bool injectedStale = false;
+
+            float prevX = Far.x;
+            bool hasPrev = false;
+            float worstStep = 0f;
+            float worstBack = 0f;
+            float finalX = Far.x;
+
+            // 0.8 s running at 12 m/s with packet #6 dropped and a stale packet (#3) injected out of order after #8
+            while (Time.realtimeSinceStartup < startT + 1.25f)
+            {
+                float now = Time.realtimeSinceStartup;
+                float elapsed = now - startT;
+                while (now >= nextSend)
+                {
+                    float sampleElapsed = Mathf.Min(nextSend - startT, 0.8f);
+                    float x = Far.x + sampleElapsed * speed;
+                    if (sampleElapsed >= 0.8f) finalX = x;
+                    seq++;
+                    var pose = new HeroPose
+                    {
+                        Owner = 1, Seq = seq, Time = nextSend,
+                        Position = new Vector3(x, ground, Far.z),
+                        Yaw = 90f, Health = 200
+                    };
+                    pose.Write(buf);
+                    if (seq == 3) { stalePacket = new byte[HeroPose.Bytes]; System.Array.Copy(buf, stalePacket, HeroPose.Bytes); }
+                    if (seq != 6) remote.Apply(buf, HeroPose.Bytes); // drop packet #6
+                    if (seq == 9 && stalePacket != null && !injectedStale)
+                    {
+                        injectedStale = true;
+                        remote.Apply(stalePacket, HeroPose.Bytes); // out-of-order old packet must be ignored
+                    }
+                    nextSend += UnitSnapshotWriter.HeroInterval;
+                }
+                yield return null;
+                if (remote.TryGet(1, UnitSnapshotWriter.HeroId, out Vector3 seen, out _))
+                {
+                    if (hasPrev)
+                    {
+                        float dx = seen.x - prevX;
+                        if (dx < worstBack) worstBack = dx;
+                        if (Mathf.Abs(dx) > worstStep) worstStep = Mathf.Abs(dx);
+                    }
+                    prevX = seen.x;
+                    hasPrev = true;
+                }
+            }
+
+            Assert.IsTrue(remote.TryGet(1, UnitSnapshotWriter.HeroId, out Vector3 endPos, out _), "hero is shown");
+            Assert.Greater(worstBack, -0.05f, "no backward teleport on stale packet or jitter");
+            Assert.Less(worstStep, 1.5f, "no large single-frame teleport jump during movement or packet loss");
+            Assert.AreEqual(finalX, endPos.x, 0.05f, "converges accurately without 0.25 m quantization error");
+        }
+
+        [UnityTest, Timeout(30000)]
+        public IEnumerator AHeroStopping_StillArrivesAtFinalSpot_WhenFirstStopPacketDrops()
+        {
+            host = NetLink.Host(Port);
+            client = NetLink.Join("127.0.0.1", Port);
+            bool joined = false;
+            host.Connected += _ => joined = true;
+            remote = new GameObject("RemoteUnitsStopTest").AddComponent<RemoteUnits>();
+            remote.WithModels = false;
+            bool dropNextAtFinal = false, droppedOne = false;
+            float ground = RtsUnit.GetTerrainHeight(Far);
+            Vector3 stopPos = Far + new Vector3(4.13f, ground, 2.37f);
+
+            client.Received += (_, channel, data, length) =>
+            {
+                if (channel != NetChannel.Fast) return;
+                if (dropNextAtFinal && !droppedOne && HeroPose.TryRead(data, length, out HeroPose p) && (p.Position - stopPos).sqrMagnitude < 0.01f)
+                {
+                    droppedOne = true; // simulate the final stop UDP packet being lost
+                    return;
+                }
+                remote.Apply(data, length);
+            };
+            yield return TestKit.UntilReal(() => joined, 5f, () => { host.Poll(); client.Poll(); });
+            Assert.IsTrue(joined);
+
+            var heroObj = new GameObject("StopHero");
+            CharacterController cc = heroObj.AddComponent<CharacterController>();
+            cc.height = 2f; cc.center = new Vector3(0f, 1f, 0f);
+            HealthComponent hp = heroObj.AddComponent<HealthComponent>();
+            heroObj.transform.position = Far + Vector3.up * ground;
+            try
+            {
+                var writer = new UnitSnapshotWriter { Hero = hp };
+                yield return Run(writer, 0.3f);
+                dropNextAtFinal = true;
+                heroObj.transform.position = stopPos;
+                yield return Run(writer, 0.5f); // well below the old 2 s RefreshSeconds stall
+
+                Assert.IsTrue(droppedOne, "test dropped the first stop packet");
+                Assert.IsTrue(remote.TryGet(0, UnitSnapshotWriter.HeroId, out Vector3 seen, out _));
+                Assert.Less(Vector3.Distance(seen, stopPos), 0.05f, "trailing stop repeats deliver the final position without a 2 s freeze");
+            }
+            finally { Object.Destroy(heroObj); }
+        }
     }
 }

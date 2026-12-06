@@ -29,6 +29,7 @@ namespace BattleOfAges.PlayModeTests
             BoxCollider box = ground.AddComponent<BoxCollider>();
             box.center = new Vector3(Far.x, -0.5f, Far.z);
             box.size = new Vector3(200f, 1f, 200f);
+            ground.AddComponent<BattleOfAges.World.GroundSurface>();
             spawned.Add(ground);
 
             var hero = new GameObject("LightningHero", typeof(HealthComponent), typeof(CombatUnit));

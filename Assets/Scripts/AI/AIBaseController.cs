@@ -461,23 +461,8 @@ namespace BattleOfAges.AI
             if (hit.distance <= 0f) return false;                 // overlapping at start
             if (c is CharacterController) return false;           // other units push/slide on their own
             if (c.transform.IsChildOf(self)) return false;        // own colliders
-            if (IsTerrain(c) && hit.normal.y >= walkableNormalY) return false; // walkable ground or slope
+            if (GroundSurface.Is(c) && hit.normal.y >= walkableNormalY) return false; // walkable ground or slope
             return true;                                          // props (campfire, tents, trees...) always block
-        }
-
-        private static readonly Dictionary<int, bool> terrainKnown = new Dictionary<int, bool>();
-
-        private static bool IsTerrain(Collider c)
-        {
-            if (c is TerrainCollider) return true;
-            // Asked once per collider: the name is a new string each time, and GetComponent made a "missing" object in the
-            // editor for every miss (400 KB a frame with ten thousand units)
-            int id = c.GetInstanceID();
-            if (terrainKnown.TryGetValue(id, out bool known)) return known;
-            GameObject go = c.gameObject;
-            known = go.TryGetComponent(out ProceduralBiomeChunk _) || go.name == "SteppeTerrain" || go.name == "Ground";
-            terrainKnown[id] = known;
-            return known;
         }
 
         /// <summary>

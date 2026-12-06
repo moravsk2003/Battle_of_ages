@@ -21,7 +21,11 @@ namespace BattleOfAges.UI
         public static readonly int[] Brushes = { 1, 2, 3 };
         public static int BrushIndex { get; set; } = 1;
         public static int Brush => Brushes[Mathf.Clamp(BrushIndex, 0, Brushes.Length - 1)];
-        private const float Lift = 0.3f, Alpha = 0.38f, RingWidth = 2.5f, RingEvery = 1f;
+        /// <summary>
+        /// Alpha of a marked cell; of one a building already takes (a faint tint: under the mine it was a pale plate); of the
+        /// brush (was 0.72: it hid the ground under it).
+        /// </summary>
+        private const float Lift = 0.3f, Alpha = 0.38f, TakenAlpha = 0.14f, BrushAlpha = 0.5f, RingWidth = 2.5f, RingEvery = 1f, BuildingsEvery = 0.5f;
         private const int RingSegments = 96;
 
         public static ZonePainter Instance { get; private set; }
@@ -44,7 +48,10 @@ namespace BattleOfAges.UI
         private bool previewErase;
         private int previewBrush;
         private int previewVersion = -1;
-        private float nextRing;
+        private float nextRing, nextBuildings;
+        private int builtBuildings = -1;
+        private readonly HashSet<Vector2Int> taken = new HashSet<Vector2Int>();
+        private readonly Dictionary<Building.BuildingType, Building.BuildingDefinition> defs = new Dictionary<Building.BuildingType, Building.BuildingDefinition>();
         private readonly List<Vector2Int> brushCells = new List<Vector2Int>();
         private readonly List<Vector3> verts = new List<Vector3>();
         private readonly List<Color> colors = new List<Color>();
@@ -98,6 +105,11 @@ namespace BattleOfAges.UI
             bool free = Painting && !overUi && !GameWindows.BlockGameplay && GroundUnderCursor(out cursor);
             if (free) PaintUnderCursor();
             else strokeOn = false;
+            if (map && Time.unscaledTime >= nextBuildings)
+            {
+                nextBuildings = Time.unscaledTime + BuildingsEvery;
+                if (Building.BuildingNode.Active.Count != builtBuildings) builtVersion = -1; // a building came or went: its cells dim or light again
+            }
             if (builtVersion != ZoneMap.Version) Rebuild();
             if (overlay != null && overlay.activeSelf != map) overlay.SetActive(map);
             if (material != null) material.color = new Color(1f, 1f, 1f, Painting ? 1.3f : 1f);
@@ -229,8 +241,9 @@ namespace BattleOfAges.UI
             previewCell = cell; previewTool = Tool; previewErase = Erasing; previewBrush = Brush; previewVersion = ZoneMap.Version;
 
             Color good = Erasing ? new Color(1f, 1f, 1f, 0.55f) : ZoneMap.Colour(Tool);
-            good.a = Erasing ? 0.55f : 0.72f;
-            Color bad = new Color(0.86f, 0.2f, 0.16f, 0.5f);
+            good.a = Erasing ? 0.55f : BrushAlpha;
+            good = Tint(good);
+            Color bad = Tint(new Color(0.86f, 0.2f, 0.16f, 0.5f));
             ZoneMap.SquareCells(cursor, Brush, brushCells);
             float e = ZoneMap.CellSize * 0.96f;
             foreach (Vector2Int c in brushCells)
@@ -251,7 +264,7 @@ namespace BattleOfAges.UI
             if (ring == null) ringMesh = Layer("ZoneReach", ref ring);
             if (Time.unscaledTime < nextRing) return;
             nextRing = Time.unscaledTime + RingEvery;
-            Color gold = new Color(0.96f, 0.8f, 0.45f, 0.85f);
+            Color gold = Tint(new Color(0.96f, 0.8f, 0.45f, 0.85f));
             var halls = Building.TownHall.All;
             if (halls.Count == 0) Ring(Vector3.zero, ZoneMap.Reach(null), gold);
             foreach (Building.TownHall hall in halls) Ring(hall.transform.position, ZoneMap.Reach(hall), gold);
@@ -276,6 +289,7 @@ namespace BattleOfAges.UI
             builtVersion = ZoneMap.Version;
             if (Material() == null) return;
             if (overlay == null) mesh = Layer("ZoneOverlay", ref overlay);
+            TakenCells();
             int n = ZoneMap.Cells.Count;
             var v = new Vector3[n * 4];
             var c = new Color[n * 4];
@@ -286,8 +300,8 @@ namespace BattleOfAges.UI
                 float x = pair.Key.x * ZoneMap.CellSize, z = pair.Key.y * ZoneMap.CellSize, e = ZoneMap.CellSize * 0.96f;
                 v[i] = Corner(x, z); v[i + 1] = Corner(x, z + e); v[i + 2] = Corner(x + e, z + e); v[i + 3] = Corner(x + e, z);
                 Color col = ZoneMap.Colour(pair.Value);
-                col.a = Alpha;
-                c[i] = c[i + 1] = c[i + 2] = c[i + 3] = col;
+                col.a = taken.Contains(pair.Key) ? TakenAlpha : Alpha;
+                c[i] = c[i + 1] = c[i + 2] = c[i + 3] = Tint(col);
                 int k = i / 4 * 6;
                 t[k] = i; t[k + 1] = i + 1; t[k + 2] = i + 2;
                 t[k + 3] = i; t[k + 4] = i + 2; t[k + 5] = i + 3;
@@ -298,6 +312,35 @@ namespace BattleOfAges.UI
             mesh.colors = c;
             mesh.triangles = t;
             mesh.RecalculateBounds();
+        }
+
+        /// <summary>The cells the buildings stand on (their ground, Building.ZoneGrower.FootprintCells).</summary>
+        private void TakenCells()
+        {
+            taken.Clear();
+            defs.Clear();
+            var buildings = Building.BuildingNode.Active;
+            builtBuildings = buildings.Count;
+            foreach (Building.BuildingNode b in buildings)
+            {
+                if (b == null) continue;
+                if (!defs.TryGetValue(b.Type, out Building.BuildingDefinition def)) defs[b.Type] = def = Building.BuildingData.GetDefinition(b.Type);
+                Building.ZoneGrower.FootprintCells(b.transform.position, def, out Vector2Int first, out Vector2Int last);
+                for (int x = first.x; x <= last.x; x++)
+                    for (int y = first.y; y <= last.y; y++) taken.Add(new Vector2Int(x, y));
+            }
+        }
+
+        /// <summary>
+        /// A colour for the vertices: the project draws in linear space and Sprites/Default takes vertex colours as they are,
+        /// so the sRGB colours of the zones came out washed pale (the mining grey-blue as a near-white plate).
+        /// </summary>
+        private static Color Tint(Color c)
+        {
+            if (QualitySettings.activeColorSpace != ColorSpace.Linear) return c;
+            Color lin = c.linear;
+            lin.a = c.a;
+            return lin;
         }
 
         private static Vector3 Corner(float x, float z, float extra = 0f) => new Vector3(x, InfiniteWorldManager.GetSampledTerrainHeight(x, z) + Lift + extra, z);

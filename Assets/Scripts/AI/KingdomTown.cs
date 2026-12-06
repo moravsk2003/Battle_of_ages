@@ -195,9 +195,44 @@ namespace BattleOfAges.AI
         internal static List<KingdomTown> All => towns;
         internal Vector2 Centre => centre;
         internal bool InGrid => inGrid;
-        internal bool HasWalls => Walled;
+        public bool HasWalls => Walled;
         internal const int WaySegments = GateSegments;
         internal const float WayApproach = GateApproach;
+
+        /// <summary>True when p lies inside this town's wall ring (shrunk by margin).</summary>
+        public bool IsInsideRing(Vector3 p, float margin = 0f)
+        {
+            float dx = p.x - centre.x, dz = p.z - centre.y;
+            float r = Mathf.Max(0f, WallRingRadius - margin);
+            return dx * dx + dz * dz <= r * r;
+        }
+
+        /// <summary>The defensive chokepoint just inside the gate nearest to an approaching enemy.</summary>
+        public Vector3 NearestGateInside(Vector3 towards)
+        {
+            Vector2 b = new Vector2(towards.x - centre.x, towards.z - centre.y);
+            Vector2 best = Vector2.right;
+            float bestDist = float.MaxValue;
+            float r = WallRingRadius - GateApproach;
+            for (int k = 0; k < 4; k++)
+            {
+                float rad = k * Mathf.PI * 0.5f;
+                Vector2 axis = new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
+                float d = (b - axis * WallRingRadius).sqrMagnitude;
+                if (d < bestDist) { bestDist = d; best = axis; }
+            }
+            return To3(best * r, towards.y);
+        }
+
+        /// <summary>Keeps a destination inside the wall ring (for archers stepping up to shoot over the wall).</summary>
+        public Vector3 ClampInsideRing(Vector3 target, float margin = 2.5f)
+        {
+            Vector2 v = new Vector2(target.x - centre.x, target.z - centre.y);
+            float limit = Mathf.Max(1f, WallRingRadius - margin);
+            float mag = v.magnitude;
+            if (mag <= limit || mag < 1e-4f) return target;
+            return To3(v * (limit / mag), target.y);
+        }
 
         /// <summary>Which of its ring's segments stand, a bit each.</summary>
         internal void RingBits(out ulong low, out ulong high)

@@ -429,6 +429,7 @@ namespace BattleOfAges.World
                 }
 
                 activePebbles.Add(pebble);
+                WorldPersistence.RegisterPebble(pebble.GetComponent<OrePebbleNode>(), ChunkCoord.x + "," + ChunkCoord.y + ":p" + i);
                 yield return null;
             }
 

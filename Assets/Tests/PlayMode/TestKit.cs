@@ -51,14 +51,15 @@ namespace BattleOfAges.PlayModeTests
         /// <summary>The distance between a and b on the ground plane (heights left out).</summary>
         public static float Flat(Vector3 a, Vector3 b) { a.y = b.y = 0f; return Vector3.Distance(a, b); }
 
-        /// <summary>A flat ground box with its top at y 0. RtsUnit.GetTerrainHeight raycasts against an object named "Ground"
-        /// when no world manager exists. Added to spawned when given.</summary>
+        /// <summary>A flat ground box with its top at y 0, marked with GroundSurface for RtsUnit.GetTerrainHeight and AI probes.
+        /// Added to spawned when given.</summary>
         public static GameObject GroundBox(float size, Vector3 centre = default, List<GameObject> spawned = null)
         {
             var ground = new GameObject("Ground");
             BoxCollider box = ground.AddComponent<BoxCollider>();
             box.center = new Vector3(centre.x, -0.5f, centre.z);
             box.size = new Vector3(size, 1f, size);
+            ground.AddComponent<BattleOfAges.World.GroundSurface>();
             spawned?.Add(ground);
             return ground;
         }

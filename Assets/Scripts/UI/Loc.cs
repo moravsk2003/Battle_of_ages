@@ -189,6 +189,7 @@ namespace BattleOfAges.UI
             { "Чутливість миші", "Mouse Sensitivity" },
             { "Чутливість / швидкість", "Sensitivity / Speed" },
             { "(Натисніть ESC або P)", "(Press ESC or P)" },
+            { "Натисніть Esc, щоб повернутися", "Press Esc to resume" },
 
             // Join / Multiplayer / Lobby / Campaign Setup / Save Slots
             { "Адреса хоста: він бачить її у своєму лобі. Ви потрапите в лобі, оберете героя, а гра почнеться, коли хост натисне «Почати».", "Host address: shown in their lobby. You will enter the lobby, choose your hero, and the match begins once the host presses Start." },

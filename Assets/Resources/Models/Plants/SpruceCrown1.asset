@@ -385,3 +385,4 @@ MonoBehaviour:
   BaseMap: {fileID: 2800000, guid: 7ab824329cb51b74e86181a91377bdd7, type: 3}
   NormalMap: {fileID: 2800000, guid: 09701264a56f0d54584308c6f7a28177, type: 3}
   OrmMap: {fileID: 2800000, guid: 051c63234e336e34cbed35f97e08cb64, type: 3}
+  Bones: []

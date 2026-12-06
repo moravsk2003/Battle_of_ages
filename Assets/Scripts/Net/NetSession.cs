@@ -82,7 +82,8 @@ namespace BattleOfAges.Net
     {
         public const byte WelcomeMessage = 2, HitsMessage = 3, BuildingMessage = 4, HelloMessage = 5, GuestSaveMessage = 6,
                           TreesMessage = 7, CampMessage = 8, AnimalMessage = 9, ZonesMessage = 10, ClockMessage = 11, LifeMessage = 12,
-                          RefusedMessage = 13, RosterMessage = 14, WorldMapMessage = 15, LobbyMessage = 16, LobbyChoiceMessage = 17, KillMessage = 18;
+                          RefusedMessage = 13, RosterMessage = 14, WorldMapMessage = 15, LobbyMessage = 16, LobbyChoiceMessage = 17, KillMessage = 18,
+                          PebbleMessage = 25;
         /// <summary>
         /// How often a guest's game goes to its host (§14.4: the bot starts from it, the guest comes back to it), by the size of
         /// the last one: a save may take a tenth of a weak upload (1 Mbit/s, so 12.8 KB/s) and gameplay keeps the rest, but it
@@ -528,7 +529,7 @@ namespace BattleOfAges.Net
         private void OnReceived(int peer, NetChannel channel, byte[] data, int length)
         {
             if (length == 0) return;
-            if (data[0] == UnitSnapshotWriter.Message)
+            if (data[0] == UnitSnapshotWriter.Message || data[0] == UnitSnapshotWriter.HeroMessage)
             {
                 remote.Apply(data, length);
                 // The host passes each one's units on to the others
@@ -703,6 +704,7 @@ namespace BattleOfAges.Net
             WorldPersistence.ListeningToTrees = true;
             WorldPersistence.CampChanged = c => BroadcastText(CampMessage, JsonUtility.ToJson(c));
             WorldPersistence.AnimalKilled = key => BroadcastText(AnimalMessage, JsonUtility.ToJson(new NetText { Text = key }));
+            WorldPersistence.PebblePicked = key => BroadcastText(PebbleMessage, JsonUtility.ToJson(new NetText { Text = key }));
             nextGuestSave = Time.realtimeSinceStartup + GuestSaveInterval(0); // the first soon after the start
         }
 
@@ -711,6 +713,7 @@ namespace BattleOfAges.Net
             WorldPersistence.ListeningToTrees = false;
             WorldPersistence.CampChanged = null;
             WorldPersistence.AnimalKilled = null;
+            WorldPersistence.PebblePicked = null;
         }
 
         private void BroadcastText(byte kind, string text)
@@ -880,6 +883,9 @@ namespace BattleOfAges.Net
                     break;
                 case AnimalMessage:
                     WorldPersistence.ApplyKilledAnimal(JsonUtility.FromJson<NetText>(text).Text);
+                    break;
+                case PebbleMessage:
+                    WorldPersistence.ApplyPickedPebble(JsonUtility.FromJson<NetText>(text).Text);
                     break;
                 case ZonesMessage:
                     List<int> cells = JsonUtility.FromJson<NetZones>(text).Cells;
@@ -1179,6 +1185,19 @@ namespace BattleOfAges.Net
 
         /// <summary>The guest's number behind this connection (0: none).</summary>
         public int NumberOfPeer(int peer) => guestOf.TryGetValue(peer, out GuestRecord g) ? g.Number : 0;
+
+        /// <summary>The host: every connected guest's target (its hall's body, else its hero's), for shared world bandit raids.</summary>
+        public List<(int Number, HealthComponent Target)> GuestTargets()
+        {
+            var targets = new List<(int, HealthComponent)>();
+            if (link == null || !link.IsHost) return targets;
+            foreach (KeyValuePair<int, GuestRecord> g in guestOf)
+            {
+                HealthComponent t = BaseOf(g.Key);
+                if (t != null && t.IsAlive) targets.Add((g.Value.Number, t));
+            }
+            return targets;
+        }
 
         private HealthComponent BaseOf(int peer)
         {

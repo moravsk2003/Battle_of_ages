@@ -12,6 +12,11 @@ namespace BattleOfAges.AI
     public sealed class KingdomEconomy
     {
         public float Wood, Ore;
+        /// <summary>Food in stock (same consumption and starvation rules as a player settlement, §10.3).</summary>
+        public float Food = GameBalance.FoodStart;
+        /// <summary>Game hours spent with an empty larder towards the next starvation death.</summary>
+        public float StarveClock;
+        public bool Hungry => !Free && Food <= 0f;
         /// <summary>
         /// Its town's buildings in ruins (KingdomTown.RuinCode: kind and place), rebuilt one at a time every
         /// GameBalance.TownRepairHours for their wood. While they lie, the work they hold up is less: ruined sawmills cut its
@@ -58,13 +63,37 @@ namespace BattleOfAges.AI
             return true;
         }
 
-        /// <summary>Work and births over these game hours; returns how many are born.</summary>
-        public int Tick(float hours, int workers, int population)
+        /// <summary>Work, food, starvation and births over these game hours; returns how many are born.</summary>
+        public int Tick(float hours, int workers, int population) => Tick(hours, workers, population, out _);
+
+        /// <summary>Work, food, starvation and births over these game hours; returns how many are born and sets starved deaths.</summary>
+        public int Tick(float hours, int workers, int population, out int starved)
         {
+            starved = 0;
             Wood += workers * GameBalance.KingdomWoodPerWorkerHour * hours * Share(KingdomTown.Kind.Sawmill, population);
             Ore += workers * GameBalance.KingdomOrePerWorkerHour * hours * Share(KingdomTown.Kind.Mine, population);
+            if (!Free)
+            {
+                float produced = workers * GameBalance.KingdomFoodPerWorkerHour * hours * Share(KingdomTown.Kind.Field, population);
+                float eaten = Resources.ResourceManager.Eaten(population, hours);
+                float larderCap = Mathf.Max(GameBalance.FoodStart, population * GameBalance.FoodPerPersonPerDay * GameBalance.FoodEnoughDays);
+                Food = Mathf.Clamp(Food + produced - eaten, 0f, larderCap);
+                if (Food <= 0f && population > 0)
+                {
+                    StarveClock += hours;
+                    while (StarveClock >= GameBalance.StarveEveryHours && starved < population)
+                    {
+                        StarveClock -= GameBalance.StarveEveryHours;
+                        starved++;
+                    }
+                }
+                else
+                {
+                    StarveClock = 0f;
+                }
+            }
             Repair(hours);
-            return TownHall.Births(ref BirthCarry, hours, population, Room);
+            return Hungry ? 0 : TownHall.Births(ref BirthCarry, hours, Mathf.Max(0, population - starved), Room);
         }
 
         /// <summary>How many of a kind lie in ruins.</summary>

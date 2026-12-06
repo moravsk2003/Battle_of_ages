@@ -13,6 +13,8 @@ namespace BattleOfAges.Resources
     {
         public bool IsPickedUp { get; private set; }
         public MonoBehaviour TargetedBy { get; set; }
+        /// <summary>Stable key for WorldPersistence and multiplayer sync (chunk coord + index, or scene hierarchy path).</summary>
+        public string PersistentKey { get; set; }
 
         private Vector2Int gridCell;
         private bool inGrid;
@@ -46,11 +48,42 @@ namespace BattleOfAges.Resources
             if (IsPickedUp) return 0;
 
             IsPickedUp = true;
+            TargetedBy = null;
             World.SolidProps.Remove(this);
             int rolledTier = OreTierHelper.DeterminePebbleOreTier();
+            SaveLoad.WorldPersistence.NotePebblePicked(this);
 
-            StartCoroutine(RespawnRoutine(3.0f));
+            // In multiplayer a picked pebble stays gone on every machine (synced via WorldPersistence / NetSession)
+            if (Net.NetSession.Active)
+            {
+                SetVisualsActive(false);
+            }
+            else
+            {
+                StartCoroutine(RespawnRoutine(3.0f));
+            }
             return rolledTier;
+        }
+
+        /// <summary>Applies a remote / saved pickup without re-broadcasting or respawning locally.</summary>
+        public void ApplyPickedUp()
+        {
+            StopAllCoroutines();
+            IsPickedUp = true;
+            TargetedBy = null;
+            World.SolidProps.Remove(this);
+            SetVisualsActive(false);
+        }
+
+        /// <summary>Restores a pooled pebble to an untouched state before reuse in another chunk.</summary>
+        public void ResetPebbleState()
+        {
+            StopAllCoroutines();
+            IsPickedUp = false;
+            TargetedBy = null;
+            SetVisualsActive(true);
+            SyncPosition();
+            StandSolid();
         }
 
         private IEnumerator RespawnRoutine(float delay)

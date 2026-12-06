@@ -76,7 +76,10 @@ namespace BattleOfAges.Net
             settings.WithReliableStageParameters(windowSize: ReliableWindow);
             driver = NetworkDriver.Create(settings);
             reliable = driver.CreatePipeline(typeof(ReliableSequencedPipelineStage));
-            fast = driver.CreatePipeline(typeof(UnreliableSequencedPipelineStage));
+            // Unsequenced unreliable: multi-packet unit bursts and relayed hero updates arrive on the same link, and
+            // UnreliableSequencedPipelineStage culled earlier packets (including heroes) whenever two datagrams swapped order.
+            // Each snapshot stream rejects stale packets per owner/unit instead (UnitSnapshots).
+            fast = driver.CreatePipeline(typeof(NullPipelineStage));
             bulk = driver.CreatePipeline(typeof(ReliableSequencedPipelineStage)); // its own sequence and resends
         }
 

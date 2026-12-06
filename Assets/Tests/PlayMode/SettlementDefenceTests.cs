@@ -31,6 +31,7 @@ namespace BattleOfAges.PlayModeTests
             BoxCollider box = ground.AddComponent<BoxCollider>();
             box.center = new Vector3(Far.x, -0.5f, Far.z);
             box.size = new Vector3(2000f, 1f, 2000f);
+            ground.AddComponent<BattleOfAges.World.GroundSurface>();
             spawned.Add(ground);
         }
 

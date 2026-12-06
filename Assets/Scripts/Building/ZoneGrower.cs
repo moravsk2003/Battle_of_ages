@@ -86,7 +86,7 @@ namespace BattleOfAges.Building
             bool several = hall != null && TownHall.All.Count > 1;
             foreach (BuildingNode b in BuildingNode.Active)
             {
-                if (b == null || b.Type != type || ZoneMap.At(b.transform.position) != zone) continue;
+                if (b == null || b.Type != type || !StandsIn(b.transform.position, zone)) continue;
                 if (several && TownHall.Nearest(b.transform.position) != hall) continue;
                 have++;
                 if (b.GetComponent<ConstructionSite>() != null) sites++;
@@ -101,7 +101,7 @@ namespace BattleOfAges.Building
             SettlementStock stock = hall != null ? hall.Stock : rm.Main;
             bool Ours(Vector3 p) => TownHall.All.Count <= 1 || TownHall.Nearest(p) == hall;
             int sites = 0;
-            foreach (ConstructionSite s in ConstructionSite.All) if (s != null && ZoneMap.At(s.transform.position) != ZoneType.None && Ours(s.transform.position)) sites++;
+            foreach (ConstructionSite s in ConstructionSite.All) if (s != null && StandsInAny(s.transform.position) && Ours(s.transform.position)) sites++;
             foreach (ZoneType zone in ZoneMap.Types)
             {
                 if (sites >= GameBalance.ZoneSitesAtOnce) return;
@@ -110,7 +110,7 @@ namespace BattleOfAges.Building
                 BuildingType type = BuildingOf(zone);
                 int have = 0;
                 foreach (BuildingNode b in BuildingNode.Active)
-                    if (b != null && b.Type == type && ZoneMap.At(b.transform.position) == zone && Ours(b.transform.position)) have++;
+                    if (b != null && b.Type == type && StandsIn(b.transform.position, zone) && Ours(b.transform.position)) have++;
                 if (have >= Wanted(zone, cells)) continue;
                 BuildingDefinition def = BuildingData.GetDefinition(type);
                 if (!Affordable(def, stock) || (hall == null && TakesTheHallsShare(def, stock))) { SayShort(zone, def); continue; }
@@ -178,17 +178,100 @@ namespace BattleOfAges.Building
             foreach (var pair in ZoneMap.Cells)
             {
                 if (pair.Value != zone) continue;
-                Vector3 c = new Vector3((pair.Key.x + 0.5f) * ZoneMap.CellSize, 0f, (pair.Key.y + 0.5f) * ZoneMap.CellSize);
-                float d = (c - new Vector3(home.x, 0f, home.z)).sqrMagnitude;
-                if (d >= best) continue;
-                if (several && TownHall.Nearest(c) != hall) continue;
-                c.y = InfiniteWorldManager.GetSampledTerrainHeight(c.x, c.z);
-                if (!Free(c, reach, zone) || (spacing > 0f && Crowded(c, def.Type, spacing))) continue;
-                best = d;
-                spot = c;
-                found = true;
+                // Two places per cell: its middle, and the corner it shares with the cells above and to the right (the middle
+                // of a 2 x 2 square: a field of 13 m or a market of 9 m only fits in such a square, not in one cell of 8 m)
+                for (int k = 0; k < 2; k++)
+                {
+                    float o = k == 0 ? 0.5f : 1f;
+                    Vector3 c = new Vector3((pair.Key.x + o) * ZoneMap.CellSize, 0f, (pair.Key.y + o) * ZoneMap.CellSize);
+                    float d = (c - new Vector3(home.x, 0f, home.z)).sqrMagnitude;
+                    if (d >= best) continue;
+                    if (!FitsZone(c, def, zone, several ? hall : null)) continue;
+                    c.y = InfiniteWorldManager.GetSampledTerrainHeight(c.x, c.z);
+                    if (!Free(c, reach, zone) || (spacing > 0f && Crowded(c, def.Type, spacing))) continue;
+                    best = d;
+                    spot = c;
+                    found = true;
+                }
             }
             return found;
+        }
+
+        /// <summary>How much of a building's edge may hang over its cells (so one exactly a cell wide still fits one).</summary>
+        private const float FootprintSlack = 0.25f;
+
+        /// <summary>
+        /// The cells a building's ground takes standing here (any quarter turn: the longer side both ways), as the first and
+        /// last cell of a rectangle.
+        /// </summary>
+        public static void FootprintCells(Vector3 at, BuildingDefinition def, out Vector2Int first, out Vector2Int last)
+        {
+            float half = Mathf.Max(0.1f, Mathf.Max(def.Size.x, def.Size.z) * 0.5f - FootprintSlack);
+            first = ZoneMap.CellOf(new Vector3(at.x - half, 0f, at.z - half));
+            last = ZoneMap.CellOf(new Vector3(at.x + half, 0f, at.z + half));
+        }
+
+        /// <summary>
+        /// Whether all the ground a building takes standing here is this zone's (and, with a hall, that settlement's): a field
+        /// set in the middle of one cell spilled 2.5 m over each side of it, onto the land around.
+        /// </summary>
+        public static bool FitsZone(Vector3 at, BuildingDefinition def, ZoneType zone, TownHall hall = null)
+        {
+            FootprintCells(at, def, out Vector2Int first, out Vector2Int last);
+            var cells = ZoneMap.Cells;
+            for (int x = first.x; x <= last.x; x++)
+                for (int y = first.y; y <= last.y; y++)
+                {
+                    var c = new Vector2Int(x, y);
+                    if (!cells.TryGetValue(c, out ZoneType t) || t != zone) return false;
+                    if (hall != null && TownHall.Nearest(ZoneMap.CenterOf(c)) != hall) return false;
+                }
+            return true;
+        }
+
+        /// <summary>The side of the square of cells one building of the zone needs: 2 for a field or a market, 1 for the rest.</summary>
+        public static int SideInCells(ZoneType zone)
+        {
+            BuildingDefinition def = BuildingData.GetDefinition(BuildingOf(zone));
+            float size = Mathf.Max(def.Size.x, def.Size.z) - FootprintSlack * 2f;
+            return Mathf.Max(1, Mathf.CeilToInt(size / ZoneMap.CellSize - 0.001f));
+        }
+
+        /// <summary>Whether the zone's marked cells hold anywhere one of its buildings fits (buildings and trees not counted).</summary>
+        public static bool HasRoomFor(ZoneType zone, TownHall hall = null)
+        {
+            BuildingDefinition def = BuildingData.GetDefinition(BuildingOf(zone));
+            bool several = hall != null && TownHall.All.Count > 1;
+            foreach (var pair in ZoneMap.Cells)
+            {
+                if (pair.Value != zone) continue;
+                for (int k = 0; k < 2; k++)
+                {
+                    float o = k == 0 ? 0.5f : 1f;
+                    var c = new Vector3((pair.Key.x + o) * ZoneMap.CellSize, 0f, (pair.Key.y + o) * ZoneMap.CellSize);
+                    if (several && TownHall.Nearest(c) != hall) continue;
+                    if (FitsZone(c, def, zone, several ? hall : null)) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Whether a building standing here is in this zone: a field or a market stands on the corner between four cells, so
+        /// a step aside each way is looked at as well (the cell of the corner itself could be one erased since).
+        /// </summary>
+        public static bool StandsIn(Vector3 p, ZoneType zone)
+        {
+            if (ZoneMap.At(p) == zone) return true;
+            const float step = 1f;
+            return ZoneMap.At(p + new Vector3(-step, 0f, -step)) == zone || ZoneMap.At(p + new Vector3(step, 0f, -step)) == zone
+                || ZoneMap.At(p + new Vector3(-step, 0f, step)) == zone || ZoneMap.At(p + new Vector3(step, 0f, step)) == zone;
+        }
+
+        private static bool StandsInAny(Vector3 p)
+        {
+            foreach (ZoneType zone in ZoneMap.Types) if (StandsIn(p, zone)) return true;
+            return false;
         }
 
         private static bool Crowded(Vector3 at, BuildingType type, float spacing)

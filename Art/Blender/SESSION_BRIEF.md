@@ -7,7 +7,8 @@
 
 - Скриня `Art/Blender/Props/StorageChest.py`, листяне дерево й ялина `Art/Blender/Plants/BroadleafTree.py`,
   `SpruceTree.py` (+ `leaf_atlas.py`, `needle_atlas.py`), пеньок і колода `Plants/FelledTree.py`, будинок
-  `Art/Blender/Buildings/WorkerHouse.py`. Аркуші «до / після» — `Art/Blender/<Категорія>/review/`.
+  `Art/Blender/Buildings/WorkerHouse.py`. Тварини (зі скелетом) — олень `Art/Blender/Creatures/Deer.py` і вовк `Wolf.py` (щелепа, зуби) на спільному
+  `creature_kit.py` (`docs/MODELS.md` §4.6). Аркуші «до / після» — `Art/Blender/<Категорія>/review/`.
 - Як усе влаштовано (папки, осі, сокети, бюджети, текстури, шейдерний режим `_Textured`, перевірка) — `docs/MODELS.md`
   §0–§4.3. Прочитай перед роботою. Ще: `docs/ARCHITECTURE.md` по потребі, `NEW_CHAT_PROMPT.md` у теці вище — запуск тестів.
 

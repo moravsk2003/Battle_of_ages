@@ -46,7 +46,7 @@ namespace BattleOfAges.PlayModeTests
 
         [Category("Slow")]
         [UnityTest, Timeout(180000)]
-        public IEnumerator EveryWorld_HasItsCentralEmpire_FarFromThePlayer()
+        public IEnumerator EveryWorld_HasItsCentralEmpire_NearTheCentre()
         {
             SaveSystem.NewGame(new CampaignSetup { Seed = 4242, Size = 8000f, Heroes = 10, KingShare = 0.5f, Class = HeroClass.Tank, HasArtifact = true, Artifact = ArtifactType.Vampiric });
             yield return new WaitForSeconds(3f);
@@ -56,17 +56,31 @@ namespace BattleOfAges.PlayModeTests
             Assert.AreEqual("Центральна імперія", empire.Name);
             Assert.IsFalse(empire.Free);
             Assert.IsTrue(empire.HasKing, "with its emperor");
-            foreach (KingdomState s in KingdomRealm.AllStates()) Assert.LessOrEqual(s.Home.sqrMagnitude, empire.Home.sqrMagnitude + 1f, "no one further from the player's start: " + s.Name);
+            Assert.GreaterOrEqual(empire.Home.magnitude, GameBalance.MaterializeRadius - 1f, "still outside the player's starting materialization bubble");
+            int nearer = 0, farther = 0;
+            foreach (KingdomState s in KingdomRealm.AllStates())
+            {
+                if (s.Empire) continue;
+                if (s.Home.sqrMagnitude < empire.Home.sqrMagnitude - 1f) nearer++;
+                else if (s.Home.sqrMagnitude > empire.Home.sqrMagnitude + 1f) farther++;
+            }
+            Assert.AreEqual(GameBalance.RealKingdomsNearHome, nearer, "sits right behind the immediate neighbours, not on top of the player");
+            Assert.Greater(farther, 0, "nearer the centre than the outer kingdoms");
 
             // A far empire: no work, the hall for nothing
             float wood = empire.Wood;
             KingdomState far = null;
             foreach (KingdomState s in KingdomRealm.Far) if (s.Empire) far = s;
             Assert.IsNotNull(far, "far at the start");
+            int startSubjects = far.Subjects.Count;
+            int startPersons = 0;
+            foreach (UnitState u in far.Subjects) if (u.Rank == (int)UnitRank.Person) startPersons++;
             for (int h = 0; h < 80; h++) KingdomRealm.Advance(far, 1f);
             Assert.AreEqual(wood, far.Wood, 1e-3f, "no one works");
             Assert.Greater(far.Hall, 1, "and the hall rises anyway");
-            foreach (UnitState u in far.Subjects) Assert.AreEqual((int)UnitRank.Person, u.Rank, "work makes no warriors there");
+            int personsAfter = 0;
+            foreach (UnitState u in far.Subjects) if (u.Rank == (int)UnitRank.Person) personsAfter++;
+            Assert.AreEqual(startPersons + (far.Subjects.Count - startSubjects), personsAfter, "work makes no warriors there (every starting and newborn person stays a person)");
 
             // Real: armed by rank; the emperor's death is the end, and a new epoch
             int epoch = CentralEmpire.WorldEpoch;
@@ -74,7 +88,9 @@ namespace BattleOfAges.PlayModeTests
             NpcKingdom real = NpcKingdom.FromState(JsonUtility.FromJson<KingdomState>(JsonUtility.ToJson(far)));
             Assert.IsTrue(real.IsEmpire, "a save keeps it");
             Assert.AreEqual(GameBalance.EmpireHeroGear, real.King.GetComponent<BattleOfAges.Crafting.Equipment>()[BattleOfAges.Crafting.EquipSlot.Weapon].Level, "the emperor's weapon (a sword, a bow or a staff by its class)");
-            HostileMobAI person = real.Subjects[0];
+            HostileMobAI person = null;
+            foreach (HostileMobAI m in real.Subjects) if (m.GetComponent<UnitProgress>().Rank == UnitRank.Person) { person = m; break; }
+            Assert.IsNotNull(person, "has at least one person");
             Assert.AreEqual(GameBalance.EmpirePersonGear, person.GetComponent<BattleOfAges.Crafting.Equipment>().LevelOf(BattleOfAges.Crafting.ItemType.Sword), "a person's sword");
             real.King.Health.TakeDamage(100000000, ignoreArmor: true);
             yield return null;

@@ -82,7 +82,7 @@ namespace BattleOfAges.World
         private static void Collect(Transform t, List<Transform> into, int depth)
         {
             if (t == null) return;
-            bool ground = t.name == BaseGroundName; // its mesh is remade (Reground), what stands on it moves
+            bool ground = (t.TryGetComponent(out GroundSurface gs) && gs.IsBaseGround) || t.name == BaseGroundName; // its mesh is remade (Reground), what stands on it moves
             bool bare = t.childCount > 0 && t.GetComponents<Component>().Length == 1;
             if (ground) into.Add(t);
             if (!ground && (!bare || depth >= 3)) { into.Add(t); return; }

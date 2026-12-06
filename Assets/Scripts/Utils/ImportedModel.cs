@@ -50,7 +50,15 @@ namespace BattleOfAges.Utils
         /// </summary>
         public Texture2D BaseMap, NormalMap, OrmMap;
 
+        /// <summary>
+        /// Bone names of a skinned model (an animal on its armature; "" = the model root), indices of its meshes' bone
+        /// weights; empty for rigid models. SpawnSkinned binds them to the game's joints of the same names.
+        /// </summary>
+        public List<string> Bones = new List<string>();
+        public bool Skinned => Bones.Count > 0;
+
         [NonSerialized] private Material texturedMaterial;
+        [NonSerialized] private Dictionary<Mesh, Mesh> boundMeshes;
 
         public static ImportedModel Load(string category, string name) => UnityEngine.Resources.Load<ImportedModel>($"{ResourcesFolder}/{category}/{name}");
 
@@ -128,6 +136,76 @@ namespace BattleOfAges.Utils
                 lod.RecalculateBounds();
             }
             return root;
+        }
+
+        /// <summary>
+        /// A skinned model on joints the game already built under visualRoot (named as the Blender bones; a bone not found
+        /// there, e.g. the armature's root, is the visual root): one SkinnedMeshRenderer per mesh, named as in Blender
+        /// (&lt;Model&gt;_Body, its parts, &lt;Model&gt;_Far and parts whose name ends in "Far"), and a LODGroup on visualRoot
+        /// (near above nearScreenHeight, distant down to cullScreenHeight). Call it with the joints in their rest pose:
+        /// the bind poses are taken from them once per model (every specimen shares its rest pose). Skinned parts are
+        /// expected in the model root's frame (Blender: parented to the armature without an offset).
+        /// </summary>
+        public SkinnedMeshRenderer[] SpawnSkinned(Transform visualRoot, float nearScreenHeight, float cullScreenHeight)
+        {
+            var joints = visualRoot.GetComponentsInChildren<Transform>(true);
+            var bones = new Transform[Bones.Count];
+            for (int i = 0; i < bones.Length; i++)
+            {
+                bones[i] = visualRoot;
+                if (Bones[i].Length == 0) continue;
+                foreach (Transform t in joints)
+                    if (t != visualRoot && t.name == Bones[i]) { bones[i] = t; break; }
+            }
+            Material material = Material;
+            var made = new List<SkinnedMeshRenderer>();
+            var near = new List<Renderer>();
+            var far = new List<Renderer>();
+
+            SkinnedMeshRenderer Make(string objectName, Mesh mesh)
+            {
+                var go = new GameObject(objectName);
+                go.transform.SetParent(visualRoot, false);
+                var smr = go.AddComponent<SkinnedMeshRenderer>();
+                smr.sharedMesh = Bound(mesh, bones, visualRoot);
+                smr.bones = bones;
+                smr.rootBone = visualRoot;
+                Bounds b = mesh.bounds;
+                b.Expand(0.3f); // room for the gait
+                smr.localBounds = b;
+                smr.sharedMaterial = material;
+                made.Add(smr);
+                return smr;
+            }
+
+            for (int i = 0; i < Parts.Count; i++)
+            {
+                Part p = Parts[i];
+                if (p.Mesh == null) continue;
+                SkinnedMeshRenderer smr = Make(p.Name, p.Mesh);
+                (i > 0 && p.Name.EndsWith("Far", StringComparison.Ordinal) ? far : near).Add(smr);
+            }
+            if (Far != null) far.Insert(0, Make(name + "_Far", Far));
+            LODGroup lod = visualRoot.gameObject.AddComponent<LODGroup>();
+            lod.SetLODs(far.Count > 0
+                ? new[] { new LOD(nearScreenHeight, near.ToArray()), new LOD(cullScreenHeight, far.ToArray()) }
+                : new[] { new LOD(cullScreenHeight, near.ToArray()) });
+            lod.RecalculateBounds();
+            return made.ToArray();
+        }
+
+        /// <summary>The model's mesh with bind poses from the joints' rest pose (a copy per mesh, made once).</summary>
+        private Mesh Bound(Mesh mesh, Transform[] bones, Transform visualRoot)
+        {
+            boundMeshes ??= new Dictionary<Mesh, Mesh>();
+            if (boundMeshes.TryGetValue(mesh, out Mesh bound) && bound != null) return bound;
+            bound = Instantiate(mesh);
+            bound.name = mesh.name;
+            var bindposes = new Matrix4x4[bones.Length];
+            for (int i = 0; i < bones.Length; i++) bindposes[i] = bones[i].worldToLocalMatrix * visualRoot.localToWorldMatrix;
+            bound.bindposes = bindposes;
+            boundMeshes[mesh] = bound;
+            return bound;
         }
 
         /// <summary>The transform of a part or socket in a spawned model (by its Blender name).</summary>

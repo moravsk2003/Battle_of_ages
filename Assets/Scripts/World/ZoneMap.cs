@@ -61,7 +61,11 @@ namespace BattleOfAges.World
         public static void SetForeign(Vector2Int cell, ZoneType type)
         {
             if (type == ZoneType.None) foreign.Remove(cell);
-            else foreign[cell] = type;
+            else
+            {
+                foreign[cell] = type;
+                if (type != ZoneType.Forest) SaveLoad.WorldPersistence.ClearLiveTreesInCell(cell);
+            }
         }
         public static int Count(ZoneType type) => counts[(int)type];
 

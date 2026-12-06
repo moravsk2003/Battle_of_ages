@@ -303,9 +303,13 @@ namespace BattleOfAges.Utils
             if (!Usable || far == null || low == null || materials == null || materials.Length == 0 || materials.Length > MaxSubmeshes) return -1;
             EnsureCreated();
             CompleteCulling();
-            int slot;
-            if (free.Count > 0) slot = free.Pop();
-            else
+            int slot = -1;
+            while (free.Count > 0)
+            {
+                int s = free.Pop();
+                if (s < high && kindOf[s] < 0) { slot = s; break; } // (past the end since it came down, or taken again from the end)
+            }
+            if (slot < 0)
             {
                 if (high == capacity) Grow(capacity * 2);
                 slot = high++;
@@ -351,6 +355,10 @@ namespace BattleOfAges.Utils
             Flags[slot] = 0;
             free.Push(slot);
             Count--;
+            // The end comes down past the free slots behind the last one taken: after a great battle the matrices, the
+            // uploads and the culling go over the living, not over every slot there ever was
+            while (high > 0 && kindOf[high - 1] < 0) high--;
+            if (Count == 0) free.Clear();
             dirty = true;
         }
 
@@ -378,7 +386,7 @@ namespace BattleOfAges.Utils
         internal static byte GetFlags(int slot) => Flags[slot];
         internal static Matrix4x4 GetLocal(int slot) => local[slot];
         /// <summary>Places in use go up to this (some below are free).</summary>
-        internal static int High => high;
+        public static int High => high;
         /// <summary>The place's matrix as it went to the GPU with the last frame drawn.</summary>
         internal static Matrix4x4 GetObjectToWorld(int slot)
         {
@@ -427,7 +435,7 @@ namespace BattleOfAges.Utils
         /// <summary>The mesh and the first material the batch draws this place with (null: none).</summary>
         internal static Mesh KindMesh(int slot) => Taken(slot) && kindKeys[kindOf[slot]] != null ? kindKeys[kindOf[slot]].Far : null;
         internal static Material KindMaterial(int slot) => Taken(slot) && kindKeys[kindOf[slot]] != null ? kindKeys[kindOf[slot]].Materials[0] : null;
-        internal static int KindOf(int slot) => Taken(slot) ? kindOf[slot] : -1;
+        public static int KindOf(int slot) => Taken(slot) ? kindOf[slot] : -1;
         internal static Mesh KindLow(int slot) => Taken(slot) && kindKeys[kindOf[slot]] != null ? kindKeys[kindOf[slot]].Low : null;
         internal static Material[] KindMaterials(int slot) => Taken(slot) && kindKeys[kindOf[slot]] != null ? kindKeys[kindOf[slot]].Materials : null;
         internal static int KindSubmeshes(int slot) => Taken(slot) ? kinds[kindOf[slot]].Submeshes : 0;

@@ -86,7 +86,10 @@ namespace BattleOfAges.EditorTools
             importer.isReadable = true;
             importer.preserveHierarchy = true; // the root stays <Model>, parts and sockets under it
             importer.importAnimation = false;
-            importer.animationType = ModelImporterAnimationType.None;
+            // Animals are skinned on their armature: without a rig type Unity drops the skin weights (no avatar, no clips)
+            bool skinned = CategoryOf(assetPath) == "Creatures";
+            importer.animationType = skinned ? ModelImporterAnimationType.Generic : ModelImporterAnimationType.None;
+            if (skinned) importer.avatarSetup = ModelImporterAvatarSetup.NoAvatar;
             importer.importCameras = false;
             importer.importLights = false;
             importer.importBlendShapes = false;
@@ -129,6 +132,17 @@ namespace BattleOfAges.EditorTools
             Finish(report);
         }
 
+        /// <summary>Batch: converts only the FBX in the CONVERT_MODEL environment variable (e.g. Assets/Models/Creatures/Wolf.fbx),
+        /// leaving every other model's asset as it is (ConvertAll rewrites them all).</summary>
+        public static void ConvertOne()
+        {
+            string path = Environment.GetEnvironmentVariable("CONVERT_MODEL");
+            AssetDatabase.Refresh();
+            var report = new List<string>();
+            if (string.IsNullOrEmpty(path) || Convert(path, report) == null) report.Add($"CONVERT_MODEL '{path}': not a model in Assets/Models/<category>/");
+            Finish(report);
+        }
+
         /// <summary>Converts one FBX and saves (or updates) its ImportedModel asset; null if the file is not a model path.</summary>
         public static ImportedModel Convert(string fbxPath, List<string> report)
         {
@@ -137,7 +151,8 @@ namespace BattleOfAges.EditorTools
             var source = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
             if (source == null) { report.Add($"{fbxPath}: not loaded"); return null; }
             var importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
-            if (importer != null && (!importer.isReadable || !importer.bakeAxisConversion || !importer.preserveHierarchy))
+            if (importer != null && (!importer.isReadable || !importer.bakeAxisConversion || !importer.preserveHierarchy
+                                     || (category == "Creatures" && importer.animationType != ModelImporterAnimationType.Generic)))
             {
                 importer.SaveAndReimport(); // imported before this tool existed
                 source = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
@@ -183,7 +198,7 @@ namespace BattleOfAges.EditorTools
                     if (fresh == null || !old.TryGetValue(fresh.name, out Mesh kept)) return fresh;
                     old.Remove(fresh.name);
                     string name = fresh.name;
-                    EditorUtility.CopySerialized(fresh, kept);
+                    CopyMeshData(fresh, kept); // CopySerialized left a part's old UVs in place (deer antlers, 2026-11-29)
                     kept.name = name;
                     UnityEngine.Object.DestroyImmediate(fresh);
                     return kept;
@@ -199,6 +214,31 @@ namespace BattleOfAges.EditorTools
             if (existing != null) UnityEngine.Object.DestroyImmediate(model);
             report.Add($"  -> {outPath}");
             return target;
+        }
+
+        /// <summary>Overwrites every vertex stream and index list of kept with fresh's (kept stays the same sub-asset).</summary>
+        private static void CopyMeshData(Mesh fresh, Mesh kept)
+        {
+            kept.Clear();
+            kept.indexFormat = fresh.indexFormat;
+            kept.vertices = fresh.vertices;
+            kept.normals = fresh.normals;
+            kept.tangents = fresh.tangents;
+            kept.colors = fresh.colors;
+            for (int channel = 0; channel < 8; channel++)
+            {
+                var attribute = UnityEngine.Rendering.VertexAttribute.TexCoord0 + channel;
+                if (!fresh.HasVertexAttribute(attribute)) continue;
+                int dimension = fresh.GetVertexAttributeDimension(attribute); // keep it: uv0 is 2D, the surfaces in uv2 3D
+                if (dimension == 2) { var uv = new List<Vector2>(); fresh.GetUVs(channel, uv); kept.SetUVs(channel, uv); }
+                else if (dimension == 3) { var uv = new List<Vector3>(); fresh.GetUVs(channel, uv); kept.SetUVs(channel, uv); }
+                else { var uv = new List<Vector4>(); fresh.GetUVs(channel, uv); kept.SetUVs(channel, uv); }
+            }
+            kept.boneWeights = fresh.boneWeights;
+            kept.bindposes = fresh.bindposes;
+            kept.subMeshCount = fresh.subMeshCount;
+            for (int i = 0; i < fresh.subMeshCount; i++) kept.SetTriangles(fresh.GetTriangles(i), i);
+            kept.bounds = fresh.bounds;
         }
 
         private static void Finish(List<string> report)

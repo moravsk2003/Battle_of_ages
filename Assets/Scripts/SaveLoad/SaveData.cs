@@ -177,6 +177,7 @@ namespace BattleOfAges.SaveLoad
         public List<TreeSave> Trees = new List<TreeSave>();
         public List<CampSave> Camps = new List<CampSave>();
         public List<string> KilledAnimals = new List<string>();
+        public List<string> PickedPebbles = new List<string>();
     }
 
     [Serializable]

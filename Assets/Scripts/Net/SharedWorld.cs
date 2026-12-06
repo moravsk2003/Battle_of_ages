@@ -100,7 +100,11 @@ namespace BattleOfAges.Net
             return fresh;
         }
 
-        /// <summary>This machine's own lasting name as a guest.</summary>
+        /// <summary>
+        /// This machine's own lasting name as a guest. Two games started on one computer share PlayerPrefs, so the host would
+        /// take them for one guest (KNOWN_ISSUES 46): start the second with <c>-netprofile &lt;name&gt;</c> and it gets its own
+        /// token (the same one every time it is started with that name).
+        /// </summary>
         public static string LocalToken
         {
             get
@@ -113,8 +117,18 @@ namespace BattleOfAges.Net
                     PlayerPrefs.SetString(key, token);
                     PlayerPrefs.Save();
                 }
-                return token;
+                string profile = ProfileFrom(Environment.GetCommandLineArgs());
+                return profile == null ? token : token + "-" + profile;
             }
+        }
+
+        /// <summary>The name after <c>-netprofile</c>, or null when there is none.</summary>
+        public static string ProfileFrom(string[] args)
+        {
+            int i = args == null ? -1 : Array.IndexOf(args, "-netprofile");
+            if (i < 0 || i + 1 >= args.Length) return null;
+            string name = args[i + 1].Trim();
+            return name.Length == 0 || name.StartsWith("-") ? null : name;
         }
     }
 }

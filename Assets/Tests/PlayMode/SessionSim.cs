@@ -74,6 +74,7 @@ namespace BattleOfAges.PlayModeTests
             BoxCollider box = ground.AddComponent<BoxCollider>();
             box.center = new Vector3(Centre.x, -0.5f, Centre.z);
             box.size = new Vector3(4000f, 1f, 4000f);
+            ground.AddComponent<BattleOfAges.World.GroundSurface>();
             spawned.Add(ground);
 
             NpcKingdom player = NpcKingdom.Found(Centre, "Гравець", kingClass: cls, team: UnitSpatialGrid.TeamPlayer);
@@ -178,6 +179,7 @@ namespace BattleOfAges.PlayModeTests
             BoxCollider box = ground.AddComponent<BoxCollider>();
             box.center = new Vector3(0f, -0.5f, 0f);
             box.size = new Vector3(5000f, 1f, 5000f);
+            ground.AddComponent<BattleOfAges.World.GroundSurface>();
             spawned.Add(ground);
 
             Vector3 p1 = new Vector3(-dist * 0.5f, 0f, 0f);
@@ -395,12 +397,13 @@ namespace BattleOfAges.PlayModeTests
                     Diplomacy.Reset(neutral: false);
                     if (UnityEngine.Object.FindAnyObjectByType<WorldClockDriver>() == null)
                         spawned.Add(new GameObject("WorldClock", typeof(WorldClockDriver)));
-                    if (GameObject.Find("Ground") == null)
+                    if (BattleOfAges.World.GroundSurface.Active.Count == 0)
                     {
                         var ground = new GameObject("Ground");
                         BoxCollider box = ground.AddComponent<BoxCollider>();
                         box.center = new Vector3(0f, -0.5f, 0f);
                         box.size = new Vector3(5000f, 1f, 5000f);
+                        ground.AddComponent<BattleOfAges.World.GroundSurface>();
                         spawned.Add(ground);
                     }
 
@@ -714,6 +717,7 @@ namespace BattleOfAges.PlayModeTests
                     BoxCollider box = ground.AddComponent<BoxCollider>();
                     box.center = new Vector3(arena.x, -0.5f, arena.z);
                     box.size = new Vector3(400f, 1f, 400f);
+                    ground.AddComponent<BattleOfAges.World.GroundSurface>();
                     bag.Add(ground);
 
                     UnityEngine.Random.InitState(100 + rep * 17);
@@ -1173,6 +1177,7 @@ namespace BattleOfAges.PlayModeTests
                 BoxCollider box = ground.AddComponent<BoxCollider>();
                 box.center = new Vector3(1000f, -0.5f, 1000f);
                 box.size = new Vector3(5000f, 1f, 5000f);
+                ground.AddComponent<BattleOfAges.World.GroundSurface>();
                 batchGlobals.Add(ground);
 
                 int cols = Mathf.Max(1, Mathf.CeilToInt(Mathf.Sqrt(bCount)));

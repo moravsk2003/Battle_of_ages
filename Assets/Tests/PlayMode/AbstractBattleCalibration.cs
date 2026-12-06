@@ -149,6 +149,7 @@ namespace BattleOfAges.PlayModeTests
             BoxCollider box = ground.AddComponent<BoxCollider>();
             box.center = new Vector3(Far.x, -0.5f, Far.z);
             box.size = new Vector3(100f, 1f, 100f);
+            ground.AddComponent<BattleOfAges.World.GroundSurface>();
             spawned.Add(ground);
             foreach (UnitRank rank in new[] { UnitRank.Person, UnitRank.Warrior, UnitRank.Knight, UnitRank.Captain })
                 foreach (int gear in new[] { 1, 3, 4 })
@@ -188,6 +189,7 @@ namespace BattleOfAges.PlayModeTests
                 BoxCollider floor = again.AddComponent<BoxCollider>();
                 floor.center = new Vector3(Far.x, -0.5f, Far.z);
                 floor.size = new Vector3(100f, 1f, 100f);
+                again.AddComponent<BattleOfAges.World.GroundSurface>();
                 spawned.Add(again);
             }
             Clear();
@@ -213,6 +215,7 @@ namespace BattleOfAges.PlayModeTests
                     BoxCollider box = ground.AddComponent<BoxCollider>();
                     box.center = new Vector3(Far.x, -0.5f, Far.z);
                     box.size = new Vector3(600f, 1f, 600f);
+                    ground.AddComponent<BattleOfAges.World.GroundSurface>();
                     spawned.Add(ground);
                     var a = new List<HostileMobAI>();
                     var b = new List<HostileMobAI>();

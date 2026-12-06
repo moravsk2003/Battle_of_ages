@@ -36,6 +36,7 @@ namespace BattleOfAges.EditorTools
                 ground.name = "Ground";
                 ground.transform.position = Vector3.zero;
                 ground.transform.localScale = new Vector3(10f, 1f, 10f); // 100x100 world area
+                ground.AddComponent<BattleOfAges.World.GroundSurface>();
                 Undo.RegisterCreatedObjectUndo(ground, "Create Ground");
             }
 

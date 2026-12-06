@@ -26,9 +26,9 @@ namespace BattleOfAges.PlayModeTests
             KingdomRealm.Clear();
         }
 
-        private static NpcKingdom Kingdom(int hall, int people)
+        private static NpcKingdom Kingdom(int hall, int people, int team = -1)
         {
-            NpcKingdom k = NpcKingdom.Found(Site, "Тестове місто", 0, -1, HeroClass.Tank);
+            NpcKingdom k = NpcKingdom.Found(Site, "Тестове місто", 0, -1, HeroClass.Tank, team);
             k.Economy.HallLevel = hall;
             for (int i = k.Population; i < people; i++) k.AddSubject(UnitRank.Person, Site + Vector3.right * 6f);
             return k;
@@ -81,7 +81,7 @@ namespace BattleOfAges.PlayModeTests
         [UnityTest, Timeout(120000)]
         public IEnumerator AUnit_GoesThroughTheWay_NotThroughTheWall()
         {
-            NpcKingdom k = Kingdom(3, 2);
+            NpcKingdom k = Kingdom(3, 2, UnitSpatialGrid.TeamPlayer);
             k.Town.RaiseAllNow();
             yield return null;
             Vector3 home = k.Home;

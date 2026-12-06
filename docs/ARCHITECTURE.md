@@ -37,7 +37,7 @@
   `SiegeLadder.Active`, `StorageChestNode.ActiveChests`. Об'єкт сам записується при `OnEnable` і виписується при `OnDisable`.
 - **Статичні події:** `HealthComponent.AnyDamaged` (сповіщення про напад, числа урону), `Equipment.AnyChanged`,
   `KeybindsManager.OnKeybindsChanged`, `AttackAlerts.Raised`. Хто підписався в `OnEnable`, відписується в `OnDisable`.
-- **Хто є хто — не за іменем.** Позначки: `BuildGhost` (примара будівлі), `RtsUnit.IsVillager`. Ім'я об'єкта читаємо
+- **Хто є хто — не за іменем.** Позначки: `BuildGhost` (примара будівлі), `GroundSurface` (поверхня землі — базова `SteppeTerrain`, тестова підлога; чанки `ProceduralBiomeChunk` і `TerrainCollider` також розпізнає `GroundSurface.Is`), `RtsUnit.IsVillager`. Ім'я об'єкта читаємо
   лише для показу й для старих об'єктів сцени (одне місце в `RtsUnit.Awake`).
 
 ## 3. Юніти й світ
@@ -196,9 +196,7 @@
   `UiSound` (інтерфейс), `GameSound` (світ і бій), `GameMusic`, `Ambience`.
 - **Окремі вікна:** `HeroUI` (H), `EquipmentUI` (C), `WorkbenchUI`, `WorldMapUI` (N), `DiplomacyUI` (J), `EnvoyOfferUI` (розмова з послом у залі), `PriorityEditorUI` (військовий штаб), `LobbyUI` (мережеве лобі), `NetPauseUI`
   (пауза для всіх, F6), `DevEditorUI` (редактор тестувальника, F8, лише одиночна гра), `HelpUI` (F1).
-- **Вікна носять тему від побудови.** Меню паузи зі сцени й інвентар, зібрані частково без теми, один раз оформлюють
-  себе самі (`UiTheme.RestyleTree` на собі); загального проходу по всіх полотнах (`UiRestyler`) більше немає. `UiBoot`
-  лише ставить HUD і масштаб інтерфейсу. Нове будувати будівниками `UiTheme`.
+- **Вікна носять тему від побудови.** Усі вікна, включно з меню паузи (`PauseMenuController`, створюється в `UiBoot`), будуються кодом через `UiTheme`; лише інвентар, зібраний частково без теми, один раз оформлює себе сам (`UiTheme.RestyleTree` на собі); загального проходу по всіх полотнах (`UiRestyler`) більше немає. `UiBoot` ставить HUD, меню паузи й масштаб інтерфейсу. Нове будувати будівниками `UiTheme`.
 - Вікна — `GameWindows` (що відкрите, `BlockGameplay`, закрити все).
 
 ## 6. Тести й інструменти
@@ -262,6 +260,4 @@
 1. **Стан і показ змішані** в MonoBehaviour юнітів і будівель. Накази з інтерфейсу вже йдуть командами (`CommandBus`), стан
    королівств, армій і героїв — даними (`WorldState`), але юніт поруч і досі живе в компонентах (`GAME_DESIGN.md` §14.3).
    Нові системи (стосунки §22) робити одразу як дані + команди.
-2. Меню паузи живе в сцені (`SetupPauseMenuTool`) і дооформлюється під час гри; зібрати його кодом, як решту вікон.
-3. Великі класи: `NpcResourceGatherer`, `RtsUnit`, `SaveSystem`, `NpcKingdom` — ділити на частини, як `StrategyHud`.
-4. `AIBaseController.IsTerrain` ще впізнає землю за іменем об'єкта.
+2. Великі класи: `NpcResourceGatherer`, `RtsUnit`, `SaveSystem`, `NpcKingdom` — ділити на частини, як `StrategyHud`.
