@@ -26,19 +26,26 @@ namespace BattleOfAges.Combat
         /// The abstract battle (§6.2), fitted to real ones (AbstractBattleCalibration, AbstractBattleTests): how many can strike
         /// at once (Base + PerRoot x root of the larger side) and the share of their damage per second that lands.
         /// </summary>
-        public static float AbstractFrontBase = 6f, AbstractFrontPerRoot = 8f, AbstractDamageShare = 0.8f;
+        public static float AbstractFrontBase = 6f, AbstractFrontPerRoot = 10f, AbstractDamageShare = 1.6f;
         /// <summary>
         /// Also fitted: the share of a shooter's damage per second that lands (some arrows miss), the seconds the sides close in
         /// before swords meet (only shots till then), how many swords a town's ways hold, and a hero's skills on top of its blows.
         /// Refitted 2026-11-22 after people 25 HP, warriors 50 HP and the captain (41 battles, 4 runs each): losses 11.5% off, the
         /// winner right in 28 of 33 - short of AbstractBattleTests' 10% / 90%: it still undervalues a smaller, stronger or better
-        /// armoured side against a crowd (warriors gear 3 vs 1, knights, captains). Before (2026-11-15, 38 battles, 2 runs each): losses 6% off, the winner right in 35 of 36, the
-        /// length 28% off (even fights: the real ones tip over by chance and end sooner). The town's ways hold 24: a real town's
+        /// armoured side against a crowd (warriors gear 3 vs 1, knights, captains). Refitted 2026-12-06 on a fresh calibration
+        /// (41 battles, after anti-kite and the melee creep fix) with AbstractPerTarget and AbstractArmourWeight added: losses 8.6%
+        /// off, the winner right in 31 of 34, the length 27% off; the misses left are a few strong ones or archers against a crowd. Before (2026-11-15, 38 battles, 2 runs each): losses 6% off, the winner right in 35 of 36, the
+        /// length 28% off (even fights: the real ones tip over by chance and end sooner). The town's ways hold 48 since 2026-12-06 (64 fits a little better but then a wall costs nothing) (24 before): a real town's
         /// people go out through them to fight, so its wall narrows the battle little.
         /// </summary>
-        public static float AbstractRangedShare = 0.8f, AbstractApproachSeconds = 4f, AbstractGateFront = 24f, AbstractHeroSkillFactor = 1f;
+        public static float AbstractRangedShare = 0.8f, AbstractApproachSeconds = 6f, AbstractGateFront = 48f, AbstractHeroSkillFactor = 1f;
         /// <summary>Fitted too: a side down to this many units is beaten (units die whole: the last few fall at once, not in a long tail).</summary>
         public static float AbstractLastUnits = 0.5f;
+        /// <summary>
+        /// Fitted too (2026-12-06): no more swords than this many per enemy can reach it at once (a crowd around a few strong ones
+        /// gets in its own way), and how much armour weighs (1: as the items say; more: an armoured unit loses fewer of its own whole than the pool reckons).
+        /// </summary>
+        public static float AbstractPerTarget = 2.5f, AbstractArmourWeight = 1.4f;
         /// <summary>Hero XP for killing a person, warrior, knight, general (§8; was 2 / 4 / 10, the author's word 2026-11-22).</summary>
         public static int[] RankKillXp = { 3, 5, 15, 30, 50 };
         /// <summary>A hero has this many times the HP and strength of its rank (§7.1).</summary>

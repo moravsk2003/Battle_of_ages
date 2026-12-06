@@ -352,6 +352,7 @@ namespace BattleOfAges.AI
             if (units <= 0f) return 0f;
             float front = GameBalance.AbstractFrontBase + GameBalance.AbstractFrontPerRoot * Mathf.Sqrt(Mathf.Max(units, enemies));
             if (walled) front = Mathf.Min(front, GameBalance.AbstractGateFront);
+            front = Mathf.Min(front, GameBalance.AbstractPerTarget * enemies); // a crowd around a few gets in its own way
             return Mathf.Min(units, front);
         }
 
@@ -374,7 +375,7 @@ namespace BattleOfAges.AI
             // It falls on the groups as they stand in the mass, each through its own armour (a mage's bolts through none)
             float total = to.Health;
             for (int i = 0; i < to.Pool.Length && total > 0f; i++)
-                to.Pool[i] = Mathf.Max(0f, to.Pool[i] - (dealt * (1f - to.Reduction[i]) + piercing) * (to.Pool[i] / total));
+                to.Pool[i] = Mathf.Max(0f, to.Pool[i] - (dealt * (1f - Mathf.Clamp01(to.Reduction[i] * GameBalance.AbstractArmourWeight)) + piercing) * (to.Pool[i] / total));
         }
 
         /// <summary>Fights it out on open ground to the end: no one is changed, the outcome is returned.</summary>
