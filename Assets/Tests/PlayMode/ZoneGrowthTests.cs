@@ -320,6 +320,38 @@ namespace BattleOfAges.PlayModeTests
         }
 
         [UnityTest, Timeout(120000)]
+        public IEnumerator TheFirstMine_GoesFirst_OtherZonesLeaveItsOre_AndAStalledZoneSaysWhy()
+        {
+            GameObject hall = BuildingPlacementSystem.CreateBuilding(BuildingType.TownHall);
+            hall.transform.position = new Vector3(0f, RtsUnit.GetTerrainHeight(Vector3.zero), 0f);
+            hall.GetComponent<BuildingNode>().OnBuilt();
+            spawned.Add(hall);
+            yield return null;
+            Assert.Greater(ZoneMap.Paint(new Vector3(60f, 0f, 60f), 10f, ZoneType.Mining, out _), 0);
+            Assert.Greater(ZoneMap.Paint(new Vector3(60f, 0f, -60f), 10f, ZoneType.Housing, out _), 0);
+            Assert.Greater(ZoneMap.Paint(new Vector3(-60f, 0f, 60f), 10f, ZoneType.Crafts, out _), 0);
+            BuildingDefinition mine = BuildingData.GetDefinition(BuildingType.Mine);
+
+            // A tester's houses took the ore down to one: the mine could not be paid, and nothing showed why
+            ResourceManager.Instance.SetState(500, new[] { new KeyValuePair<int, int>(0, mine.OreCost - 1) });
+            Grower().Tick();
+            yield return null;
+            Assert.AreEqual(0, ConstructionSite.All.Count, "the bench leaves the ore for the first mine");
+            bool said = false;
+            foreach (ZoneGrower.Stall s in ZoneGrower.Stalls) if (s.Zone == ZoneType.Mining) { said = true; Assert.IsFalse(string.IsNullOrEmpty(s.Why)); Assert.AreEqual(ZoneType.Mining, ZoneMap.At(s.At), "said over the zone"); }
+            Assert.IsTrue(said, "the mining zone says why it stands");
+
+            // Ore for a mine and a house, not both: the mine first
+            BuildingDefinition house = BuildingData.GetDefinition(BuildingType.WorkerHouse);
+            ResourceManager.Instance.SetState(500, new[] { new KeyValuePair<int, int>(0, Mathf.Max(mine.OreCost, house.OreCost)) });
+            Grower().Tick();
+            yield return null;
+            bool mineSite = false;
+            foreach (ConstructionSite s in ConstructionSite.All) if (s != null && s.Type == BuildingType.Mine) mineSite = true;
+            Assert.IsTrue(mineSite, "the mine's site set out first");
+        }
+
+        [UnityTest, Timeout(120000)]
         public IEnumerator AMarkedZone_GetsItsBuildings_OnFreeGround_AndThePays()
         {
             Vector3 at = new Vector3(60f, 0f, 60f);

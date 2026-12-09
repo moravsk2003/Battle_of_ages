@@ -104,12 +104,14 @@ namespace BattleOfAges.Utils
 
         /// <summary>
         /// Replaces the imported body of a freshly built (rest pose) knight rig; false if bones are missing. With a bow
-        /// the sculpt holds it in the left hand and has no shield (a bow takes both hands): an armoured archer.
+        /// the sculpt holds it in the left hand and has no shield (a bow takes both hands): an armoured archer. With a staff
+        /// (and no bow) it holds the mage's staff in the right hand, no sword and no shield: the mage told from afar.
         /// </summary>
-        public static bool Build(GameObject root, Transform model, Style look = null, bool bow = false)
+        public static bool Build(GameObject root, Transform model, Style look = null, bool bow = false, bool staff = false)
         {
             style = look ?? KnightStyle;
-            string Key = style.Key + (bow ? "Bow" : "");
+            staff &= !bow;
+            string Key = style.Key + (bow ? "Bow" : staff ? "Staff" : "");
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var sdf = new SdfCreature(root.transform)
             {
@@ -124,7 +126,7 @@ namespace BattleOfAges.Utils
                 if (rig == null) return false;
                 Body(sdf, rig);
                 Hands(sdf, rig);
-                Plate(sdf, rig, bow);
+                Plate(sdf, rig, bow, staff);
                 skins = sdf.ApplyWithLod(Key, NearCell, FarCell, NearScreenHeight, CullScreenHeight, oneRenderer: true);
                 Debug.Log($"[{Key}] declared and built in {timer.ElapsedMilliseconds} ms");
             }
@@ -309,7 +311,7 @@ namespace BattleOfAges.Utils
 
         // ------------------------------------------------------------------ hard-surface plate and gear
 
-        private static void Plate(SdfCreature sdf, Rig r, bool bow)
+        private static void Plate(SdfCreature sdf, Rig r, bool bow, bool staff)
         {
             sdf.RigidMesh(r.Head, Helm(r, true), Helm(r, false));
             for (int s = 0; s < 2; s++)
@@ -319,6 +321,7 @@ namespace BattleOfAges.Utils
                 sdf.RigidMesh(r.LowerLeg[s], Leg(r, s, true), Leg(r, s, false));
             }
             if (bow) sdf.RigidMesh(r.Palm[0], Bow(r.BowFrame, true), Bow(r.BowFrame, false));
+            else if (staff) sdf.RigidMesh(r.Palm[1], Staff(r.SwordFrame, true), Staff(r.SwordFrame, false));
             else
             {
                 sdf.RigidMesh(r.Palm[1], Sword(r.SwordFrame, true), Sword(r.SwordFrame, false));
@@ -726,6 +729,38 @@ namespace BattleOfAges.Utils
                 str[0, j] = bottom + off; str[1, j] = top + off;
             }
             kit.Grid(str, true, ClothS, (i, j) => new Color(0.86f, 0.82f, 0.70f));
+            return kit;
+        }
+
+        private static readonly Color Orb = new Color(0.38f, 0.68f, 1f);
+        private static readonly Vector3 OrbS = new Vector3(3f, 0.15f, 0.92f);
+
+        /// <summary>
+        /// The mage's staff through the fist along the frame's +Y (grip at the origin), as tall as its bearer's shoulder
+        /// over his head: a wooden shaft with a leather grip, a brass butt and collar, three prongs holding a blue orb.
+        /// </summary>
+        private static MeshKit Staff(Matrix4x4 m, bool near)
+        {
+            var kit = new MeshKit();
+            int seg = near ? 12 : 5;
+            kit.Lathe(m, new[] { V2(0f, -0.62f), V2(0.017f, -0.62f), V2(0.02f, 0.84f), V2(0f, 0.84f) }, seg, WoodS, (i, a) => Wood);
+            kit.Lathe(m, new[] { V2(0f, -0.66f), V2(0.016f, -0.67f), V2(0.023f, -0.64f), V2(0.023f, -0.58f), V2(0f, -0.58f) }, seg, BrassS, (i, a) => Brass);
+            kit.Lathe(m, new[] { V2(0f, 0.8f), V2(0.025f, 0.8f), V2(0.031f, 0.84f), V2(0.026f, 0.89f), V2(0f, 0.89f) }, seg, BrassS, (i, a) => style.Trim);
+            if (near)
+            {
+                kit.Lathe(m, new[] { V2(0f, -0.1f), V2(0.022f, -0.1f), V2(0.022f, 0.1f), V2(0f, 0.1f) }, seg, LeatherS, (i, a) => DarkLeather);
+                for (int k = 0; k < 3; k++)
+                    kit.Box(m * Matrix4x4.Rotate(Quaternion.Euler(0f, k * 120f, 0f)) * Matrix4x4.TRS(new Vector3(0.05f, 0.94f, 0f), Quaternion.Euler(0f, 0f, 12f), Vector3.one),
+                            new Vector3(0.013f, 0.11f, 0.013f), 0.003f, BrassS, _ => style.Trim);
+            }
+            int n = near ? 11 : 5;
+            var orb = new Vector2[n];
+            for (int k = 0; k < n; k++)
+            {
+                float t = -Mathf.PI * 0.5f + k / (n - 1f) * Mathf.PI;
+                orb[k] = V2(k == 0 || k == n - 1 ? 0f : 0.068f * Mathf.Cos(t), 0.97f + 0.068f * Mathf.Sin(t));
+            }
+            kit.Lathe(m, orb, near ? 16 : 6, OrbS, (i, a) => Orb);
             return kit;
         }
 

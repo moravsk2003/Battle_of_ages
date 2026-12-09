@@ -79,6 +79,8 @@ namespace BattleOfAges.Utils
             public readonly List<Vector3> V = new List<Vector3>(), N = new List<Vector3>(), S = new List<Vector3>();
             public readonly List<Color> C = new List<Color>();
             public readonly List<Vector2> U = new List<Vector2>(); // texture coordinates (textured models), else empty
+            public readonly List<Vector4> Tg = new List<Vector4>(); // the FBX import's MikkTSpace tangents, when every part had them
+            private bool allTangents = true;
             public readonly List<BoneWeight> W = new List<BoneWeight>(); // skin weights (indices into the model's Bones), one per vertex
             public bool Skinned; // any skinned mesh went in: the mesh keeps its weights
             public readonly List<int> T = new List<int>();
@@ -104,7 +106,10 @@ namespace BattleOfAges.Utils
                 }
                 Color[] colors = mesh.colors;
                 Vector2[] uvs = mesh.uv;
+                Vector4[] tangents = mesh.tangents;
                 bool hasNormals = normals.Length == verts.Length, hasColors = colors.Length == verts.Length, hasUv = uvs.Length == verts.Length;
+                bool hasTangents = tangents.Length == verts.Length;
+                if (!hasTangents) allTangents = false;
                 Matrix4x4 nm = toFrame.inverse.transpose;
                 bool mirrored = toFrame.determinant < 0f;
                 for (int sub = 0; sub < mesh.subMeshCount; sub++)
@@ -127,6 +132,11 @@ namespace BattleOfAges.Utils
                         C.Add(new Color(c.r, c.g, c.b, 1f).linear); // Blender and Unity colours are sRGB; the shader takes linear
                         S.Add(surface);
                         U.Add(hasUv ? uvs[i] : Vector2.zero);
+                        if (hasTangents)
+                        {
+                            Vector3 tg = toFrame.MultiplyVector(tangents[i]).normalized;
+                            Tg.Add(new Vector4(tg.x, tg.y, tg.z, mirrored ? -tangents[i].w : tangents[i].w));
+                        }
                         if (hasSkin)
                         {
                             BoneWeight w = skin[i];
@@ -160,7 +170,10 @@ namespace BattleOfAges.Utils
                 if (U.Count == V.Count)
                 {
                     mesh.SetUVs(0, U);
-                    mesh.RecalculateTangents(); // MikkTSpace-like, as the bake's tangent normal map expects
+                    // The bake's tangent space is MikkTSpace: the FBX import's tangents are that; Unity's RecalculateTangents is
+                    // not, and on a decimated mesh (long thin triangles) it drew black stripes across the ore rock's normal map
+                    if (allTangents && Tg.Count == V.Count) mesh.SetTangents(Tg);
+                    else mesh.RecalculateTangents();
                 }
                 if (Skinned && W.Count == V.Count) mesh.boneWeights = W.ToArray(); // bind poses come from the game's joints (ImportedModel.SpawnSkinned)
                 mesh.RecalculateBounds();

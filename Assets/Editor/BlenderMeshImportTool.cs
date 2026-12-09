@@ -94,6 +94,7 @@ namespace BattleOfAges.EditorTools
             importer.importLights = false;
             importer.importBlendShapes = false;
             importer.importNormals = ModelImporterNormals.Import;
+            importer.importTangents = ModelImporterTangents.CalculateMikk; // the bake's tangent space: the converter keeps these
             importer.meshCompression = ModelImporterMeshCompression.Off;
             importer.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription; // names and base colours
             importer.addCollider = false;
@@ -152,6 +153,7 @@ namespace BattleOfAges.EditorTools
             if (source == null) { report.Add($"{fbxPath}: not loaded"); return null; }
             var importer = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
             if (importer != null && (!importer.isReadable || !importer.bakeAxisConversion || !importer.preserveHierarchy
+                                     || importer.importTangents != ModelImporterTangents.CalculateMikk
                                      || (category == "Creatures" && importer.animationType != ModelImporterAnimationType.Generic)))
             {
                 importer.SaveAndReimport(); // imported before this tool existed

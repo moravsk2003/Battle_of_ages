@@ -287,7 +287,9 @@ namespace BattleOfAges.UI
             TownHall hall = TownHall.Viewed;
             ZoneGrower.Progress(zone, hall, out int cells, out int wanted, out int have, out int sites);
             string head = $"<b>{ZoneMap.Description(zone)}</b>  {CostText(zone)}\n";
-            if (cells == 0) return head + Loc.Pick("Тягніть ЛКМ по землі в межах золотого кола, ПКМ стирає. Робітники зведуть споруди самі.", "Drag LMB inside the golden circle, RMB erases. Workers will construct buildings automatically.");
+            if (cells == 0) return head + (ZonePainter.RightErases
+                ? Loc.Pick("Тягніть ЛКМ по землі в межах золотого кола, ПКМ стирає. Робітники зведуть споруди самі.", "Drag LMB inside the golden circle, RMB erases. Workers will construct buildings automatically.")
+                : Loc.Pick("Тягніть ЛКМ по землі в межах золотого кола, ПКМ рухає мапу, стерти — Delete. Робітники зведуть споруди самі.", "Drag LMB inside the golden circle, RMB moves the map, Delete erases. Workers will construct buildings automatically."));
 
             BuildingDefinition def = BuildingData.GetDefinition(ZoneGrower.BuildingOf(zone));
             int next = ZoneGrower.CellsPerBuilding(zone) * wanted + 1 - cells;

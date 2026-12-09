@@ -46,11 +46,12 @@ namespace BattleOfAges.Utils
             HumanoidModelBuilder.HumanType want = progress == null || progress.IsHero ? current.Type : RankLooks.ModelFor(progress.Rank);
             Equipment gear = GetComponent<Equipment>();
             bool bow = gear != null && gear.HasBow;
+            bool staff = gear != null && gear.HasStaff && !bow;
             bool sculpted = RiggedCharacterBuilder.IsSculpted(want);
-            if (current.Type == want && (!current.Sculpted || current.SculptedBow == bow)) return false;
+            if (current.Type == want && (!current.Sculpted || (current.SculptedBow == bow && current.SculptedStaff == staff))) return false;
 
             Transform old = current.transform;
-            GameObject fresh = HumanoidModelBuilder.CreateHumanoidModel(want, old.name, sculpted && bow);
+            GameObject fresh = HumanoidModelBuilder.CreateHumanoidModel(want, old.name, sculpted && bow, sculpted && staff);
             fresh.transform.SetParent(old.parent, false);
             fresh.transform.localPosition = old.localPosition;
             fresh.transform.localRotation = old.localRotation;

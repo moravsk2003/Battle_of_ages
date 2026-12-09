@@ -25,10 +25,11 @@ namespace BattleOfAges.Utils
         }
 
         /// <param name="bow">A sculpted knight or general holding a bow instead of sword and shield (CharacterGear.Sculpted).</param>
-        public static GameObject CreateHumanoidModel(HumanType type, string name = "HumanoidModel", bool bow = false)
+        /// <param name="staff">A sculpted one holding the mage's staff instead (ignored with a bow).</param>
+        public static GameObject CreateHumanoidModel(HumanType type, string name = "HumanoidModel", bool bow = false, bool staff = false)
         {
             // Prefer the rigged, animated FBX characters; fall back to the procedural primitive build.
-            GameObject rigged = RiggedCharacterBuilder.TryCreate(type, name, bow);
+            GameObject rigged = RiggedCharacterBuilder.TryCreate(type, name, bow, staff);
             if (rigged != null) return rigged;
             if (type == HumanType.Bandit || type == HumanType.Goblin || type == HumanType.Soldier) type = HumanType.Villager;
             else if (type == HumanType.Warlord || type == HumanType.General || type == HumanType.Captain) type = HumanType.KnightGuard;

@@ -15,7 +15,7 @@ namespace BattleOfAges.PlayModeTests
     /// that faces the sun (helmet, shield, sword close-ups), an attack and a walk strip, a squad and a battle line at
     /// distance. CAPTURE_ROLE = KnightGuard / HeroPlayer / Warlord, CAPTURE_VIEWS = 1..14 (priority order),
     /// CAPTURE_FROM = first view, CAPTURE_LIST = "3,8,10" (view numbers), CAPTURE_LOD = 1 (distant meshes up close),
-    /// CAPTURE_DIR = output folder.
+    /// CAPTURE_DIR = output folder, CAPTURE_STAFF = 1 (the mage's staff in hand).
     /// </summary>
     [Explicit("Visual capture tool, run on demand")]
     public class KnightCapture
@@ -50,7 +50,7 @@ namespace BattleOfAges.PlayModeTests
             GameObject Make(Vector3 pos, Quaternion rot, string name)
             {
                 pos.y = InfiniteWorldManager.GetSampledTerrainHeight(pos.x, pos.z);
-                GameObject go = HumanoidModelBuilder.CreateHumanoidModel(role, name);
+                GameObject go = HumanoidModelBuilder.CreateHumanoidModel(role, name, staff: Environment.GetEnvironmentVariable("CAPTURE_STAFF") == "1");
                 go.transform.SetPositionAndRotation(pos, rot);
                 return go;
             }

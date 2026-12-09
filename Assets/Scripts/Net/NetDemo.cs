@@ -185,8 +185,17 @@ namespace BattleOfAges.Net
             var report = new StringBuilder();
             string asVersion = Arg(args, "-netdemoversion", "");
             if (asVersion.Length > 0) NetSession.VersionOverride = asVersion;
+            string saves = Arg(args, "-netdemosaves", ""); // (a folder of its own: the lobby step's autosave is not the player's)
+            if (saves.Length > 0) SaveSystem.FolderOverride = saves;
             report.AppendLine($"version {NetSession.GameVersion}");
-            if (host)
+            // "-netdemolobbysave <file>" (with -netdemostep lobby): the host opens its lobby from this save straight from the menu
+            string lobbySave = Arg(args, "-netdemolobbysave", "");
+            if (host && lobbySave.Length > 0)
+            {
+                SaveData from = JsonUtility.FromJson<SaveData>(File.ReadAllText(lobbySave));
+                report.AppendLine($"host opened a lobby of {lobbySave} ({new FileInfo(lobbySave).Length / 1024} KB): {NetSession.HostLobby(null, from, "demo", port)}");
+            }
+            else if (host)
             {
                 SaveSystem.NewGame(new CampaignSetup { Seed = 777, Size = World.WorldSettings.DefaultSize, Heroes = 16, KingShare = 0.75f, Class = HeroClass.Tank });
                 while (GameObject.Find("Player") == null) yield return null;
@@ -207,7 +216,7 @@ namespace BattleOfAges.Net
             // "-netdemostep leave": a guest changes its world and goes; "back": it comes back to see what it finds
             string step = Arg(args, "-netdemostep", "fight");
             NetSession.GuestSaveSeconds = 3f;
-            bool stepDone = false;
+            bool stepDone = lobbySave.Length > 0, lobbyStarted = false, guestReady = false, guestIn = false;
             string shot = Arg(args, "-netdemoshot", "");
             float knightsSeen = -1f;
             int knightStage = 0;
@@ -234,6 +243,24 @@ namespace BattleOfAges.Net
                     stepDone = true;
                     report.AppendLine($"t {frameNow:0}: the host sends everyone back to the lobby");
                     NetSession.HostBackToLobby();
+                }
+                // ... then the guest says it is ready, and the host starts the save's game again: the logs' "[Net timing]" lines time it
+                if (step == "lobby" && stepDone && host && NetSession.HostingLobby && now.Lobby != null && now.Lobby.Seats.Count > 1 && !lobbyStarted
+                    && NetSession.StartLobbyGame() == null)
+                {
+                    lobbyStarted = true;
+                    report.AppendLine($"t {frameNow:0}: the host starts the save's game from the lobby");
+                }
+                if (step == "lobby" && !host && now != null && now.Seated && now.Lobby != null && now.Welcome == null && !guestReady && (lobbySave.Length > 0 || frameNow > 25f))
+                {
+                    guestReady = true;
+                    NetSession.ChooseInLobby(new NetLobbyChoice { Name = "guest", Ready = true });
+                    report.AppendLine($"t {frameNow:0}: the guest is ready in the lobby");
+                }
+                if (step == "lobby" && !host && guestReady && !guestIn && now != null && now.Welcome != null && now.Seated)
+                {
+                    guestIn = true;
+                    report.AppendLine($"t {frameNow:0}: the guest has its welcome");
                 }
                 if (step == "duel" && now != null && duel == null)
                 {
@@ -405,8 +432,11 @@ namespace BattleOfAges.Net
                     });
                     if (blows > 0) now.StrikeShownBuilding(15, me2.GetComponent<CombatUnit>()); // and the guest's house at home
                 }
+                if (step == "hunt" && now != null) Hunt(host, now, report);
                 if (Time.realtimeSinceStartup < nextRow) continue;
                 nextRow = Time.realtimeSinceStartup + 5f;
+                if (step == "hunt")
+                    report.AppendLine($"t {Time.realtimeSinceStartup:0}: hunt: {(host ? $"spawned {huntAnimals.Count}, died {huntDied} (by the guest's body {huntDiedByGuest}, by others: {huntOthers}), kills told {NetSession.KillsSent}, by no one {NetSession.DeathsByNoOne}" : $"strikes {huntStrikes}, bodies fell here {huntFell}, kills told here {NetSession.KillsReceived}, credited {NetSession.KillsCredited}, striker gone {NetSession.KillsStrikerGone}, hero xp gained {HeroTotalXp() - huntXp0}, level {GameObject.Find("Player")?.GetComponent<HeroProgress>()?.Level}")}");
                 NetSession s = NetSession.Current;
                 GameObject me = GameObject.Find("Player");
                 string other = "not seen";
@@ -427,6 +457,95 @@ namespace BattleOfAges.Net
             File.WriteAllText(log, report.ToString());
             NetSession.Stop();
             Application.Quit(0);
+        }
+
+        // "-netdemostep hunt": the host stands by animals of its own; the guest alone strikes them down (its hero's experience)
+        private readonly System.Collections.Generic.List<HealthComponent> huntAnimals = new System.Collections.Generic.List<HealthComponent>();
+        private int huntDied, huntDiedByGuest, huntStrikes, huntFell, huntXp0 = -1;
+        private string huntOthers = "";
+        private float huntNext;
+        private readonly System.Collections.Generic.HashSet<RemoteBody> huntStruck = new System.Collections.Generic.HashSet<RemoteBody>();
+
+        private static int HeroTotalXp()
+        {
+            GameObject me = GameObject.Find("Player");
+            HeroProgress p = me != null ? me.GetComponent<HeroProgress>() : null;
+            if (p == null) return 0;
+            int xp = p.Xp;
+            for (int l = 1; l < p.Level; l++) xp += HeroProgress.XpForLevelUp(l);
+            return xp;
+        }
+
+        private void Hunt(bool host, NetSession now, StringBuilder report)
+        {
+            if (Time.realtimeSinceStartup < huntNext) return;
+            huntNext = Time.realtimeSinceStartup + 0.25f;
+            GameObject me = GameObject.Find("Player");
+            if (me == null) return;
+            if (host)
+            {
+                bool guestSeen = false;
+                now.Remote.ForEachHero(_ => guestSeen = true);
+                if (!guestSeen || huntAnimals.Count > 0) return;
+                for (int i = 0; i < 12; i++)
+                {
+                    AnimalType type = i % 4 == 3 ? AnimalType.Wolf : AnimalType.Deer;
+                    GameObject a = AnimalModelBuilder.CreateAnimalPrefab(type, $"Hunt_{type}_{i}");
+                    float angle = i * Mathf.PI * 2f / 12f;
+                    Vector3 at = me.transform.position + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 14f;
+                    at.y = RtsUnit.GetTerrainHeight(at);
+                    a.transform.position = at;
+                    HealthComponent hp = a.GetComponent<HealthComponent>();
+                    huntAnimals.Add(hp);
+                    hp.OnDeath += () =>
+                    {
+                        huntDied++;
+                        CombatUnit by = hp.LastAttacker;
+                        if (by != null && by.GetComponent<RemoteBody>() != null) huntDiedByGuest++;
+                        else huntOthers += (by != null ? by.name : "none") + ";";
+                    };
+                }
+                report.AppendLine($"t {Time.realtimeSinceStartup:0}: hunt: 12 animals put round the host's hero");
+                return;
+            }
+            if (huntXp0 < 0)
+            {
+                me.GetComponent<HeroProgress>()?.AddXp(95); // (the first kill or two take it past level 2)
+                huntXp0 = HeroTotalXp();
+            }
+            HealthComponent mine = me.GetComponent<HealthComponent>();
+            if (mine != null) mine.InvulnerableUntil = Time.time + 5f; // (wolves bite back: the count is the point, not the fight)
+            foreach (RemoteBody b in huntStruck) if (b == null || !b.Health.IsAlive) huntFell++;
+            huntStruck.RemoveWhere(b => b == null || !b.Health.IsAlive);
+            RemoteBody best = null;
+            float bestD = 80f;
+            foreach (RemoteBody b in FindObjectsByType<RemoteBody>(FindObjectsSortMode.None))
+            {
+                if (b.Owner != 0 || b.IsBuilding || b.Id == UnitSnapshotWriter.HeroId || b.Health == null || !b.Health.IsAlive || !b.name.StartsWith("Remote_")) continue;
+                if (b.GetComponentInChildren<CharacterGear>() != null) continue; // people (the host's own): only animals
+                float d = Vector3.Distance(b.transform.position, me.transform.position);
+                if (d < bestD) { bestD = d; best = b; }
+            }
+            CharacterController cc = me.GetComponent<CharacterController>();
+            if (best == null)
+            {
+                // Not there yet: it goes up to the host's hero first (its animals are round it)
+                if (!now.Remote.TryGet(0, UnitSnapshotWriter.HeroId, out Vector3 hostAt, out _) || Vector3.Distance(hostAt, me.transform.position) < 10f) return;
+                hostAt += new Vector3(3f, 0f, 3f);
+                hostAt.y = RtsUnit.GetTerrainHeight(hostAt) + 0.5f;
+                if (cc != null) cc.enabled = false;
+                me.transform.position = hostAt;
+                if (cc != null) cc.enabled = true;
+                return;
+            }
+            Vector3 to = best.transform.position + (me.transform.position - best.transform.position).normalized * 1.5f;
+            to.y = RtsUnit.GetTerrainHeight(to) + 0.1f;
+            if (cc != null) cc.enabled = false;
+            me.transform.position = to;
+            me.transform.LookAt(new Vector3(best.transform.position.x, to.y, best.transform.position.z));
+            if (cc != null) cc.enabled = true;
+            CombatUnit sword = me.GetComponent<CombatUnit>();
+            if (sword != null && sword.TryAttack(best.Health)) { huntStrikes++; huntStruck.Add(best); }
         }
 
         /// <summary>This hero was last struck by another player's unit, and knows whose (its body here).</summary>

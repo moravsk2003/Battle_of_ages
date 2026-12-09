@@ -40,7 +40,7 @@ Shader "Custom/AtmosphericSky"
             CBUFFER_START(UnityPerMaterial)
                 float4 _ZenithColor, _HorizonColor, _GroundColor, _SunColor, _CloudColor, _CloudShadowColor;
                 float _HorizonSharpness, _SunSize, _SunHaloStrength, _CloudCoverage, _CloudSoftness, _CloudScale, _CloudSpeed, _Exposure;
-                float4 _MoonDir;
+                float4 _MoonDir, _SunDir;
                 float _MoonPhase, _MoonVis, _Night;
             CBUFFER_END
 
@@ -72,7 +72,9 @@ Shader "Custom/AtmosphericSky"
             half4 frag(Varyings i) : SV_Target
             {
                 float3 dir = normalize(i.dir);
-                float3 sunDir = normalize(_MainLightPosition.xyz);
+                // The sun's own direction: after sunset the main light comes from the (raised) moon, and a disk drawn
+                // there showed as a second moon at dusk
+                float3 sunDir = dot(_SunDir.xyz, _SunDir.xyz) > 0.5 ? normalize(_SunDir.xyz) : normalize(_MainLightPosition.xyz);
                 float up = dir.y;
 
                 // Sky gradient (exponential towards the horizon) and haze below it

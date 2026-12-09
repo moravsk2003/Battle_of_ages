@@ -168,8 +168,37 @@ namespace BattleOfAges.Resources
             return root;
         }
 
+        /// <summary>Share of the screen height below which the Blender rock draws its far mesh (~220 tris; ~20 m away).</summary>
+        private const float ImportedNear = 0.06f;
+        private static ImportedModel imported;
+        private static bool lookedForImported;
+
+        /// <summary>
+        /// The Blender ore rock (Art/Blender/Props/OreRock.py: veined stone with gold nuggets, baked, same frame as the
+        /// code-built one), or null (a real C# null) when it is not imported or ORE_CODE=1 (same-day A/B).
+        /// </summary>
+        private static ImportedModel Imported
+        {
+            get
+            {
+                if (!lookedForImported)
+                {
+                    lookedForImported = true;
+                    if (System.Environment.GetEnvironmentVariable("ORE_CODE") == "1") return null;
+                    ImportedModel m = ImportedModel.Load("Props", "OreRock");
+                    imported = m != null && m.Parts.Count > 0 && m.Parts[0].Mesh != null && m.Far != null ? m : null;
+                }
+                return imported;
+            }
+        }
+
         private static void BuildVisual(Transform root)
         {
+            if (Imported is ImportedModel m)
+            {
+                BuildImported(root, m);
+                return;
+            }
             EnsureMeshes();
             Material stoneMat = ProceduralVisualMaterials.Get(ProceduralVisualMaterials.Surface.Stone, new Color(0.42f, 0.40f, 0.38f), 0.05f, 0.25f);
             Material oreMat = ProceduralVisualMaterials.Get(ProceduralVisualMaterials.Surface.Gold, new Color(1.0f, 0.78f, 0.22f), 0.85f, 0.75f);
@@ -186,6 +215,32 @@ namespace BattleOfAges.Resources
             lod.RecalculateBounds();
         }
 
+        /// <summary>One renderer near (rock and nuggets in one mesh), one far, both on the model's one material.</summary>
+        private static void BuildImported(Transform root, ImportedModel m)
+        {
+            var visual = new GameObject("VisualModel");
+            visual.transform.SetParent(root, false);
+            Material material = m.Material;
+            MeshRenderer near = Draw("Body", visual.transform, m.Parts[0].Mesh, material);
+            MeshRenderer far = Draw("Far", visual.transform, m.Far, material);
+            LODGroup lod = root.GetComponent<LODGroup>();
+            if (lod == null) lod = root.gameObject.AddComponent<LODGroup>();
+            lod.SetLODs(new[] { new LOD(ImportedNear, new Renderer[] { near }), new LOD(CullScreenHeight, new Renderer[] { far }) });
+            lod.RecalculateBounds();
+        }
+
+        private static MeshRenderer Draw(string name, Transform parent, Mesh mesh, Material material)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = material;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; // (as the code-built one: hundreds of them)
+            r.receiveShadows = true;
+            return r;
+        }
+
         private static void Part(string name, Transform parent, Mesh mesh, Material material)
         {
             var go = new GameObject(name);
@@ -199,13 +254,25 @@ namespace BattleOfAges.Resources
             r.receiveShadows = true;
         }
 
-        /// <summary>A pebble kept in the scene with an older look (a rock with two cylinders on it) is made anew.</summary>
+        /// <summary>A pebble kept in the scene with an older look (the code-built rock, or older still) is made anew.</summary>
         private void Awake()
         {
             Transform visual = transform.Find("VisualModel");
-            Transform rock = visual != null ? visual.Find("RockCore") : null;
-            MeshFilter mf = rock != null ? rock.GetComponent<MeshFilter>() : null;
-            if (mf != null && mf.sharedMesh != null && mf.sharedMesh.name == "OreRock" && visual.Find("OreNuggets") != null) return;
+            if (visual != null)
+            {
+                if (Imported is ImportedModel m)
+                {
+                    Transform body = visual.Find("Body");
+                    MeshFilter bf = body != null ? body.GetComponent<MeshFilter>() : null;
+                    if (bf != null && bf.sharedMesh == m.Parts[0].Mesh) return;
+                }
+                else
+                {
+                    Transform rock = visual.Find("RockCore");
+                    MeshFilter mf = rock != null ? rock.GetComponent<MeshFilter>() : null;
+                    if (mf != null && mf.sharedMesh != null && mf.sharedMesh.name == "OreRock" && visual.Find("OreNuggets") != null) return;
+                }
+            }
             if (visual != null)
             {
                 visual.SetParent(null, false);

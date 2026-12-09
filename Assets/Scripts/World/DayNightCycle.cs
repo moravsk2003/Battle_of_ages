@@ -36,6 +36,7 @@ namespace BattleOfAges.World
         private static readonly int CloudColorId = Shader.PropertyToID("_CloudColor");
         private static readonly int CloudShadowColorId = Shader.PropertyToID("_CloudShadowColor");
         private static readonly int MoonDirId = Shader.PropertyToID("_MoonDir");
+        private static readonly int SunDirId = Shader.PropertyToID("_SunDir");
         private static readonly int MoonPhaseId = Shader.PropertyToID("_MoonPhase");
         private static readonly int MoonVisId = Shader.PropertyToID("_MoonVis");
         private static readonly int NightId = Shader.PropertyToID("_Night");
@@ -148,6 +149,8 @@ namespace BattleOfAges.World
                 sky.SetColor(CloudShadowColorId, Color.Lerp(new Color(0.06f, 0.07f, 0.12f) * moonlit, skyCloudShadow, day));
                 Vector3 moonDir = yaw * towardsMoon;
                 sky.SetVector(MoonDirId, new Vector4(moonDir.x, moonDir.y, moonDir.z, 0f));
+                Vector3 sunDir = yaw * towards; // the sun's real place, not the light's (which follows the moon at night)
+                sky.SetVector(SunDirId, new Vector4(sunDir.x, sunDir.y, sunDir.z, 0f));
                 sky.SetFloat(MoonPhaseId, phase);
                 sky.SetFloat(MoonVisId, Smooth(-0.02f, 0.06f, moonElevation) * Mathf.Lerp(1f, 0.3f, day)); // pale by day
                 sky.SetFloat(NightId, 1f - day);

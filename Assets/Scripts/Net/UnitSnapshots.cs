@@ -763,7 +763,39 @@ namespace BattleOfAges.Net
                 b.Correction *= Mathf.Exp(-14f * dt);
                 if (b.Correction.sqrMagnitude < 1e-5f) b.Correction = Vector3.zero;
             }
-            b.Root.SetPositionAndRotation(targetPos + b.Correction, Quaternion.Euler(0f, targetYaw, 0f));
+            Vector3 at = targetPos + b.Correction;
+            if (b.IsHero) at.y = NotUnderGround(at, b.Root);
+            b.Root.SetPositionAndRotation(at, Quaternion.Euler(0f, targetYaw, 0f));
+        }
+
+        private static readonly RaycastHit[] GroundHits = new RaycastHit[8];
+        private const float GroundProbeAbove = 0.6f;
+
+        /// <summary>
+        /// A hero's feet come at its owner's exact height, which is its owner's ground: where the ground here stands higher
+        /// (half a metre was seen), the body was sunk in it and its foot IK folded the legs up to the knees. It is lifted onto
+        /// the ground here, never pulled down (a jump, a wall, someone's head stay). The probe starts just above the feet, so a
+        /// roof over the hero is not taken for its ground.
+        /// </summary>
+        private static float NotUnderGround(Vector3 at, Transform self)
+        {
+            float y = at.y;
+            Vector3 from = new Vector3(at.x, y + GroundProbeAbove, at.z);
+            int count = Physics.RaycastNonAlloc(from, Vector3.down, GroundHits, GroundProbeAbove + 0.05f, ~0, QueryTriggerInteraction.Ignore);
+            float ground = float.NegativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                Collider c = GroundHits[i].collider;
+                if (c is CharacterController || c.transform.IsChildOf(self)) continue; // (people, its own capsule)
+                ground = Mathf.Max(ground, GroundHits[i].point.y);
+            }
+            if (ground == float.NegativeInfinity)
+            {
+                // Deeper than the probe: the relief here is the floor
+                float terrain = RtsUnit.GetTerrainHeight(at);
+                if (y < terrain - GroundProbeAbove) ground = terrain;
+            }
+            return Mathf.Max(y, ground);
         }
 
         private static Vector3 PlaceOf(UnitRow row, float lift = 0f)
@@ -846,8 +878,8 @@ namespace BattleOfAges.Net
             UnitSnapshotWriter.ReadGear(b.Gear, id == UnitSnapshotWriter.HeroId, worn, b.Pack);
             gear.Show(worn);
             if (!gear.WrongSculpt) return;
-            // A knight took a bow (or put it down): his sculpt holds the other weapon
-            GameObject model = HumanoidModelBuilder.CreateHumanoidModel(gear.Type, gear.name, gear.HoldsBow);
+            // A knight took a bow or a staff (or put it down): his sculpt holds the other weapon
+            GameObject model = HumanoidModelBuilder.CreateHumanoidModel(gear.Type, gear.name, gear.HoldsBow, gear.HoldsStaff);
             model.transform.SetParent(gear.transform.parent, false);
             model.transform.localPosition = gear.transform.localPosition;
             model.transform.localRotation = gear.transform.localRotation;

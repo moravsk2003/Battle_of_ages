@@ -28,8 +28,10 @@ namespace BattleOfAges.EditorTools
             ("CaptainBow", n => HumanoidModelBuilder.CreateHumanoidModel(HumanoidModelBuilder.HumanType.Captain, n, bow: true)),
             ("General", n => HumanoidModelBuilder.CreateHumanoidModel(HumanoidModelBuilder.HumanType.General, n)),
             ("GeneralBow", n => HumanoidModelBuilder.CreateHumanoidModel(HumanoidModelBuilder.HumanType.General, n, bow: true)),
+            ("GeneralStaff", n => HumanoidModelBuilder.CreateHumanoidModel(HumanoidModelBuilder.HumanType.General, n, staff: true)),
             ("Hero", n => HumanoidModelBuilder.CreateHumanoidModel(HumanoidModelBuilder.HumanType.HeroPlayer, n)),
             ("HeroBow", n => HumanoidModelBuilder.CreateHumanoidModel(HumanoidModelBuilder.HumanType.HeroPlayer, n, bow: true)),
+            ("HeroStaff", n => HumanoidModelBuilder.CreateHumanoidModel(HumanoidModelBuilder.HumanType.HeroPlayer, n, staff: true)),
             ("Peasant", n => Villager(PeasantModelBuilder.Peasant, n)),
             ("PeasantShaven", n => Villager(PeasantModelBuilder.PeasantShaven, n)),
             ("Warrior", n => HumanoidModelBuilder.CreateHumanoidModel(HumanoidModelBuilder.HumanType.Soldier, n)),
@@ -48,8 +50,12 @@ namespace BattleOfAges.EditorTools
         {
             string folder = "Assets/Resources/" + SdfCreature.BakedFolder;
             Directory.CreateDirectory(folder);
+            // BAKE_ONLY=HeroStaff,GeneralStaff bakes just those (a new model leaves the others' files untouched)
+            string only = Environment.GetEnvironmentVariable("BAKE_ONLY");
+            string[] picked = string.IsNullOrEmpty(only) ? null : only.Split(',');
             foreach ((string key, Func<string, GameObject> create) in Models)
             {
+                if (picked != null && Array.IndexOf(picked, key) < 0) continue;
                 // Never load an old bake while rebuilding (also older "Blockout_" bakes of the previous sculptor)
                 foreach (string old in Directory.GetFiles(folder, $"*_{key}_*.asset")) AssetDatabase.DeleteAsset(old.Replace('\\', '/'));
                 SdfCreature.ClearCache();

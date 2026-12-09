@@ -174,7 +174,7 @@ namespace BattleOfAges.PlayModeTests
                 d.y = 0f;
                 return (Ground(c + d.normalized * dist) + Vector3.up * 1.7f, c);
             }
-            if (fortress != null) Debug.Log($"[ObjectCapture] fortress {fortress.transform.position} bounds {B(fortress).size}: " + string.Join("; ", System.Linq.Enumerable.Select(fortress.GetComponentsInChildren<Renderer>(true), r => $"{r.name} on={r.enabled} mesh={(r.GetComponent<MeshFilter>()?.sharedMesh != null ? r.GetComponent<MeshFilter>().sharedMesh.name : "NULL")} mat={(r.sharedMaterial != null ? r.sharedMaterial.name + "/" + (r.sharedMaterial.mainTexture != null ? r.sharedMaterial.mainTexture.name : "notex") : "NULL")}")));
+            if (fortress != null) Debug.Log($"[ObjectCapture] fortress {fortress.transform.position} bounds {B(fortress).size}: " + string.Join("; ", System.Linq.Enumerable.Select(fortress.GetComponentsInChildren<Renderer>(true), r => $"{r.name} on={r.enabled} mesh={(r.GetComponent<MeshFilter>()?.sharedMesh != null ? r.GetComponent<MeshFilter>().sharedMesh.name : "NULL")} mat={(r.sharedMaterial != null ? r.sharedMaterial.name + "/" + (r.sharedMaterial.HasProperty("_MainTex") && r.sharedMaterial.mainTexture != null ? r.sharedMaterial.mainTexture.name : "notex") : "NULL")}")));
 
             // CAPTURE_FOCUS = house / chest / mine / workbench / wall / dummy / camp / tent / barricade / standard / clutter / ore / boulder / campfire: 14 views around that one object instead
             var focusObjects = new Dictionary<string, GameObject>

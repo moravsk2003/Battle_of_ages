@@ -262,6 +262,41 @@ namespace BattleOfAges.PlayModeTests
         }
 
         [UnityTest, Timeout(30000)]
+        public IEnumerator AHero_WhoseOwnerHasLowerGround_StandsOnTheGroundHere_AndKeepsAJump()
+        {
+            // The ground here: a floor half a metre above the height its owner sends (its owner's ground was lower)
+            float ground = RtsUnit.GetTerrainHeight(Far);
+            GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.transform.position = new Vector3(Far.x, ground + 0.5f - 0.5f, Far.z);
+            floor.transform.localScale = new Vector3(6f, 1f, 6f);
+            remote = new GameObject("RemoteUnitsGroundTest").AddComponent<RemoteUnits>();
+            remote.WithModels = false;
+            var buf = new byte[HeroPose.Bytes];
+            try
+            {
+                IEnumerator Hold(float y, byte owner)
+                {
+                    float end = Time.realtimeSinceStartup + 0.5f;
+                    uint seq = 0;
+                    while (Time.realtimeSinceStartup < end)
+                    {
+                        new HeroPose { Owner = owner, Seq = ++seq, Time = Time.realtimeSinceStartup, Position = new Vector3(Far.x, y, Far.z), Yaw = 0f, Health = 200 }.Write(buf);
+                        remote.Apply(buf, HeroPose.Bytes);
+                        yield return null;
+                    }
+                }
+                yield return Hold(ground, 1);
+                Assert.IsTrue(remote.TryGet(1, UnitSnapshotWriter.HeroId, out Vector3 sunk, out _));
+                Assert.AreEqual(ground + 0.5f, sunk.y, 0.02f, "lifted onto the floor here, not sunk half a metre in it");
+
+                yield return Hold(ground + 1.7f, 2);
+                Assert.IsTrue(remote.TryGet(2, UnitSnapshotWriter.HeroId, out Vector3 high, out _));
+                Assert.AreEqual(ground + 1.7f, high.y, 0.02f, "a hero above the ground here (a jump, a wall) is not pulled down");
+            }
+            finally { Object.Destroy(floor); }
+        }
+
+        [UnityTest, Timeout(30000)]
         public IEnumerator AHeroStopping_StillArrivesAtFinalSpot_WhenFirstStopPacketDrops()
         {
             host = NetLink.Host(Port);

@@ -45,6 +45,28 @@ namespace BattleOfAges.Building
             return go.AddComponent<WallPier>();
         }
 
+        /// <summary>
+        /// The piers put back where the segments' ends are now, after walls were moved as they stood (a guest's start
+        /// carried to its site: Net.NetSession.MoveBase; a scene wall placed by a save). The segments make their piers
+        /// only once, at Start, so without this the old ones stand where the wall was and the moved wall has none.
+        /// </summary>
+        public static void Resync()
+        {
+            for (int i = active.Count - 1; i >= 0; i--)
+            {
+                WallPier w = active[i];
+                if (w == null || WallSegment.HasEndNear(w.transform.position)) continue;
+                w.gameObject.SetActive(false); // (out of Active at once: EnsureAt below must not find it)
+                Destroy(w.gameObject);
+            }
+            foreach (WallSegment s in WallSegment.Active)
+            {
+                if (s == null) continue;
+                EnsureAt(s.EndA, s.transform.rotation);
+                EnsureAt(s.EndB, s.transform.rotation);
+            }
+        }
+
         /// <summary>Removes the pier at p once no segment ends there.</summary>
         public static void Prune(Vector3 p)
         {

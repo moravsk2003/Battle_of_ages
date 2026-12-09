@@ -166,7 +166,7 @@ namespace BattleOfAges.Net
         private float connectDeadline;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() { Current = null; Failed = null; VersionOverride = null; }
+        private static void ResetStatics() { Current = null; Failed = null; VersionOverride = null; ArtifactsGiven = 0; artifactCount = 0; }
 
         /// <summary>What to tell the others: this machine's address on the local network and the port.</summary>
         public static string AddressLine()
@@ -310,6 +310,7 @@ namespace BattleOfAges.Net
             List<string> waiting = s.lobby.NotReady();
             if (waiting.Count > 0) return "Не готові: " + string.Join(", ", waiting);
             s.lobby.Starting = true;
+            Debug.Log($"[Net timing] {Time.realtimeSinceStartup:0.00}: the host starts its lobby's game ({(s.lobbySave != null ? "a save" : "new")})");
             s.TellLobby();
             s.Listen();
             if (s.lobbySave != null) SaveSystem.LoadFrom(s.lobbySave); // (its guests are in the book already)
@@ -330,7 +331,9 @@ namespace BattleOfAges.Net
         {
             yield return null;
             while (Managers.GameContext.Player == null || SaveSystem.SetupPending) yield return null;
+            Debug.Log($"[Net timing] {Time.realtimeSinceStartup:0.00}: the host's hero is in");
             yield return new WaitForSecondsRealtime(1f); // (a save is applied once the scene is ready)
+            Debug.Log($"[Net timing] {Time.realtimeSinceStartup:0.00}: the host's second of waiting is over");
             basePlaced = true;
             // Those of the lobby, and those of the save who came back while it was starting (already in guestOf)
             foreach (KeyValuePair<int, GuestRecord> g in lobby.Here) guestOf[g.Key] = g.Value;
@@ -479,10 +482,13 @@ namespace BattleOfAges.Net
                 Class = record.Class, HasArtifact = record.HasArtifact, Artifact = record.Artifact,
                 Heroes = GameBalance.CampaignHeroes, KingShare = GameBalance.CampaignKingShare
             };
-            Send(peer, WelcomeMessage, JsonUtility.ToJson(hello));
+            string welcome = JsonUtility.ToJson(hello);
+            Send(peer, WelcomeMessage, welcome);
+            Debug.Log($"[Net timing] {Time.realtimeSinceStartup:0.00}: welcome to player {record.Number}: {welcome.Length / 1024} KB (its save {(record.Save ?? "").Length / 1024} KB), buildings {sentBuildings.Count + shownBuildings.Count}");
             // What stands in the world already, its own and the others'
             foreach (NetBuilding b in sentBuildings.Values) Send(peer, BuildingMessage, JsonUtility.ToJson(b));
             foreach (NetBuilding b in shownBuildings.Keys) if (b.Owner != peer) Send(peer, BuildingMessage, JsonUtility.ToJson(b));
+            SendArtifactsTo(peer); // and what lies on the ground (NetArtifacts)
         }
 
         /// <summary>The host: the kingdoms and everyone's place, to the guests.</summary>
@@ -531,6 +537,7 @@ namespace BattleOfAges.Net
                 }
                 remote.ForgetOwner(peer);
                 ForgetBuildingsOf(peer);
+                ForgetArtifactsOf(peer);
                 bool wasIn = guestOf.TryGetValue(peer, out GuestRecord left);
                 guestOf.Remove(peer);
                 saveParts.Remove(peer);
@@ -563,6 +570,7 @@ namespace BattleOfAges.Net
             if (data[0] == HitsMessage) { ReceiveHits(data, length); return; }
             if (data[0] == GuestSaveMessage) { ReceiveGuestSave(peer, data, length); return; }
             if (data[0] == KillMessage) { RouteKill(data, length); return; }
+            if (data[0] == ArtifactMessage || data[0] == ArtifactTakeMessage) { ReceiveArtifact(peer, data, length); return; }
             if (data[0] == DiplomacyMessage || data[0] == DiplomacyOrderMessage) { ReceiveDiplomacy(peer, data[0], Encoding.UTF8.GetString(data, 1, length - 1)); return; }
             if (data[0] >= HelloMessage && data[0] <= LobbyChoiceMessage) { ReceiveWorld(peer, data, length); return; }
             if (data[0] >= PauseMessage && data[0] <= LobbyReturnMessage || data[0] == HostEndMessage || data[0] == ReadyMessage) { ReceivePause(peer, data[0], Encoding.UTF8.GetString(data, 1, length - 1)); return; }
@@ -572,6 +580,7 @@ namespace BattleOfAges.Net
                 if (link.IsHost) link.SendOthers(peer, NetChannel.Reliable, data, length);
                 return;
             }
+            if (data[0] == WelcomeMessage && !link.IsHost && !joined) Debug.Log($"[Net timing] {Time.realtimeSinceStartup:0.00}: the welcome came, {length / 1024} KB");
             if (data[0] == WelcomeMessage && !link.IsHost && !joined) Enter(JsonUtility.FromJson<NetWelcome>(Encoding.UTF8.GetString(data, 1, length - 1)));
         }
 
@@ -614,6 +623,7 @@ namespace BattleOfAges.Net
                 Current.basePlaced = true;
                 if (Current.link != null) Current.Send(0, ReadyMessage, "{}"); // the host lifts the pause it put while this game loaded (§14.4)
             }
+            Debug.Log($"[Net timing] {Time.realtimeSinceStartup:0.00}: in the game ({(back ? "its save" : "new")})");
             UI.StrategyHud.Notify($"Ви в грі як гравець {hello.Number}. {UI.HudTips.Key(InputSystem.KeyAction.PlayerList)} — хто ще тут");
         }
 
@@ -648,6 +658,7 @@ namespace BattleOfAges.Net
                 u.GetComponent<NpcResourceGatherer>()?.ResetForTeleport();
                 u.GetComponent<NpcWander>()?.ResetOrigin(u.transform.position);
             }
+            WallPier.Resync(); // (the piers at the wall's joints are not buildings: made anew at its moved ends)
             GameObject fire = GameObject.Find("Campfire");
             if (fire != null && moved.Add(fire.transform)) fire.transform.position = Moved(fire.transform.position);
             if (player != null)
@@ -699,6 +710,7 @@ namespace BattleOfAges.Net
                 nextBuildingCheck = Time.realtimeSinceStartup + WorldSeconds;
                 CheckBuildings();
                 TellWorld();
+                TellArtifacts();
             }
             float now = Time.realtimeSinceStartup;
             if (link.IsHost && now >= nextClock)
@@ -733,6 +745,7 @@ namespace BattleOfAges.Net
             WorldPersistence.CampChanged = c => BroadcastText(CampMessage, JsonUtility.ToJson(c));
             WorldPersistence.AnimalKilled = key => BroadcastText(AnimalMessage, JsonUtility.ToJson(new NetText { Text = key }));
             WorldPersistence.PebblePicked = key => BroadcastText(PebbleMessage, JsonUtility.ToJson(new NetText { Text = key }));
+            ListenArtifacts();
             nextGuestSave = Time.realtimeSinceStartup + GuestSaveInterval(0); // the first soon after the start
         }
 
@@ -742,6 +755,7 @@ namespace BattleOfAges.Net
             WorldPersistence.CampChanged = null;
             WorldPersistence.AnimalKilled = null;
             WorldPersistence.PebblePicked = null;
+            StopListeningArtifacts();
         }
 
         private void BroadcastText(byte kind, string text)

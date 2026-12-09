@@ -214,7 +214,8 @@ namespace BattleOfAges.SaveLoad
                     d.Player.StartArtifactChosen = bag.StartChosen;
                 }
                 foreach (ArtifactPickup p in ArtifactPickup.Active)
-                    d.Pickups.Add(new ArtifactSave { Type = (int)p.Type, Shard = p.IsShard, Position = p.transform.position, OwnedByPlayer = p.Owner != null });
+                    if (!p.Remote) // (one shown for another machine is in that machine's game)
+                        d.Pickups.Add(new ArtifactSave { Type = (int)p.Type, Shard = p.IsShard, Position = p.transform.position, OwnedByPlayer = p.Owner != null });
                 d.WorldEpoch = CentralEmpire.WorldEpoch;
                 d.EmpireConquests = CentralEmpire.Conquests;
                 d.EpochByConquest = CentralEmpire.EpochByConquest;
@@ -525,9 +526,11 @@ namespace BattleOfAges.SaveLoad
         {
             yield return null; // every Start has run (starting kits, singletons)
             yield return null;
+            float applyFrom = Time.realtimeSinceStartup;
             try { Apply(d); }
             catch (Exception e) { Debug.LogError("[Save] load failed: " + e); }
             WorldPersistence.RegisterSceneTrees();
+            Debug.Log($"[Net timing] {Time.realtimeSinceStartup:0.00}: the save applied in {(Time.realtimeSinceStartup - applyFrom) * 1000f:0} ms");
             StrategyHud.Notify("Гру завантажено");
         }
 
@@ -608,6 +611,7 @@ namespace BattleOfAges.SaveLoad
             }
             foreach (var pair in sceneBuildings)
                 if (!kept.Contains(pair.Key) && pair.Value != null) { pair.Value.gameObject.SetActive(false); UnityEngine.Object.Destroy(pair.Value.gameObject); }
+            WallPier.Resync(); // (a scene wall set where the save has it, e.g. a returning guest's at its site: its piers follow)
 
             // Units: villagers are rebuilt, the rest are the scene's own units (dead ones are removed)
             var savedNames = new HashSet<string>();
@@ -663,7 +667,7 @@ namespace BattleOfAges.SaveLoad
                 AI.Diplomacy.LoadJson(d.Diplomacy);
                 foreach (Caravan c in new List<Caravan>(Caravan.All)) if (c != null) { c.gameObject.SetActive(false); UnityEngine.Object.Destroy(c.gameObject); }
                 foreach (CaravanSave c in d.Caravans) Caravan.Create(c.Position, null, TownHall.Nearest(c.To), (CaravanGood)c.Good, c.Amount);
-                foreach (ArtifactPickup p in new List<ArtifactPickup>(ArtifactPickup.Active)) UnityEngine.Object.Destroy(p.gameObject);
+                foreach (ArtifactPickup p in new List<ArtifactPickup>(ArtifactPickup.Active)) if (!p.Remote) UnityEngine.Object.Destroy(p.gameObject);
                 foreach (ArtifactSave a in d.Pickups)
                     ArtifactPickup.Spawn((ArtifactType)a.Type, a.Position, a.Shard, a.OwnedByPlayer ? player.GetComponent<HeroSuccession>() : null);
                 HealthComponent hp = player.GetComponent<HealthComponent>();

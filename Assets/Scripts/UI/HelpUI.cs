@@ -159,7 +159,7 @@ namespace BattleOfAges.UI
 
         private static string Building() =>
             Head("Зони: робітники будують самі") + "\n" +
-            $"{Key(KeyAction.BuildMenu)} — зони й споруди. Оберіть зону й тягніть {K("ЛКМ")} у межах золотого кола, {K("ПКМ")} стирає, {K("Esc")} — готово.\n" +
+            $"{Key(KeyAction.BuildMenu)} — зони й споруди. Оберіть зону й тягніть {K("ЛКМ")} у межах золотого кола, {(ZonePainter.RightErases ? K("ПКМ") + " стирає" : K("ПКМ") + " рухає мапу, " + K("Delete") + " — гумка")}, {K("Esc")} — готово.\n" +
             "• Житло прискорює приріст, поля дають їжу, ліс — лісопилки, ремесла — верстаки, рудня — шахти, торгівля — ринок (від ратуші II).\n" +
             $"• «Стерти» або {K("Delete")} — гумка. На кнопках видно, скільки споруд стоїть зі скількох потрібних.\n\n" +
             Head("Споруди: ставите самі") + "\n" +
@@ -264,7 +264,7 @@ namespace BattleOfAges.UI
 
         private static string BuildingEn() =>
             Head("Zones: Auto-Built by Workers") + "\n" +
-            $"{Key(KeyAction.BuildMenu)} — zones and buildings. Pick a zone and drag {K("LMB")} inside the golden radius, {K("RMB")} erases, {K("Esc")} finishes.\n" +
+            $"{Key(KeyAction.BuildMenu)} — zones and buildings. Pick a zone and drag {K("LMB")} inside the golden radius, {(ZonePainter.RightErases ? K("RMB") + " erases" : K("RMB") + " moves the map, " + K("Delete") + " — eraser")}, {K("Esc")} finishes.\n" +
             "• Housing boosts population growth, Fields produce food, Forest builds sawmills, Crafts builds workbenches, Mining builds mines, Trade builds markets (Town Hall II+).\n" +
             $"• \"Erase\" or {K("Delete")} — zone eraser. Buttons show completed vs planned buildings.\n\n" +
             Head("Structures: Placed Manually") + "\n" +

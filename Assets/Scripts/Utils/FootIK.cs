@@ -20,6 +20,10 @@ namespace BattleOfAges.Utils
         private float offsetL, offsetR, hipOffset;
         private Vector3 lastWrittenHipsLocal, lastAnimatedHipsLocal;
         private bool hasWritten;
+        // The legs as the Animator posed them, and as this left them: a frame it skipped (culled, paused, stopped) the
+        // solve starts again from its pose, not from our own last result (the knees then bent further every frame)
+        private Transform[] legs;
+        private readonly Quaternion[] lastAnimatedLegs = new Quaternion[6], lastWrittenLegs = new Quaternion[6];
         private static readonly RaycastHit[] Hits = new RaycastHit[8];
         private static Camera cachedMainCam;
 
@@ -46,6 +50,7 @@ namespace BattleOfAges.Utils
             hips = Find("Hips");
             upperL = Find("UpperLeg.L"); lowerL = Find("LowerLeg.L"); footL = Find("Foot.L");
             upperR = Find("UpperLeg.R"); lowerR = Find("LowerLeg.R"); footR = Find("Foot.R");
+            legs = new[] { upperL, lowerL, footL, upperR, lowerR, footR };
             bodyRenderers = GetComponentsInChildren<SkinnedMeshRenderer>();
             lodTimer = Random.value * 0.5f;
         }
@@ -80,6 +85,13 @@ namespace BattleOfAges.Utils
             // The Animator may skip writing (culled / frozen); never stack the hip offset on our own previous result.
             Vector3 hipsLocal = hips.localPosition;
             if (!hasWritten || hipsLocal != lastWrittenHipsLocal) lastAnimatedHipsLocal = hipsLocal;
+            for (int i = 0; i < legs.Length; i++)
+            {
+                if (legs[i] == null) continue;
+                Quaternion q = legs[i].localRotation;
+                if (!hasWritten || !Same(q, lastWrittenLegs[i])) lastAnimatedLegs[i] = q;
+                else legs[i].localRotation = lastAnimatedLegs[i];
+            }
 
             float groundPlane = owner.position.y;
             float dt = Time.deltaTime;
@@ -95,15 +107,17 @@ namespace BattleOfAges.Utils
             lastWrittenHipsLocal = hips.localPosition;
             hasWritten = true;
 
-            if (Mathf.Abs(offsetL) < 0.001f && Mathf.Abs(offsetR) < 0.001f && Mathf.Abs(hipOffset) < 0.001f &&
-                (!hitL || normalL.y > 0.999f) && (!hitR || normalR.y > 0.999f))
+            if (Mathf.Abs(offsetL) >= 0.001f || Mathf.Abs(offsetR) >= 0.001f || Mathf.Abs(hipOffset) >= 0.001f ||
+                (hitL && normalL.y <= 0.999f) || (hitR && normalR.y <= 0.999f))
             {
-                return;
+                Solve(upperL, lowerL, footL, footL.position + Vector3.up * (offsetL - hipOffset), hitL ? normalL : Vector3.up);
+                Solve(upperR, lowerR, footR, footR.position + Vector3.up * (offsetR - hipOffset), hitR ? normalR : Vector3.up);
             }
-
-            Solve(upperL, lowerL, footL, footL.position + Vector3.up * (offsetL - hipOffset), hitL ? normalL : Vector3.up);
-            Solve(upperR, lowerR, footR, footR.position + Vector3.up * (offsetR - hipOffset), hitR ? normalR : Vector3.up);
+            for (int i = 0; i < legs.Length; i++) if (legs[i] != null) lastWrittenLegs[i] = legs[i].localRotation;
         }
+
+        /// <summary>Exactly the rotation written (Unity's == forgives small differences: an Animator's small step would pass as ours).</summary>
+        private static bool Same(Quaternion a, Quaternion b) => a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
 
         private bool GroundOffsetCached(Transform foot, float groundPlane, ref Vector2 lastXZ, ref float lastPlane, ref bool cachedHit, ref float cachedTarget, ref Vector3 cachedNormal, out float offset, out Vector3 normal)
         {

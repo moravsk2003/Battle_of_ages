@@ -23,7 +23,7 @@ namespace BattleOfAges.Utils
 
         private static readonly Dictionary<string, Material> MaterialCache = new Dictionary<string, Material>();
 
-        public static GameObject TryCreate(HumanoidModelBuilder.HumanType type, string name, bool bow = false)
+        public static GameObject TryCreate(HumanoidModelBuilder.HumanType type, string name, bool bow = false, bool staff = false)
         {
             CharacterModelLibrary lib = CharacterModelLibrary.Instance;
             if (lib == null) return null;
@@ -51,7 +51,7 @@ namespace BattleOfAges.Utils
             root.AddComponent<GpuSkinnedCharacter>(); // drawn on the GPU when small on screen (if its body allows it)
 
             // The knight guard, the general and the hero have their own sculpted body and gear on this skeleton
-            if (IsSculpted(type) && KnightModelBuilder.Build(root, model.transform, SculptStyle(type), bow))
+            if (IsSculpted(type) && KnightModelBuilder.Build(root, model.transform, SculptStyle(type), bow, staff))
             {
                 // The Animator bound the imported body when it got its controller; with the sculpted skin unknown to
                 // it, CullUpdateTransforms saw nothing visible and never moved the bones (knights spawned in play
@@ -60,6 +60,7 @@ namespace BattleOfAges.Utils
                 CharacterGear sculpt = root.AddComponent<CharacterGear>(); // sculpted armour: the gear only changes stats
                 sculpt.Type = type;
                 sculpt.SculptedBow = bow;
+                sculpt.SculptedStaff = staff && !bow;
                 model.AddComponent<FootIK>();
                 root.AddComponent<CharacterAnimationDriver>();
                 return root;

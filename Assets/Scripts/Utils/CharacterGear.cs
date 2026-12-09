@@ -37,17 +37,28 @@ namespace BattleOfAges.Utils
         /// <summary>A sculpted model made with a bow in its hands (no sword, no shield).</summary>
         public bool SculptedBow;
 
+        /// <summary>A sculpted model made with the mage's staff in its hand (no sword, no shield).</summary>
+        public bool SculptedStaff;
+
         /// <summary>A sculpted model holds the other weapon than its gear's: it has to be made again (RankModel, other players' units).</summary>
-        public bool WrongSculpt => Sculpted && SculptedBow != HoldsBow;
+        public bool WrongSculpt => Sculpted && (SculptedBow != HoldsBow || SculptedStaff != (HoldsStaff && !HoldsBow));
 
         /// <summary>The weapon is a bow: the animation shoots instead of swinging (known even where the gear is not drawn).</summary>
         public bool HoldsBow { get; private set; }
+
+        /// <summary>The weapon is a staff (a mage's): a sculpted model holds one (known even where the gear is not drawn).</summary>
+        public bool HoldsStaff { get; private set; }
 
         /// <summary>Another player's unit: what it is known to wear, with no Equipment of it here.</summary>
         public void Show(List<Item> worn)
         {
             HoldsBow = false;
-            foreach (Item item in worn) if (!item.IsEmpty && (item.Type == ItemType.Bow || item.Type == ItemType.Crossbow)) HoldsBow = true;
+            HoldsStaff = false;
+            foreach (Item item in worn)
+            {
+                if (!item.IsEmpty && (item.Type == ItemType.Bow || item.Type == ItemType.Crossbow)) HoldsBow = true;
+                if (!item.IsEmpty && item.Type == ItemType.Staff) HoldsStaff = true;
+            }
             if (!DrawsGear) return;
             Key.Clear();
             foreach (Item item in worn)
@@ -76,6 +87,7 @@ namespace BattleOfAges.Utils
         public void Show(Equipment equipment)
         {
             HoldsBow = equipment != null && equipment.HasShooter;
+            HoldsStaff = equipment != null && equipment.HasStaff;
             if (!DrawsGear) return;
             Worn.Clear();
             Key.Clear();

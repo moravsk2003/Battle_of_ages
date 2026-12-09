@@ -25,6 +25,22 @@ namespace BattleOfAges.Combat
         public bool IsShard => isShard;
         public HeroSuccession Owner => owner;
 
+        // ---- a game with others (Net/NetArtifacts.cs): each machine tells the others what fell on it, the host says who takes it
+        /// <summary>Its number in the session (0: not told yet).</summary>
+        [System.NonSerialized] public int NetId;
+        /// <summary>Shown here for the machine that made it (a player's hero fell there, or the host's king): not saved here.</summary>
+        [System.NonSerialized] public bool Remote;
+        /// <summary>A shown whole artifact: the player whose kingdom it waits for (-1: anyone's).</summary>
+        [System.NonSerialized] public int RemoteOwner = -1;
+        /// <summary>
+        /// Set in a game with others: a hero here wants it. True: the host decides (asked, or taken there and told). False: taken
+        /// here at once (no session).
+        /// </summary>
+        public static System.Func<ArtifactPickup, HeroSuccession, bool> AskToTake;
+        /// <summary>Taken here by a hero (the host tells the others it is gone).</summary>
+        public static event System.Action<ArtifactPickup> TakenHere;
+        private float askedUntil;
+
         public static ArtifactPickup Spawn(ArtifactType type, Vector3 position, bool shard, HeroSuccession owner)
         {
             var go = new GameObject(shard ? "ArtifactShard" : "Artifact");
@@ -40,7 +56,9 @@ namespace BattleOfAges.Combat
         /// <summary>Who may take it now.</summary>
         public bool MayTake(HeroSuccession taker)
         {
-            if (isShard || owner == null) return true;
+            if (isShard) return true;
+            if (Remote) return RemoteOwner < 0; // another player's: only its own next hero, on its machine
+            if (owner == null) return true;
             if (owner.InInterregnum) return false;  // nobody during the interregnum
             return taker == owner;                  // only the new hero of that kingdom
         }
@@ -66,6 +84,9 @@ namespace BattleOfAges.Combat
         private float spawnTime;
 
         private void Start() => spawnTime = Time.time;
+
+        /// <summary>Its machine says nobody may take it whole any more.</summary>
+        public void TurnShard() { if (!isShard) SetShard(true); }
 
         private void SetShard(bool shard)
         {
@@ -106,6 +127,12 @@ namespace BattleOfAges.Combat
                 Vector3 d = hero.transform.position - transform.position;
                 d.y = 0f;
                 if (d.sqrMagnitude > PickupDistance * PickupDistance || !MayTake(hero)) continue;
+                if (AskToTake != null)
+                {
+                    if (Time.time < askedUntil) return; // the host has not answered yet
+                    askedUntil = Time.time + 2f;
+                    if (AskToTake(this, hero)) return;
+                }
                 TakeBy(hero);
                 return;
             }
@@ -113,14 +140,22 @@ namespace BattleOfAges.Combat
 
         public void TakeBy(HeroSuccession hero)
         {
-            HeroArtifacts bag = hero.GetComponent<HeroArtifacts>();
-            if (bag == null) return;
-            if (isShard) bag.AddShard(type);
+            if (!Give(hero, type, isShard, transform.position)) return;
+            TakenHere?.Invoke(this);
+            Destroy(gameObject);
+        }
+
+        /// <summary>Puts it in the hero's bag, with its sound and line (also for one the host gave this machine's hero). False: no bag.</summary>
+        public static bool Give(HeroSuccession hero, ArtifactType type, bool shard, Vector3 where)
+        {
+            HeroArtifacts bag = hero != null ? hero.GetComponent<HeroArtifacts>() : null;
+            if (bag == null) return false;
+            if (shard) bag.AddShard(type);
             else bag.Add(type);
             HeroClass cls = bag.TryGetComponent(out HeroProgress bearer) ? bearer.Class : HeroClass.None;
-            UI.GameSound.At(UI.GameSound.Kind.Artifact, transform.position);
-            UI.StrategyHud.Notify(isShard ? $"Осколок: {Artifacts.Name(type, cls)}" : $"Артефакт: {Artifacts.Name(type, cls)}");
-            Destroy(gameObject);
+            UI.GameSound.At(UI.GameSound.Kind.Artifact, where);
+            UI.StrategyHud.Notify(shard ? $"Осколок: {Artifacts.Name(type, cls)}" : $"Артефакт: {Artifacts.Name(type, cls)}");
+            return true;
         }
     }
 }

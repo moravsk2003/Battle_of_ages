@@ -56,6 +56,7 @@ namespace BattleOfAges.UI
             Camera cam = ViewCamera.Current;
             FindHovered(cam, map);
             UpdateSites(cam, map);
+            UpdateStalls(cam, map);
             UpdateMines(cam, map);
             UpdateHall(cam, map);
             UpdateBuildingHealth(cam, map);
@@ -242,6 +243,47 @@ namespace BattleOfAges.UI
                     text.text = Loc.Pick($"{placeName} {p.WorkerCount}/{p.Slots}  ·  ПКМ — послати сюди", $"{placeName} {p.WorkerCount}/{p.Slots}  ·  RMB — assign here");
                 }
             for (int i = used; i < placePlates.Count; i++) if (placePlates[i].plate.gameObject.activeSelf) placePlates[i].plate.gameObject.SetActive(false);
+        }
+
+        // ------------------------------------------------------------------ zones that stand
+
+        private readonly List<(RectTransform plate, TMP_Text text)> stallPlates = new List<(RectTransform, TMP_Text)>();
+
+        /// <summary>
+        /// On the map, over a marked zone that sets out nothing: why (short of ore or wood, no room, other sites first). A
+        /// tester's mining zone stood empty with no word, and with no mine there was nothing to send workers to.
+        /// </summary>
+        private void UpdateStalls(Camera cam, bool map)
+        {
+            int used = 0;
+            if (map && cam != null)
+                foreach (ZoneGrower.Stall s in ZoneGrower.Stalls)
+                {
+                    if (ZoneMap.Count(s.Zone) == 0 || !OnScreen(cam, s.At + Vector3.up * 1.5f, out Vector2 local, out _)) continue;
+                    while (stallPlates.Count <= used)
+                    {
+                        RectTransform rt = UiTheme.Rect(layer, "ZoneStallLabel", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(300f, 28f));
+                        rt.pivot = new Vector2(0.5f, 0f);
+                        UiTheme.PanelImage(rt, UiTheme.PanelSprite, new Color(1f, 1f, 1f, 0.88f));
+                        rt.GetComponent<Image>().raycastTarget = false;
+                        RectTransform tr = UiTheme.Rect(rt, "Text", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(290f, 24f));
+                        TMP_Text t = UiTheme.Label(tr, "Text", "", 13, TextAnchor.MiddleCenter, UiTheme.Ink);
+                        LocText.Detach(t);
+                        t.raycastTarget = false;
+                        stallPlates.Add((rt, t));
+                    }
+                    var (plate, text) = stallPlates[used++];
+                    if (!plate.gameObject.activeSelf) plate.gameObject.SetActive(true);
+                    plate.anchoredPosition = local;
+                    if (text.text != s.Why)
+                    {
+                        text.text = s.Why;
+                        float wide = Mathf.Clamp(text.GetPreferredValues(s.Why, 1000f, 24f).x + 30f, 120f, 560f);
+                        plate.sizeDelta = new Vector2(wide, plate.sizeDelta.y);
+                        ((RectTransform)text.transform.parent).sizeDelta = new Vector2(wide - 16f, 24f);
+                    }
+                }
+            for (int i = used; i < stallPlates.Count; i++) if (stallPlates[i].plate.gameObject.activeSelf) stallPlates[i].plate.gameObject.SetActive(false);
         }
 
         // ------------------------------------------------------------------ mines

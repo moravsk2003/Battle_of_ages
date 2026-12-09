@@ -123,6 +123,45 @@ namespace BattleOfAges.PlayModeTests
         }
 
         [UnityTest]
+        public IEnumerator AHero_TakingAStaff_IsSculptedWithIt()
+        {
+            Make(HumanoidModelBuilder.HumanType.HeroPlayer, hero: true);
+            yield return null;
+            CharacterGear Gear() => unit.GetComponentInChildren<CharacterGear>(true);
+            Assert.IsFalse(Gear().SculptedStaff);
+            Equipment e = unit.GetComponent<Equipment>();
+            e.Equip(new Item(ItemType.Staff, 2));
+            Assert.AreEqual(1, unit.GetComponentsInChildren<CharacterGear>(true).Length, "the old body is out at once");
+            Assert.AreEqual(HumanoidModelBuilder.HumanType.HeroPlayer, Gear().Type, "a hero keeps his look");
+            Assert.IsTrue(Gear().SculptedStaff, "the staff in his hand: a mage seen as one");
+            Assert.IsFalse(Gear().SculptedBow);
+            Assert.IsFalse(Gear().WrongSculpt);
+            e.Equip(new Item(ItemType.Bow, 2));
+            Assert.IsTrue(Gear().SculptedBow && !Gear().SculptedStaff, "a bow instead");
+            e.Equip(new Item(ItemType.Sword, 2));
+            Assert.IsFalse(Gear().SculptedBow || Gear().SculptedStaff, "the sword and shield back");
+            yield return null;
+            Assert.IsNotNull(unit.GetComponentInChildren<Animator>());
+        }
+
+        /// <summary>Another player's hero (its gear byte only): a staff shows in its hands here too.</summary>
+        [Test]
+        public void ARemoteHero_WithAStaff_WantsTheStaffSculpt()
+        {
+            unit = HumanoidModelBuilder.CreateHumanoidModel(HumanoidModelBuilder.HumanType.HeroPlayer, "Remote");
+            unit.transform.position = new Vector3(0f, -500f, 0f);
+            CharacterGear gear = unit.GetComponentInChildren<CharacterGear>(true);
+            var worn = new System.Collections.Generic.List<Item>();
+            var hero = new GameObject("Worn").AddComponent<Equipment>();
+            hero.Equip(new Item(ItemType.Staff, 1));
+            BattleOfAges.Net.UnitSnapshotWriter.ReadGear(BattleOfAges.Net.UnitSnapshotWriter.GearOf(hero), true, worn);
+            Object.Destroy(hero.gameObject);
+            gear.Show(worn);
+            Assert.IsTrue(gear.HoldsStaff, "the staff came over the wire");
+            Assert.IsTrue(gear.WrongSculpt, "the sword-and-shield sculpt is made again");
+        }
+
+        [UnityTest]
         public IEnumerator AUnitBuiltWithAnotherModel_GetsItsRanksOne()
         {
             Make(HumanoidModelBuilder.HumanType.Villager);

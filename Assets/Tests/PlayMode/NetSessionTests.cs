@@ -189,6 +189,7 @@ namespace BattleOfAges.PlayModeTests
             public NetWelcome Welcome;
             public string Refused;
             public NetPauseState Pause;
+            public readonly List<NetArtifact> Artifacts = new List<NetArtifact>();
 
             public WireGuest(ushort port, string token, string name)
             {
@@ -202,6 +203,7 @@ namespace BattleOfAges.PlayModeTests
                     else if (data[0] == NetSession.WelcomeMessage) Welcome = JsonUtility.FromJson<NetWelcome>(text);
                     else if (data[0] == NetSession.RefusedMessage) Refused = JsonUtility.FromJson<NetText>(text).Text;
                     else if (data[0] == NetSession.PauseMessage) Pause = JsonUtility.FromJson<NetPauseState>(text);
+                    else if (data[0] == NetSession.ArtifactMessage) Artifacts.Add(JsonUtility.FromJson<NetArtifact>(text));
                 };
             }
 
@@ -354,6 +356,78 @@ namespace BattleOfAges.PlayModeTests
             }
         }
 
+        private static Combat.ArtifactPickup OnTheGround(int id)
+        {
+            foreach (Combat.ArtifactPickup p in Combat.ArtifactPickup.Active) if (p != null && p.NetId == id) return p;
+            return null;
+        }
+
+        /// <summary>
+        /// Artifacts on the ground across (§9.3, NetArtifacts): what falls on the host is shown to the guest and the other way
+        /// round, a whole one of the guest's kingdom is not the host's to take, and the host gives a shard to the first who asks.
+        /// </summary>
+        [Category("Slow")]
+        [UnityTest, Timeout(90000)]
+        public IEnumerator ArtifactsOnTheGround_AreSeenByAll_AndTakenOnce()
+        {
+            const ushort port = 27798;
+            Assert.IsTrue(NetSession.HostLobby(new CampaignSetup { Seed = 777, Size = 4000f, Heroes = 10 }, null, "", port));
+            using (var guest = new WireGuest(port, "artifact-guest", "Гість"))
+            {
+                yield return guest.Until(() => guest.Lobby != null);
+                guest.Say(NetSession.LobbyChoiceMessage, JsonUtility.ToJson(new NetLobbyChoice { Ready = true }));
+                yield return guest.Until(() => guest.Lobby.SeatOf(1).Ready);
+                Assert.IsNull(NetSession.StartLobbyGame());
+                yield return guest.Until(() => guest.Welcome != null, 60f);
+                Assert.IsNotNull(guest.Welcome);
+                GameObject player = Managers.GameContext.Player;
+                Assert.IsNotNull(player);
+                var hero = player.GetComponent<Combat.HeroSuccession>();
+                int me = guest.Welcome.PlayerId;
+
+                // A shard falls on the host (a king killed there), far from its hero: the guest hears of it
+                Vector3 far = player.transform.position + Vector3.right * 60f;
+                Combat.ArtifactPickup shard = Combat.ArtifactPickup.Spawn(Combat.ArtifactType.Wisdom, far, true, null);
+                yield return guest.Until(() => guest.Artifacts.Exists(a => a.Type == (int)Combat.ArtifactType.Wisdom && !a.Gone));
+                NetArtifact told = guest.Artifacts.Find(a => a.Type == (int)Combat.ArtifactType.Wisdom);
+                Assert.IsNotNull(told, "what falls on the host is told to the guest");
+                Assert.IsTrue(told.Shard);
+                Assert.AreEqual(shard.NetId, told.Id);
+
+                // The guest's hero fell: its sword waits for its next hero; the host shows it but may not take it
+                int swordId = ((me + 1) << 20) | 1;
+                guest.Say(NetSession.ArtifactMessage, JsonUtility.ToJson(new NetArtifact { Id = swordId, Type = (int)Combat.ArtifactType.SwordX5, Owner = me, Position = far + Vector3.forward * 5f }));
+                yield return TestKit.UntilReal(() => NetSession.RemoteArtifactCount == 1, 10f, () => guest.Link.Poll());
+                Assert.AreEqual(1, NetSession.RemoteArtifactCount, "what falls on the guest is shown on the host");
+                Combat.ArtifactPickup sword = OnTheGround(swordId);
+                Assert.IsNotNull(sword);
+                Assert.IsTrue(sword.Remote);
+                Assert.IsFalse(sword.MayTake(hero), "a whole one of another player's kingdom is not the host's hero's");
+
+                // The guest asks for the shard: it is given once, and everyone hears it is gone and to whom
+                int given = NetSession.ArtifactsGiven;
+                guest.Say(NetSession.ArtifactTakeMessage, JsonUtility.ToJson(new NetArtifact { Id = told.Id }));
+                guest.Say(NetSession.ArtifactTakeMessage, JsonUtility.ToJson(new NetArtifact { Id = told.Id }));
+                yield return guest.Until(() => guest.Artifacts.Exists(a => a.Id == told.Id && a.Gone));
+                NetArtifact gone = guest.Artifacts.Find(a => a.Id == told.Id && a.Gone);
+                Assert.IsNotNull(gone, "the guest hears the shard is taken");
+                Assert.AreEqual(me, gone.Taker, "by it");
+                yield return guest.Until(() => false, 1f);
+                Assert.AreEqual(given + 1, NetSession.ArtifactsGiven, "given once, the second ask finds it gone");
+                Assert.IsNull(OnTheGround(told.Id), "and gone from the host");
+
+                // The guest's next hero died too: its sword is a shard now, anyone's; the host's hero takes it, the guest hears so
+                guest.Say(NetSession.ArtifactMessage, JsonUtility.ToJson(new NetArtifact { Id = swordId, Type = (int)Combat.ArtifactType.SwordX5, Shard = true, Position = sword.transform.position }));
+                yield return TestKit.UntilReal(() => sword.IsShard, 10f, () => guest.Link.Poll());
+                Assert.IsTrue(sword.MayTake(hero), "a shard is anyone's");
+                int shardsBefore = player.GetComponent<Combat.HeroArtifacts>().Shards.Count;
+                sword.TakeBy(hero);
+                yield return guest.Until(() => guest.Artifacts.Exists(a => a.Id == swordId && a.Gone));
+                Assert.IsTrue(guest.Artifacts.Exists(a => a.Id == swordId && a.Gone && a.Taker == 0), "its machine hears the host took it");
+                Assert.AreEqual(shardsBefore + 1, player.GetComponent<Combat.HeroArtifacts>().Shards.Count);
+            }
+        }
+
         [UnityTest, Timeout(60000)]
         public IEnumerator MoveBase_MovesChestOnce_ResetsNpcTargets_AndWorkersStayAtSite()
         {
@@ -377,6 +451,16 @@ namespace BattleOfAges.PlayModeTests
                 Assert.Less(FlatDist(chest.transform.position), 50f, $"storage chest must stay at site, not shifted twice to 2*site (at {chest.transform.position}, site {site})");
             foreach (Building.BuildingNode b in Building.BuildingNode.Active)
                 if (b != null) Assert.Less(FlatDist(b.transform.position), 60f, $"building {b.name} moved once to site");
+            // The wall's piers are not buildings: they must follow the wall, none left standing at the origin
+            Assert.Greater(Building.WallSegment.Active.Count, 0, "the start has a wall");
+            foreach (Building.WallPier w in Building.WallPier.Active)
+                if (w != null) Assert.Less(FlatDist(w.transform.position), 60f, $"wall pier moved with its wall (at {w.transform.position})");
+            foreach (Building.WallSegment s in Building.WallSegment.Active)
+            {
+                if (s == null) continue;
+                Assert.IsNotNull(Building.WallPier.At(s.EndA), $"a pier at end A of {s.name}");
+                Assert.IsNotNull(Building.WallPier.At(s.EndB), $"a pier at end B of {s.name}");
+            }
 
             int units = 0;
             foreach (RTS.RtsUnit u in Object.FindObjectsByType<RTS.RtsUnit>(FindObjectsSortMode.None))

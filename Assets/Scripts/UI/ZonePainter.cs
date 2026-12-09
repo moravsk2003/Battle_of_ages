@@ -10,7 +10,7 @@ namespace BattleOfAges.UI
 {
     /// <summary>
     /// Marking zones on the map (M5 step 3): pick a zone (ZoneToolbar), drag with the left button to paint, drag with
-    /// the right button to clear, Esc to stop (PauseMenuController: the key does nothing else then). The marked cells lie
+    /// the right button to clear (only when the middle one drags the map: RightErases), Esc to stop (PauseMenuController: the key does nothing else then). The marked cells lie
     /// over the ground as tinted squares on the map, draped on the relief; one mesh, rebuilt only when the zones change.
     /// While a brush is up, the cells it would mark show under the cursor (red: refused) and a ring shows how far the
     /// settlement reaches.
@@ -32,6 +32,11 @@ namespace BattleOfAges.UI
         public static ZoneType Tool { get; private set; }
         public static bool Erasing { get; private set; }
         public static bool Painting => Tool != ZoneType.None || Erasing;
+        /// <summary>
+        /// The right button clears zones only when it does not drag the map (MapMouseSettings: the middle one drags then).
+        /// It used to clear always: a player who dragged the map with it while painting wiped the zones under the cursor.
+        /// </summary>
+        public static bool RightErases => CameraSystem.MapMouseSettings.PanWithMiddle;
 
         private GameObject overlay;
         private Mesh mesh;
@@ -139,7 +144,7 @@ namespace BattleOfAges.UI
 
         private void PaintUnderCursor()
         {
-            bool erase = UniversalInput.GetMouseButton(1) || (Erasing && UniversalInput.GetMouseButton(0));
+            bool erase = (RightErases && UniversalInput.GetMouseButton(1)) || (Erasing && UniversalInput.GetMouseButton(0));
             bool paint = !erase && UniversalInput.GetMouseButton(0);
             if (!paint && !erase) { strokeOn = false; return; }
             Vector3 from = strokeOn ? strokeFrom : cursor;
